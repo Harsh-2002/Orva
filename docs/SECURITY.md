@@ -1,5 +1,10 @@
 # Security model
 
+The application reader pool opens SQLite with `mode=ro` on an encoded
+`file:` URI. Backup and recovery inspection also set `query_only`; a
+missing database is not recreated by inspection. These settings do not
+prevent SQLite from using WAL shared memory for an existing live database.
+
 Managed v2 backups export the database, available keys and authored current
 source only. The writer checks witness placement against backup roots and
 rejects witness aliases among archive inputs. Integrity checks are not

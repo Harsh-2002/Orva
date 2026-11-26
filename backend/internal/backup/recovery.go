@@ -1,12 +1,12 @@
 package backup
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/google/uuid"
 )
 
@@ -72,7 +72,7 @@ func validateRecoveryStage(stage, dataDir string, portable bool) error {
 			return fmt.Errorf("restore: symlinked live function")
 		}
 	}
-	db, err := sql.Open("sqlite", filepath.Join(stage, "orva.db")+"?mode=ro")
+	db, err := database.OpenReadOnly(filepath.Join(stage, "orva.db"))
 	if err != nil {
 		return err
 	}

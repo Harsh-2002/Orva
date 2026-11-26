@@ -65,6 +65,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/version"
 )
 
@@ -386,7 +387,7 @@ func insideVersionDir(rel string) bool {
 // VACUUM INTO — opening it read-only is safe even while the live DB is
 // taking writes.
 func loadLiveFunctionIDs(snapshotPath string) (map[string]struct{}, error) {
-	db, err := sql.Open("sqlite", snapshotPath+"?mode=ro")
+	db, err := database.OpenReadOnly(snapshotPath)
 	if err != nil {
 		return nil, err
 	}
@@ -829,7 +830,7 @@ func extractTarGzChecked(r io.Reader, destDir string, guarded bool) error {
 // Any failure here means the archive is corrupt; we bail before
 // touching live state.
 func validateStagedDB(path string) error {
-	db, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := database.OpenReadOnly(path)
 	if err != nil {
 		return err
 	}
@@ -856,7 +857,7 @@ func validateStagedDB(path string) error {
 // versions/<code_hash>. Functions with empty code_hash (never deployed)
 // are skipped — there's nothing to point at.
 func rebuildCurrentSymlinks(dbPath, dataDir string) error {
-	db, err := sql.Open("sqlite", dbPath+"?mode=ro")
+	db, err := database.OpenReadOnly(dbPath)
 	if err != nil {
 		return err
 	}
