@@ -26,6 +26,10 @@ its power-loss guarantee still depends on the filesystem and backing device
 honoring sync. It does not wait for work that is still queued in Orva, and
 it does not make external function effects part of the transaction.
 
+Each writer connection sets an automatic checkpoint threshold of 10,000
+pages and a 64 MiB retained journal size limit. The size limit applies when
+SQLite resets the WAL; it does not prevent growth while a reader pins it.
+
 An orderly drain checks application shutdown. A process kill checks abrupt
 termination while the OS and its cache stay alive. Neither qualifies power
 loss. Restore promotion uses its own recovery records and file syncs; that

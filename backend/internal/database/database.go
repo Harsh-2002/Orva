@@ -62,12 +62,21 @@ func New(path string) (*Database, error) {
 		"&_pragma=mmap_size(268435456)" +
 		"&_pragma=temp_store(MEMORY)"
 
-	writeDB, err := sql.Open("sqlite", sqliteFileDSN(path, commonPragmas+"&_pragma=journal_mode(WAL)"))
+	// Keep the automatic checkpoint threshold and post-reset WAL size target
+	// on every writer connection. Neither is a hard cap on a pinned WAL.
+	const writerPragmas = commonPragmas + "&_pragma=journal_mode(WAL)" +
+		"&_pragma=wal_autocheckpoint(10000)&_pragma=journal_size_limit(67108864)"
+	writeDB, err := sql.Open("sqlite", sqliteFileDSN(path, writerPragmas))
 	if err != nil {
 		return nil, fmt.Errorf("open write db: %w", err)
 	}
 	writeDB.SetMaxOpenConns(1)
 	writeDB.SetMaxIdleConns(1)
+	// Surface writer pragma failures during startup, not on first use.
+	if err := writeDB.Ping(); err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("initialize write db: %w", err)
+	}
 
 	// Only the writer selects WAL; readers must not try to change persistent journal mode.
 	readDB, err := sql.Open("sqlite", sqliteFileDSN(path, "mode=ro&"+commonPragmas))
@@ -77,23 +86,6 @@ func New(path string) (*Database, error) {
 	}
 	readDB.SetMaxOpenConns(runtime.NumCPU())
 	readDB.SetMaxIdleConns(runtime.NumCPU())
-
-	// Database-level (file-scope) pragmas — set once on the writer. These
-	// persist across connections so they don't belong in the per-conn DSN.
-	dbScoped := []string{
-		// Checkpoint the WAL less aggressively so short bursts don't pause
-		// writers to compact the file. Default is 1000 pages (~4MB); 10000
-		// lets us amortize over more writes at ~40MB of WAL growth.
-		"PRAGMA wal_autocheckpoint = 10000",
-		// Cap WAL growth at 64MB to bound on-disk footprint under sustained
-		// writes. The checkpoint will truncate back to this size.
-		"PRAGMA journal_size_limit = 67108864",
-	}
-	for _, p := range dbScoped {
-		if _, err := writeDB.Exec(p); err != nil {
-			return nil, fmt.Errorf("pragma %s: %w", p, err)
-		}
-	}
 
 	return &Database{write: writeDB, read: readDB, path: path}, nil
 }
