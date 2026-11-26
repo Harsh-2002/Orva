@@ -796,6 +796,10 @@ it every removal fails with `EACCES` and is skipped.
 
 ## Backup and restore
 
+See [Storage acknowledgements and recovery](STORAGE_DURABILITY.md) for
+the guarantees of invocation responses, database commits, and restore
+acceptance.
+
 ### Managed mode: portable recovery
 
 `orva backup download -f /safe/path/orva-managed.tar.gz` uses the managed
