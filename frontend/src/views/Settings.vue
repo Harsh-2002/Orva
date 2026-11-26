@@ -675,7 +675,7 @@
         role="alert"
       >
         <div class="font-semibold mb-1">
-          Restore failed
+          Restore not confirmed
         </div>
         <div class="font-mono break-all">
           {{ restoreError }}
@@ -686,8 +686,8 @@
         class="rounded-md border border-success-ring bg-success-tint p-3 text-xs text-success-fg"
         role="status"
       >
-        Restore complete. The server is restarting to load the new data. Reload in
-        a few seconds.
+        Restore accepted. The server applies it during restart. Wait for the
+        server to come back before reloading.
         <button
           class="underline ml-1 touch-expand-xs"
           @click="reload"
@@ -1106,8 +1106,7 @@ const onFileSelected = async (e) => {
     title: 'Restore from backup?',
     message:
       `This will replace the live database and function code with the contents of "${file.name}". ` +
-      'The current orva.db is moved aside as orva.db.before-restore-<timestamp> in case rollback is needed. ' +
-      'You will need to reload after restore completes.',
+      'The files are replaced on restart, not during upload. Keep an independent backup of the current instance.',
     confirmLabel: 'Restore',
     danger: true,
   })
@@ -1120,7 +1119,8 @@ const onFileSelected = async (e) => {
     await uploadRestore(file)
     restoreOk.value = true
   } catch (err) {
-    restoreError.value = err?.response?.data?.error?.message || err?.message || 'Restore failed'
+    restoreError.value = err?.response?.data?.error?.message ||
+      'Could not confirm acceptance. Check the server log before retrying.'
   } finally {
     restoring.value = false
   }

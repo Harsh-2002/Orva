@@ -1107,7 +1107,10 @@ the firewall **reads** (`GET /firewall/rules`, `/firewall/status`,
   SQLite snapshot, not a WAL-mode database or SQLite sidecars. Unsafe archive
   paths and function identities return `400 BAD_ARCHIVE`; an incompatible live
   layout or a live rollback journal returns `500 RESTORE_FAILED` before
-  promotion. Managed v2 restore is [offline](OPERATIONS.md#managed-mode-portable-recovery).
+  promotion. HTTP 200 returns `{"status":"restore_pending","restore_id":"<uuid>","next":"restart"}`
+  after staging, not after application. Another restore in progress returns
+  `409 RESTORE_PENDING`. The daemon restarts and applies the archive before
+  opening the HTTP listener. Managed v2 restore is [offline](OPERATIONS.md#managed-mode-portable-recovery).
 - `GET /api/v1/system/storage` — inspect disk/database usage.
 - `POST /api/v1/system/vacuum` — compact the SQLite database.
 - `GET|POST /api/v1/firewall/rules`

@@ -27,6 +27,7 @@ func TestServeRefusesBeforeOpeningDatabase(t *testing.T) {
 		{"lock held", servingmode.Legacy},
 		{"portable intent", servingmode.Legacy},
 		{"portable provisioning intent", servingmode.Provisioning},
+		{"invalid legacy restore intent", servingmode.Legacy},
 	} {
 		t.Run(fmt.Sprintf("layout=%s/env=%q", tc.mode, tc.env), func(t *testing.T) {
 			dir := t.TempDir()
@@ -34,6 +35,10 @@ func TestServeRefusesBeforeOpeningDatabase(t *testing.T) {
 			t.Setenv(servingmode.Env, tc.env)
 			db := filepath.Join(dir, "orva.db")
 			switch tc.mode {
+			case "invalid legacy restore intent":
+				if err := os.WriteFile(filepath.Join(dir, servingmode.LegacyRestoreIntentName), []byte("not JSON"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			case "tombstone":
 				if err := os.Mkdir(db, 0500); err != nil {
 					t.Fatal(err)

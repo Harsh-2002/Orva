@@ -162,6 +162,11 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Legacy restore still returns HTTP 200, but now reports `restore_pending`.
+  The next server start applies it. Do not downgrade with a pending restore.
+  The previous files are retained in a private displaced-state directory,
+  not as `orva.db.before-restore-*`; see the recovery runbook.
+
 - Legacy restore now refuses WAL-mode archives, archived SQLite sidecars,
   unsafe function paths and a live rollback journal. Use an Orva backup
   archive rather than a raw SQLite copy; recover a hot journal before retrying.

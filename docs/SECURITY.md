@@ -1249,5 +1249,8 @@ not change SDK policy or target admission.
 
 Legacy restore validates manifest paths and database-supplied function
 identities before promotion. It rejects SQLite sidecars in archives and
-unexpected destination file types. This does not quiesce the legacy daemon
-or make multi-file promotion atomic.
+unexpected destination file types. Upload only stages the candidate. The
+boot resolver promotes it under the layout lock before opening SQLite; it
+refuses ambiguous state before serving. That lock does not fence external
+SQLite writers, old binaries, filesystem administrators, or prove power-loss
+durability.

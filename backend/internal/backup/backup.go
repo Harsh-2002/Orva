@@ -1,7 +1,7 @@
 // Package backup implements consistent point-in-time snapshot + restore
 // of an Orva data directory. The snapshot is the entire operator-visible
 // state: SQLite database, per-function deployed code, encryption keys.
-// One file on disk → one file in the archive; restore is byte-faithful.
+// Regular archived files are copied byte-for-byte; symlinks are omitted.
 //
 // On-disk things that get captured:
 //
@@ -47,6 +47,11 @@
 //	SnapshotDB(srcDB, outPath)        — VACUUM INTO outPath
 //	ArchiveTo(w, dataDir, snapshot)   — gzip-tar to w with manifest
 //	RestoreFrom(r, dataDir)           — extract + verify + install
+//
+// The legacy HTTP restore path additionally stages a candidate without changing
+// live state, records one durable intent, and resolves it at boot under the
+// data-directory lock; see legacy_restore.go, legacy_plan.go, legacy_promotion.go
+// and legacy_finish.go.
 package backup
 
 import (

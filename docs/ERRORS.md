@@ -94,6 +94,7 @@ session writers.
 | `CONVERSATION_BUSY` | 409 | AI chat: another turn is already running in this conversation | yes — wait for it to finish, then retry |
 | `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while another VACUUM holds the lock | yes — retry shortly |
 | `KV_INCR_FAILED` | 409 | Invalid stored counter or result outside int64; neither changes the entry. REST also uses this code for storage errors. | inspect the message; correct the value or delta for a counter error |
+| `RESTORE_PENDING` | 409 | Another legacy restore is being prepared or is pending application | inspect the server log and wait for application; don't retry blindly |
 | `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
 | `IAM_DENIED` | 403 | Protected operation denied in the explicit IAM fixture, including jobs management without current admin/original-origin rights. Not a normal-serving IAM activation. | no — review current rights |
 | `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` could not checkpoint the WAL because another connection holds a read lock. Previously the checkpoint's busy result was discarded and VACUUM ran against a stale WAL. | yes — retry shortly |
@@ -116,7 +117,7 @@ session writers.
 | `DB_ERROR` | 500 | AI conversation store read/write failed | no — retry; if it persists, file a bug with `request_id` |
 | `NO_STREAM` | 500 | an AI SSE endpoint could not take over the response writer (a proxy/server that does not support streaming) | no — fix the proxy or use a streaming-capable path |
 | `BACKUP_FAILED` | 500 | creating the backup snapshot or tempfile failed | no — check disk space and the server log |
-| `RESTORE_FAILED` | 500 | incompatible live layout, disk I/O or promotion error; a late legacy failure may leave a partial install | no — inspect the failure and the live layout before retrying |
+| `RESTORE_FAILED` | 500 | restore preparation or acceptance failed; if the intent was published but its sync could not be confirmed, the server restarts to resolve it | no — inspect server logs and recovery state before retrying |
 | `VACUUM_FAILED` | 500 | checkpoint or `VACUUM` failed | yes — retry; if it persists, check free disk and open readers |
 | `BUILD_ERROR` | 500 | the deploy's build failed; the function is left in `error` status | no — check `/api/v1/deployments/<id>/logs` for the npm/pip error, fix, redeploy |
 | `WORKER_CRASHED` | 502 | on `POST /fn/{id}` and custom routes: adapter exited unexpectedly (`process.exit`, OOM-kill, syntax error in handler, or an older/manual nsjail host-policy setup). Replay reports this as `REPLAY_FAILED`; function-to-function and webhook paths as `INVOKE_FAILED` | no — inspect the execution log and sandbox health |

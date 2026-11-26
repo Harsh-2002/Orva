@@ -47,9 +47,9 @@ var backupRestoreCmd = &cobra.Command{
 Managed archives must be restored offline with the server binary's
 orva managed restore command.
 
-After verifying the archive, the legacy server replaces the database,
-keys and function code, then exits so the supervisor reopens the files.
-Wait a few seconds and reconnect.`,
+After verifying the archive, the legacy server records a pending restore
+and exits. The next start applies the archive before serving requests.
+Check the server log if it does not come back.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runBackupRestore,
 }
@@ -169,11 +169,7 @@ func runBackupRestore(cmd *cobra.Command, args []string) error {
 
 	resp, err := sendLong(baseContext(cmd), client, http.MethodPost, "/api/v1/restore?confirm=1", pr, contentType)
 	if err != nil {
-		// The server `os.Exit`s about 1s after responding 200, so a
-		// connection-reset from the client side AFTER receiving the
-		// body is the expected happy path. Surface it as a hint.
-		return fmt.Errorf("restore request failed: %w (note: connection "+
-			"resets after success are expected — the server is restarting)", err)
+		return fmt.Errorf("restore acceptance could not be confirmed: %w; check the server log before retrying", err)
 	}
 	defer resp.Body.Close()
 
@@ -183,7 +179,7 @@ func runBackupRestore(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Println(string(bytes.TrimSpace(body)))
-	fmt.Fprintln(os.Stderr, "\nServer is restarting to load the restored files. Wait ~5s, then reconnect.")
+	fmt.Fprintln(os.Stderr, "\nRestore request accepted. Reconnect after the server restarts; check its log to confirm application.")
 	return nil
 }
 

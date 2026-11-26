@@ -29,7 +29,10 @@
 > Legacy restore accepts a standalone backup snapshot, not a WAL-mode database
 > or archived SQLite sidecars. Invalid archive paths or function identities
 > return `400 BAD_ARCHIVE`. An unexpected destination layout or a live rollback
-> journal is refused before promotion; this is not an atomic restore guarantee.
+> journal is refused before promotion. HTTP 200 with `status: "restore_pending"`
+> means the archive was accepted, not applied; `409 RESTORE_PENDING` means
+> another request is in progress. Legacy startup applies the archive under the
+> layout lock before SQLite opens, and retains displaced files for recovery.
 > Use `tools/list` to discover the tools available to your MCP credential.
 > An all-permissions key sees 73 tools on the normal server and 82 on this
 > composition; read-only keys see 28 and 25 respectively. This composition also

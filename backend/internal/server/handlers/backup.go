@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/backup"
@@ -21,8 +23,9 @@ import (
 // requiredPermission map there). These handlers assume the request has
 // already been authenticated and authorized.
 type BackupHandler struct {
-	DB  *database.Database
-	Cfg *config.Config
+	DB        *database.Database
+	Cfg       *config.Config
+	restoreMu sync.Mutex
 }
 
 // Download handles GET /api/v1/backup. Streams a gzip tar of the data
@@ -115,21 +118,8 @@ func (w *archiveResponse) Write(p []byte) (int, error) {
 // requires a restart".
 const restoreRestartExitCode = 70
 
-// Restore handles POST /api/v1/restore?confirm=1. Body is a multipart
-// form with the archive in the `archive` field.
-//
-// We require ?confirm=1 because a successful restore moves the live DB
-// aside and replaces it; an accidental fetch from a misconfigured
-// dashboard shouldn't be able to nuke production. The frontend modal
-// provides the confirm signal explicitly.
-//
-// After a successful swap the handler **exits the process** so the
-// supervisor (systemd / docker `restart: unless-stopped`) restarts
-// orvad against the new files. Without this, the in-process *sql.DB
-// handle keeps reading/writing the moved-aside orva.db.before-restore-*
-// file and writes get silently lost on the next restart. The exit
-// happens in a goroutine on a short timer so the HTTP response has time
-// to flush back to the client first.
+// Restore accepts a candidate without changing live files. Startup applies
+// it under the layout lock before opening SQLite.
 func (h *BackupHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	if h.DB == nil || h.Cfg == nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "backup handler not wired", "")
@@ -139,6 +129,11 @@ func (h *BackupHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "CONFIRM_REQUIRED", "restore overwrites the live database; pass ?confirm=1", "")
 		return
 	}
+	if !h.restoreMu.TryLock() {
+		respond.Error(w, http.StatusConflict, "RESTORE_PENDING", "another restore is being prepared", "")
+		return
+	}
+	defer h.restoreMu.Unlock()
 
 	// Caps multipart memory at 32 MiB; larger uploads spill to disk.
 	// The bodySizeMiddleware is bypassed here — restore archives are
@@ -148,14 +143,33 @@ func (h *BackupHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "BAD_MULTIPART", "parse multipart: "+err.Error(), "")
 		return
 	}
-	file, _, err := r.FormFile("archive")
+	defer r.MultipartForm.RemoveAll()
+	file, header, err := r.FormFile("archive")
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, "MISSING_ARCHIVE", "expected multipart field 'archive'", "")
 		return
 	}
 	defer file.Close()
 
-	if err := backup.RestoreFrom(file, h.Cfg.Data.Dir); err != nil {
+	root := h.Cfg.Data.Dir
+	candidate, err := backup.StageLegacyRestore(file, root, backup.LegacyStageOptions{ArchiveName: header.Filename})
+	var intent *backup.LegacyRestoreIntent
+	if err == nil {
+		intent, err = backup.AcceptLegacyRestore(root, candidate)
+		if err != nil && intent == nil {
+			if discardErr := backup.DiscardLegacyCandidate(root, candidate); discardErr != nil {
+				slog.Warn("legacy restore stage retained", "restore_id", candidate.ID, "error", discardErr)
+			}
+		}
+	}
+	if err != nil {
+		if intent != nil {
+			slog.Error("legacy restore intent publication uncertain; restarting", "restore_id", intent.ID, "error", err)
+			defer restartForLegacyRestore()
+			respond.Error(w, http.StatusInternalServerError, "RESTORE_FAILED",
+				"restore "+intent.ID+" may be pending; the server is restarting to resolve it. Check server logs before retrying.", "")
+			return
+		}
 		// Bad gzip / non-orva tarball / corrupt-db / wrong format
 		// version / sha256 mismatch are the *client's* problem — surface
 		// them as 400 so callers don't page on a malformed upload.
@@ -168,26 +182,25 @@ func (h *BackupHandler) Restore(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, http.StatusBadRequest, "INCOMPATIBLE_FORMAT", err.Error(), "")
 			return
 		}
+		if errors.Is(err, backup.ErrLegacyRestorePending) {
+			respond.Error(w, http.StatusConflict, "RESTORE_PENDING", err.Error(), "")
+			return
+		}
 		respond.Error(w, http.StatusInternalServerError, "RESTORE_FAILED", err.Error(), "")
 		return
 	}
 
+	defer restartForLegacyRestore()
 	respond.JSON(w, http.StatusOK, map[string]any{
-		"status": "restored",
-		"next":   "reload",
-		"hint":   "server is restarting to pick up the restored files; reload in a few seconds",
+		"status":     "restore_pending",
+		"restore_id": intent.ID,
+		"next":       "restart",
 	})
+}
 
-	// Restart cleanly so the supervisor reopens the new DB. The 1s
-	// timer is enough for the response to flush over a local socket;
-	// remote browsers will already have received it by the time the
-	// connection drops because we close the response above.
-	//
-	// Exit NON-zero. The shipped systemd unit uses Restart=on-failure with
-	// no RestartForceExitStatus, so exiting 0 here told systemd the service
-	// had finished its work and it stayed down -- a successful restore took
-	// the server offline permanently on bare metal. Docker's
-	// restart: unless-stopped masks it, which is why CI never saw it.
+func restartForLegacyRestore() {
+	// The next process must acquire the existing layout lock; do not
+	// rely on the HTTP shutdown timeout to prove all writers stopped.
 	go func() {
 		time.Sleep(1 * time.Second)
 		os.Exit(restoreRestartExitCode)

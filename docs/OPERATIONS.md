@@ -873,6 +873,11 @@ marker, so an old archive comes back usable; files that were never archived
 cannot be recovered from it, so **re-take any backup you are keeping as a
 restore point.**
 
+Legacy backup archives omit symlinks, including links inside dependency trees.
+If a function relies on these links, keep its deployable source and dependency
+inputs so it can be redeployed; verify the restored invocation, not only
+whether the archive was accepted.
+
 Restore from an Orva backup, not a raw copy of a WAL-mode database. Legacy
 restore rejects archived SQLite sidecars, unsafe paths and invalid destination
 types before promotion. If the destination has a rollback journal, do not
@@ -880,13 +885,35 @@ delete it: recover the old SQLite database before retrying. Validation is not
 an atomic restore guarantee; retain an independent recovery copy of the
 original database, keys, and function code.
 
-`orva backup restore` replaces the live data directory and then **exits with
-status 70** so the supervisor restarts the process against the restored
-files. That is deliberate: it used to exit 0, and systemd's
-`Restart=on-failure` reads 0 as "finished successfully" and leaves the
-service down — a successful restore was a self-inflicted outage on bare
-metal. Docker's `restart: unless-stopped` masks it, which is why it went
-unnoticed.
+`orva backup restore` stages the archive and accepts a pending restore; it
+does not replace files during the upload. The daemon exits with **status 70**.
+On restart, Orva holds the data-directory lock before it moves any live files
+and before it opens SQLite. Check the server log for `legacy restore applied`
+and the restore ID. A large restore may need a longer startup-health grace
+period. Deployed functions must have their code and entrypoints in the archive;
+restore never substitutes a live code tree for missing archive content.
+
+Keep the private `.orva-legacy-restore-rollback-<id>/` directory until the new
+instance is verified. It holds the displaced database and its sidecars, old
+function trees, replaced keys and recovery records. Unchanged keys are not
+duplicated. It contains credentials and is not a standalone backup. Allow
+disk space for both generations. Retain an independently tested backup.
+Use one filesystem that reports stable file identities across renames. A
+container overlay that reports different device IDs for the data directory
+and its files can refuse restore; use a dedicated data volume instead.
+Legacy serving accepts a symlinked data-directory alias. Managed tools use
+the canonical directory and reject symlinked path components.
+
+If startup refuses recovery (exit 78), stop the supervisor/container, including
+any restart loop, and preserve a private copy of the whole data directory and
+server logs. Do not remove the intent, move sidecars, downgrade, or start
+managed enrollment over the same directory. Recover under a matching version
+or restore an independent known-good backup into a separate instance. Process
+restart tests do not qualify power-loss durability.
+Pending plans from development builds that used an older control format are
+not applied. An incomplete bundle or missing live database with completed
+restore evidence also refuses startup. If the promotion plan exceeds its
+16 MiB control-file limit, Orva rejects the restore before moving live files.
 
 The unit the installer ships now carries:
 

@@ -541,10 +541,10 @@ only. With the **server binary** on a stopped destination, run
 replaying on the original instance with its sealed stores intact. See the
 [managed backup and restore runbook](OPERATIONS.md#managed-mode-portable-recovery).
 
-After a successful restore the server exits with status **70** so its supervisor
-(systemd / OpenRC / `docker restart: unless-stopped`) reopens
-the new files. The CLI sees a connection reset — that's the expected happy-path
-signal. Reconnect in ~5 seconds.
+After accepting a pending restore, the server exits with status **70** so its supervisor
+(systemd / OpenRC / Docker with `restart: unless-stopped`) starts it again.
+The HTTP response confirms acceptance, not application. If the connection is
+lost before a response, check the server log before retrying.
 
 > ⚠️ **Non-zero on purpose.** It used to exit 0, and systemd's
 > `Restart=on-failure` reads 0 as "the job finished" and leaves the service

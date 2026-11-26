@@ -1213,8 +1213,8 @@
           </p>
           <p class="doc-lede">
             For legacy restore, use an Orva backup archive, not a raw SQLite
-            database or WAL files. Keep a separate recovery copy: validation
-            does not make the restore atomic.
+            database or WAL files. The upload stages the archive; Orva applies
+            it on restart before serving requests. Keep a separate recovery copy.
           </p>
         </div>
       </div>

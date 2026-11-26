@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Harsh-2002/Orva/backend/internal/backup"
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
 	"github.com/Harsh-2002/Orva/backend/internal/config"
 	"github.com/Harsh-2002/Orva/backend/internal/database"
@@ -92,6 +93,18 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		return exitConfig
 	}
 	defer lock.Close()
+	restore, err := backup.ResolveLegacyRestore(cfg.Data.Dir)
+	if err != nil {
+		slog.Error("legacy restore recovery refused startup", "restore_id", restore.ID, "bundle", restore.BundlePath, "error", err)
+		return exitConfig
+	}
+	if restore.Status == backup.LegacyRestoreRejected {
+		slog.Warn("legacy restore rejected; keeping previous data", "restore_id", restore.ID, "evidence", restore.FailedPath, "reason", restore.Reason)
+	}
+	dbFailureExit := 1
+	if restore.NeedsFinish {
+		dbFailureExit = exitConfig
+	}
 	cfg.Database.Path = filepath.Join(cfg.Data.Dir, "orva.db")
 	cfg.Sandbox.RootfsDir = filepath.Join(cfg.Data.Dir, "rootfs")
 
@@ -115,13 +128,13 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	db, err := database.New(cfg.Database.Path)
 	if err != nil {
 		slog.Error("failed to open database", "error", err)
-		return 1
+		return dbFailureExit
 	}
 	defer db.Close()
 
 	if err := db.Migrate(); err != nil {
 		slog.Error("failed to run migrations", "error", err)
-		return 1
+		return dbFailureExit
 	}
 
 	// The UUIDv7 migration renames function ids, and each function's code
@@ -134,7 +147,7 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		slog.Error("failed to reconcile function directories after id migration",
 			"error", err,
 			"hint", "function code is intact on disk; fix the cause and restart")
-		return 1
+		return dbFailureExit
 	}
 
 	// Rows written before entrypoint and run_entrypoint were separated hold
@@ -142,11 +155,27 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	// because the only safe way to tell a stamped TypeScript row from an
 	// ordinary JavaScript function with a nested entrypoint is to look for the
 	// .ts source on disk. Runs after the id reconcile so the paths resolve.
-	db.SplitCompiledEntrypoints(cfg.Data.Dir)
-
 	// Round-G: fold any pre-existing flat code/ dirs into the new
-	// versions/<hash>/ layout. Idempotent — no-op on subsequent boots.
-	builder.MigrateLegacyCodeDirs(cfg.Data.Dir, db)
+	// versions/<hash>/ layout. Restore normalizes its archive separately.
+	if !restore.NeedsFinish {
+		db.SplitCompiledEntrypoints(cfg.Data.Dir)
+		builder.MigrateLegacyCodeDirs(cfg.Data.Dir, db)
+	}
+
+	if restore.NeedsFinish {
+		finished, err := backup.FinishLegacyRestore(cfg.Data.Dir)
+		if err != nil || !finished {
+			slog.Error("legacy restore could not finish", "restore_id", restore.ID, "error", err)
+			return exitConfig
+		}
+		// The splitter reads through current, which Finish just rebuilt.
+		db.SplitCompiledEntrypoints(cfg.Data.Dir)
+		if err := backup.CompleteLegacyRestore(cfg.Data.Dir); err != nil {
+			slog.Error("legacy restore could not clear intent", "restore_id", restore.ID, "error", err)
+			return exitConfig
+		}
+		slog.Info("legacy restore applied", "restore_id", restore.ID, "displaced_state", restore.BundlePath)
+	}
 
 	// Reclaim build scratch dirs left behind by a crash. RunBuild defers its
 	// own cleanup, which only covers a live process — a kill -9 mid-install
