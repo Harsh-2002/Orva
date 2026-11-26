@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -58,12 +59,30 @@ type Job struct {
 // NewJobID returns a fresh UUIDv7. Replaces the legacy job_<hex> form.
 func NewJobID() string { return ids.New() }
 
+// idempotencyWindow converts a caller's window seconds into a duration. A
+// non-positive value is the 24h default; an oversized positive value
+// saturates instead of wrapping. The caller's stored/returned seconds are
+// never rewritten.
+func idempotencyWindow(seconds int) time.Duration {
+	if seconds <= 0 {
+		return 24 * time.Hour
+	}
+	if int64(seconds) > int64(math.MaxInt64)/int64(time.Second) {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // EnqueueJob inserts a pending job. scheduledAt zero defaults to "now".
 // When j.IdempotencyKey is set, dedupes against any existing row with the
-// same (function_id, idempotency_key) created within the window. On a
-// hit, j is mutated to mirror the existing row (ID, ScheduledAt, etc.)
-// and Replayed is set to true.
+// same (function_id, idempotency_key) created within this request's window
+// (default 24h). On a hit, j is mutated to mirror the existing row (ID,
+// ScheduledAt, etc.) and Replayed is set to true.
 func (db *Database) EnqueueJob(j *Job) error {
+	return db.enqueueJobAt(j, time.Now().UTC())
+}
+
+func (db *Database) enqueueJobAt(j *Job, now time.Time) error {
 	if j.ID == "" {
 		j.ID = NewJobID()
 	}
@@ -74,32 +93,66 @@ func (db *Database) EnqueueJob(j *Job) error {
 		j.MaxAttempts = 3
 	}
 	if j.ScheduledAt.IsZero() {
-		j.ScheduledAt = time.Now().UTC()
+		j.ScheduledAt = now
 	}
-	now := time.Now().UTC()
 	j.CreatedAt = now
 
-	// Idempotency: if the key is set and we already have a non-expired
-	// row, return that row's ID instead of inserting. The unique partial
-	// index also protects against concurrent inserts racing past this
-	// SELECT — that case falls through to a constraint-violation retry
-	// below.
-	if j.IdempotencyKey != "" {
-		window := j.IdempotencyWindowSeconds
-		if window <= 0 {
-			window = 86400 // 24h default
-		}
-		cutoff := now.Add(-time.Duration(window) * time.Second)
-		if hit, err := db.getJobByIdempotency(j.FunctionID, j.IdempotencyKey, cutoff); err != nil {
-			return err
-		} else if hit != nil {
+	// Unkeyed enqueues keep the original single autocommit INSERT.
+	if j.IdempotencyKey == "" {
+		return insertJob(db.write, j)
+	}
+
+	// The window belongs to this request, matching the pre-existing lookup
+	// semantics: a short window may release a reservation an earlier
+	// caller made for longer.
+	cutoff := now.Add(-idempotencyWindow(j.IdempotencyWindowSeconds))
+
+	// The one writer connection serializes lookup through insert. External
+	// contention is returned as an error, not converted into a replay.
+	tx, err := db.write.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	hit, err := getJobByIdempotency(tx, j.FunctionID, j.IdempotencyKey)
+	if err != nil {
+		return err
+	}
+	if hit != nil {
+		// Compare in Go: valid SQLite timestamps can use different textual
+		// layouts, so a SQL >= boundary is not chronological.
+		if !hit.CreatedAt.Before(cutoff) {
+			if err := tx.Commit(); err != nil {
+				return err
+			}
 			*j = *hit
 			j.Replayed = true
 			return nil
 		}
+		// Release the exact row that held the key (the unique index allows
+		// one), preserving its key in released_idempotency_key.
+		if _, err := tx.Exec(`
+			UPDATE jobs SET released_idempotency_key = idempotency_key, idempotency_key = NULL
+			WHERE id = ? AND function_id = ? AND idempotency_key = ?`,
+			hit.ID, hit.FunctionID, hit.IdempotencyKey); err != nil {
+			return err
+		}
 	}
+	if err := insertJob(tx, j); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
-	_, err := db.write.Exec(`
+// jobExecer is satisfied by *sql.DB (unkeyed autocommit insert) and *sql.Tx
+// (keyed transaction), so both paths share one INSERT statement.
+type jobExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func insertJob(q jobExecer, j *Job) error {
+	_, err := q.Exec(`
 		INSERT INTO jobs (id, function_id, payload, status, scheduled_at,
 		                  attempts, max_attempts, last_error, created_at,
 		                  trace_id, parent_span_id, enqueued_by_function_id,
@@ -110,39 +163,26 @@ func (db *Database) EnqueueJob(j *Job) error {
 		nullableString(j.TraceID), nullableString(j.ParentSpanID),
 		nullableString(j.EnqueuedByFunctionID),
 		nullableString(j.IdempotencyKey), j.IdempotencyWindowSeconds)
-
-	// Race recovery: another writer landed the same idempotency_key
-	// between our SELECT and INSERT. The partial-unique index threw a
-	// constraint error; fetch the row that won and pretend we replayed.
-	if err != nil && j.IdempotencyKey != "" {
-		cutoff := now.Add(-time.Duration(86400) * time.Second)
-		if hit, herr := db.getJobByIdempotency(j.FunctionID, j.IdempotencyKey, cutoff); herr == nil && hit != nil {
-			*j = *hit
-			j.Replayed = true
-			return nil
-		}
-	}
 	return err
 }
 
-// getJobByIdempotency returns the most recent non-cancelled row matching
-// (function_id, idempotency_key) created at-or-after cutoff. Returns
-// (nil, nil) when no row matches.
-func (db *Database) getJobByIdempotency(functionID, key string, cutoff time.Time) (*Job, error) {
+// getJobByIdempotency returns the row that currently holds
+// (function_id, idempotency_key). The partial unique index allows at most
+// one. The caller compares CreatedAt to its window in Go.
+func getJobByIdempotency(tx *sql.Tx, functionID, key string) (*Job, error) {
 	var j Job
 	var started, finished sql.NullTime
 	var lastErr, traceID, parentSpanID, enqBy, idemKey sql.NullString
 	var idemWindow sql.NullInt64
-	err := db.read.QueryRow(`
+	err := tx.QueryRow(`
 		SELECT id, function_id, payload, status, scheduled_at, started_at, finished_at,
 		       attempts, max_attempts, last_error, created_at,
 		       trace_id, parent_span_id, enqueued_by_function_id,
 		       idempotency_key, idempotency_window_seconds
 		FROM jobs
-		WHERE function_id = ? AND idempotency_key = ? AND created_at >= ?
-		ORDER BY created_at DESC
+		WHERE function_id = ? AND idempotency_key = ?
 		LIMIT 1`,
-		functionID, key, cutoff,
+		functionID, key,
 	).Scan(&j.ID, &j.FunctionID, &j.Payload, &j.Status, &j.ScheduledAt,
 		&started, &finished, &j.Attempts, &j.MaxAttempts, &lastErr, &j.CreatedAt,
 		&traceID, &parentSpanID, &enqBy, &idemKey, &idemWindow)

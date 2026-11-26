@@ -112,7 +112,7 @@ func registerJobTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "enqueue_job",
 			Title:       "Enqueue Job",
-			Description: "Enqueue a background job. Returns immediately with the job id; the scheduler will dispatch the function within ~5s (or at scheduled_at if supplied). Failed runs retry with exponential backoff up to max_attempts.",
+			Description: "Enqueue a background job. Returns immediately with the job id; the scheduler will dispatch the function within ~5s (or at scheduled_at if supplied). Failed runs retry with exponential backoff up to max_attempts. With an idempotency key, a repeat inside this request's window (default 24h) returns the stored job; after the window expires the key is reusable and the old job stays in history.",
 			Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: false, OpenWorldHint: ptrFalse()},
 		},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, in EnqueueJobInput) (*mcpsdk.CallToolResult, JobView, error) {

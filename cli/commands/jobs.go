@@ -97,7 +97,7 @@ func init() {
 			"Omit to run on the next scheduler tick (~5s).")
 	jobsEnqueueCmd.Flags().String("idempotency-key", "",
 		"dedupe key — repeated enqueues with the same key inside the window "+
-			"return the same job id without enqueuing again")
+			"return the same job id; after the window the key can be reused")
 	jobsEnqueueCmd.Flags().Int("idempotency-window", 0,
 		"seconds within which the idempotency key dedupes (default 86400 = 24h)")
 	jobsEnqueueCmd.MarkFlagRequired("fn")
