@@ -34,3 +34,30 @@ protocol does not change SQLite's normal write acknowledgement.
 See the [backup and restore runbook](OPERATIONS.md#backup-and-restore) for
 recovery procedures and the [capacity evidence](CAPACITY.md) for the limits
 of performance measurements.
+
+## Matched pilot: `NORMAL` versus `FULL`
+
+On 2026-11-27, a legacy-mode build from integration commit `087fa7e7` ran
+on a disposable 2-vCPU, 4-GiB Linux amd64 VM with loop-backed ext4, real
+nsjail and `rlimit_only` worker controls. Two scratch builds verified the
+writer's sync setting at startup; the reader settings were identical.
+Runs used fresh databases in `NORMAL`, `FULL`, `FULL`, `NORMAL` order.
+Each run warmed up and then measured three batches of 1,200 requests with
+32 closed-loop clients and concurrent dashboard execution-list reads.
+Node and Python each incremented their own KV counter per invocation.
+
+| Writer sync | Measured successes | Median batch throughput (range) | Median batch HTTP p99 (range) |
+|---|---:|---:|---:|
+| `NORMAL` | 7,200 | 817/s (537–1,170/s) | 126 ms (51–344 ms) |
+| `FULL` | 7,200 | 31/s (29–34/s) | 2,768 ms (2,509–2,975 ms) |
+
+Every measured success matched a committed execution row after draining
+the writer; both counters matched after every batch. The pilot observed
+no critical writer failures, timeouts, or activity/telemetry drops.
+These are medians of six batch measurements per mode, not pooled
+latency percentiles. The throughput difference on this VM is large, but
+the loop-backed filesystem and virtualization stack are part of the result.
+This pilot measured neither host power-loss recovery nor sustained load
+on populated histories, enforced cgroups, managed mode or Docker. It does
+not establish a production throughput penalty or justify changing the
+default.
