@@ -80,6 +80,14 @@ unreleased range, and the sections below as the record for everything before it.
   re-registers the same enabled timetable. Completion records only the run
   outcome; it never rewrites the schedule. Managed cron scheduling is unchanged.
 
+- KV `incr` counters are bounded to signed 64-bit integers. A stored value
+  outside that range (bare or JSON-string form) and an increment that would
+  overflow on either side now return `409 KV_INCR_FAILED` and leave the value,
+  TTL and timestamps untouched; `MinInt64` is stored correctly. Those cases
+  previously wrapped silently, and the minimum value was persisted as invalid
+  JSON (`-`). Overwrite affected keys with the intended integer; they are not
+  repaired automatically.
+
 - Managed mode now applies the egress policy to function workers; egress
   functions previously could not start. Policy changes rotate warm egress
   workers without uninstalling the function or changing its IAM state.

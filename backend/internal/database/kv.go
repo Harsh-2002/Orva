@@ -6,14 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// ErrKVNotFound is returned by KVGet when the key is missing OR expired.
-// Callers can use errors.Is to disambiguate from real database errors.
-var ErrKVNotFound = errors.New("kv: key not found")
+var (
+	// ErrKVNotFound is returned by KVGet when the key is missing OR expired.
+	// Callers can use errors.Is to disambiguate from real database errors.
+	ErrKVNotFound = errors.New("kv: key not found")
+	// ErrKVNotInteger reports a stored counter that is not an int64: bad
+	// decimal syntax, or a JSON number outside the int64 range.
+	ErrKVNotInteger = errors.New("kv.incr: existing value is not an integer")
+	// ErrKVIncrOverflow reports current+delta outside int64. The row is untouched.
+	ErrKVIncrOverflow = errors.New("kv.incr: increment would overflow int64")
+)
 
 const (
 	KVMaxKeyRunes   = 256
@@ -356,8 +364,9 @@ func kvPrefixUpperBound(prefix string) string {
 // increments by delta (which may be negative), writes it back, and returns
 // the new value. The whole operation runs inside a single SQLite write
 // transaction — SQLite serialises writers so concurrent callers always
-// see consistent counters. Missing keys are treated as 0. A value that
-// is not a JSON-integer returns an error.
+// see consistent counters. Missing keys are treated as 0. A stored value
+// that isn't an int64 returns ErrKVNotInteger; a result outside int64 returns
+// ErrKVIncrOverflow. Neither error changes the entry.
 //
 // A nil TTL preserves an existing expiry (and makes new keys persistent),
 // zero clears expiry, and a positive value sets or refreshes it.
@@ -404,11 +413,16 @@ func (db *Database) KVIncrContext(ctx context.Context, functionID, key string, d
 		if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 			s = s[1 : len(s)-1]
 		}
-		if _, err := fmtInt(&current, s); err != nil {
-			return 0, errors.New("kv.incr: existing value is not an integer")
+		parsed, parseErr := strconv.ParseInt(s, 10, 64)
+		if parseErr != nil {
+			return 0, ErrKVNotInteger
 		}
+		current = parsed
 	}
 
+	if (delta > 0 && current > math.MaxInt64-delta) || (delta < 0 && current < math.MinInt64-delta) {
+		return 0, ErrKVIncrOverflow
+	}
 	next := current + delta
 
 	var expiresVal any
@@ -420,7 +434,7 @@ func (db *Database) KVIncrContext(ctx context.Context, functionID, key string, d
 		expiresVal = expires.Time
 	}
 
-	newBytes := []byte(fmtIntStr(next))
+	newBytes := []byte(strconv.FormatInt(next, 10))
 	if exists {
 		_, err = tx.ExecContext(ctx, `
 			UPDATE kv_store SET value = ?, expires_at = ?, updated_at = ?
@@ -695,61 +709,4 @@ func bytesEq(a, b []byte) bool {
 		}
 	}
 	return true
-}
-
-// fmtInt parses a base-10 integer into *dst and returns it. Tiny helper
-// kept here (instead of strconv) so the KV file's parser is centralised
-// and any future bigint relaxation has one call site.
-func fmtInt(dst *int64, s string) (int64, error) {
-	if s == "" {
-		return 0, errors.New("empty")
-	}
-	var n int64
-	neg := false
-	i := 0
-	if s[0] == '-' {
-		neg = true
-		i = 1
-	} else if s[0] == '+' {
-		i = 1
-	}
-	if i == len(s) {
-		return 0, errors.New("no digits")
-	}
-	for ; i < len(s); i++ {
-		c := s[i]
-		if c < '0' || c > '9' {
-			return 0, errors.New("non-digit")
-		}
-		n = n*10 + int64(c-'0')
-	}
-	if neg {
-		n = -n
-	}
-	*dst = n
-	return n, nil
-}
-
-// fmtIntStr formats an int64 as decimal bytes. Avoids strconv import here.
-func fmtIntStr(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := false
-	if n < 0 {
-		neg = true
-		n = -n
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for n > 0 {
-		pos--
-		buf[pos] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
 }

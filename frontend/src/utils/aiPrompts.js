@@ -69,6 +69,8 @@ Every function has the \`orva\` module pre-installed — zero install, zero conf
 ## orva.kv — per-function key/value store on SQLite
 Per-function namespace enforced by the host-bound worker channel identity; caller identity never comes from an unverified request header. Keys never collide across functions. TTL is optional: omit it to preserve an existing expiry (new keys are persistent), pass 0 to clear expiry, or pass a positive value to set/refresh it; negative values are rejected. Expiry is filtered at read time and swept every 5 minutes. Values must be valid JSON and are capped at 64 KiB; keys must be non-empty UTF-8 and are capped at 256 characters. Batches are all-or-nothing and capped at 100 operations. Use for: caches, idempotency keys, rate-limit counters, light session state, feature flags, last-seen markers. NOT a primary database, NOT a queue, NOT for blob storage.
 
+Counters use signed 64-bit integers on the host. kv.incr rejects invalid counters or overflow without changing the entry. Keep Node and TypeScript deltas and results within JavaScript's safe integer range for exact round trips.
+
   Python:
     from orva import kv
 

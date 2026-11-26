@@ -762,7 +762,10 @@ REST route.
 
 KV keys must be non-empty UTF-8 up to 256 characters and values must be valid
 JSON up to 64 KiB. Internal SDK batches accept at most 100 operations and are
-atomic. For put/increment/CAS, omitted `ttl_seconds` preserves an existing
+atomic. `incr` counters are signed 64-bit integers: a stored value outside that
+range (whether a bare number or a JSON string) and a result that would overflow
+both return `409 KV_INCR_FAILED` and leave the entry's value, TTL and timestamps
+untouched. For put/increment/CAS, omitted `ttl_seconds` preserves an existing
 expiry (new keys remain persistent), zero clears expiry, a positive value sets
 or refreshes it, and a negative value returns `400 VALIDATION`.
 

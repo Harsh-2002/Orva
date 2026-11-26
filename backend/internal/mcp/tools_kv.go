@@ -300,7 +300,7 @@ func registerKVTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "kv_incr",
 			Title:       "KV Increment",
-			Description: "Atomically increment an integer counter. Missing keys are treated as 0; pass a negative delta to decrement. Use this instead of read+put when multiple writers can update the same counter concurrently.",
+			Description: "Atomically increment a signed 64-bit integer counter. Missing keys start at 0; an omitted or zero delta increments by 1. Pass a negative delta to decrement. An invalid stored counter or overflow returns an error without changing the entry.",
 			Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: false, OpenWorldHint: ptrFalse()},
 		},
 		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in KVIncrInput) (*mcpsdk.CallToolResult, KVIncrOutput, error) {

@@ -2,8 +2,11 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +49,198 @@ func TestKVIncr(t *testing.T) {
 	}
 	if _, err := db.KVIncr("fn_kvincr12345", "s", 1, nil); err == nil {
 		t.Error("expected incr on a non-integer value to error")
+	}
+}
+
+// kvStoredRow is the full on-disk shape, so a rejected increment can be shown
+// to change nothing at all — not just the value bytes.
+type kvStoredRow struct {
+	value     string
+	expiresAt sql.NullTime
+	createdAt time.Time
+	updatedAt time.Time
+}
+
+func readKVStoredRow(t *testing.T, db *Database, functionID, key string) kvStoredRow {
+	t.Helper()
+	var row kvStoredRow
+	err := db.read.QueryRow(
+		`SELECT value, expires_at, created_at, updated_at FROM kv_store WHERE function_id = ? AND key = ?`,
+		functionID, key).Scan(&row.value, &row.expiresAt, &row.createdAt, &row.updatedAt)
+	if err != nil {
+		t.Fatalf("read stored row %q: %v", key, err)
+	}
+	return row
+}
+
+func sameKVStoredRow(a, b kvStoredRow) bool {
+	if a.value != b.value || a.expiresAt.Valid != b.expiresAt.Valid ||
+		!a.createdAt.Equal(b.createdAt) || !a.updatedAt.Equal(b.updatedAt) {
+		return false
+	}
+	return !a.expiresAt.Valid || a.expiresAt.Time.Equal(b.expiresAt.Time)
+}
+
+func assertKVStoredValue(t *testing.T, db *Database, functionID, key, want string) {
+	t.Helper()
+	entry, err := db.KVGet(functionID, key)
+	if err != nil {
+		t.Fatalf("get %q: %v", key, err)
+	}
+	if string(entry.Value) != want {
+		t.Fatalf("stored %q = %q, want %q", key, entry.Value, want)
+	}
+}
+
+// assertKVIncrRejected requires the typed rejection and pins that value, TTL
+// and both timestamps survive it untouched.
+func assertKVIncrRejected(t *testing.T, db *Database, functionID, key string, delta int64, want error) {
+	t.Helper()
+	before := readKVStoredRow(t, db, functionID, key)
+	if _, err := db.KVIncr(functionID, key, delta, nil); !errors.Is(err, want) {
+		t.Fatalf("incr by %d on %q: err=%v, want %v", delta, key, err, want)
+	}
+	after := readKVStoredRow(t, db, functionID, key)
+	if !sameKVStoredRow(before, after) {
+		t.Fatalf("rejected incr by %d on %q changed the row: before=%+v after=%+v", delta, key, before, after)
+	}
+}
+
+// TestKVIncrRejectsUnparseableStoredValue covers the values a counter cannot
+// consume: syntax the decimal parser refuses and integers beyond int64 (both
+// bare and JSON-string forms). The old hand-rolled parser wrapped these.
+func TestKVIncrRejectsUnparseableStoredValue(t *testing.T) {
+	db := newTestDB(t)
+	const fn = "fn_kvparseguard"
+	kvTestFn(t, db, fn)
+	ttl := 3600
+	for _, tc := range []struct{ name, stored string }{
+		{"bare above max", `9223372036854775808`},
+		{"bare below min", `-9223372036854775809`},
+		{"quoted above max", `"9223372036854775808"`},
+		{"quoted below min", `"-9223372036854775809"`},
+		{"bare far above max", `1` + strings.Repeat("0", 30)},
+		{"quoted far above max", `"1` + strings.Repeat("0", 30) + `"`},
+		{"quoted whitespace", `" 42"`},
+		{"bare exponent", `4e2`},
+		{"quoted decimal", `"4.0"`},
+		{"quoted empty", `""`},
+		{"quoted sign only", `"-"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := "k-" + tc.name
+			if err := db.KVPut(fn, key, []byte(tc.stored), &ttl); err != nil {
+				t.Fatalf("seed %q: %v", tc.stored, err)
+			}
+			assertKVIncrRejected(t, db, fn, key, 1, ErrKVNotInteger)
+			assertKVIncrRejected(t, db, fn, key, -1, ErrKVNotInteger)
+		})
+	}
+}
+
+func TestKVIncrRejectsAdditionOverflow(t *testing.T) {
+	db := newTestDB(t)
+	const fn = "fn_kvoverflow12"
+	kvTestFn(t, db, fn)
+	ttl := 3600
+
+	t.Run("positive", func(t *testing.T) {
+		if err := db.KVPut(fn, "max", []byte(`9223372036854775807`), &ttl); err != nil {
+			t.Fatal(err)
+		}
+		assertKVIncrRejected(t, db, fn, "max", 1, ErrKVIncrOverflow)
+		assertKVIncrRejected(t, db, fn, "max", math.MaxInt64, ErrKVIncrOverflow)
+	})
+	t.Run("negative", func(t *testing.T) {
+		if err := db.KVPut(fn, "min", []byte(`-9223372036854775808`), &ttl); err != nil {
+			t.Fatal(err)
+		}
+		assertKVIncrRejected(t, db, fn, "min", -1, ErrKVIncrOverflow)
+		assertKVIncrRejected(t, db, fn, "min", math.MinInt64, ErrKVIncrOverflow)
+	})
+}
+
+func TestKVIncrInt64Boundaries(t *testing.T) {
+	db := newTestDB(t)
+	const fn = "fn_kvboundary12"
+	kvTestFn(t, db, fn)
+
+	if v, err := db.KVIncr(fn, "max", math.MaxInt64, nil); err != nil || v != math.MaxInt64 {
+		t.Fatalf("create at max: v=%d err=%v", v, err)
+	}
+	assertKVStoredValue(t, db, fn, "max", `9223372036854775807`)
+	if v, err := db.KVIncr(fn, "max", 0, nil); err != nil || v != math.MaxInt64 {
+		t.Fatalf("re-read stored max: v=%d err=%v", v, err)
+	}
+	if v, err := db.KVIncr(fn, "max", -1, nil); err != nil || v != math.MaxInt64-1 {
+		t.Fatalf("max-1: v=%d err=%v", v, err)
+	}
+
+	if v, err := db.KVIncr(fn, "min", math.MinInt64, nil); err != nil || v != math.MinInt64 {
+		t.Fatalf("create at min: v=%d err=%v", v, err)
+	}
+	assertKVStoredValue(t, db, fn, "min", `-9223372036854775808`)
+	if v, err := db.KVIncr(fn, "min", 0, nil); err != nil || v != math.MinInt64 {
+		t.Fatalf("re-read stored min: v=%d err=%v", v, err)
+	}
+	if v, err := db.KVIncr(fn, "min", 1, nil); err != nil || v != math.MinInt64+1 {
+		t.Fatalf("min+1: v=%d err=%v", v, err)
+	}
+
+	if v, err := db.KVIncr(fn, "zero", math.MinInt64, nil); err != nil || v != math.MinInt64 {
+		t.Fatalf("delta min from missing: v=%d err=%v", v, err)
+	}
+	assertKVStoredValue(t, db, fn, "zero", `-9223372036854775808`)
+
+	// Opposite extremes still fit; the guard must not reject them.
+	if v, err := db.KVIncr(fn, "mix-high", math.MaxInt64, nil); err != nil || v != math.MaxInt64 {
+		t.Fatalf("seed mix-high: v=%d err=%v", v, err)
+	}
+	if v, err := db.KVIncr(fn, "mix-high", math.MinInt64, nil); err != nil || v != -1 {
+		t.Fatalf("max + min: v=%d err=%v", v, err)
+	}
+	if v, err := db.KVIncr(fn, "mix-low", math.MinInt64, nil); err != nil || v != math.MinInt64 {
+		t.Fatalf("seed mix-low: v=%d err=%v", v, err)
+	}
+	if v, err := db.KVIncr(fn, "mix-low", math.MaxInt64, nil); err != nil || v != -1 {
+		t.Fatalf("min + max: v=%d err=%v", v, err)
+	}
+}
+
+// TestKVIncrAcceptsInRangeIntegerSyntax keeps the forms the old parser already
+// accepted: a JSON string or a bare number, an explicit plus sign, leading
+// zeros and negative zero. The rewrite must not narrow that set.
+func TestKVIncrAcceptsInRangeIntegerSyntax(t *testing.T) {
+	db := newTestDB(t)
+	const fn = "fn_kvsyntax12345"
+	kvTestFn(t, db, fn)
+	for _, tc := range []struct {
+		name   string
+		stored string
+		delta  int64
+		want   int64
+	}{
+		{"bare", `42`, 1, 43},
+		{"quoted", `"42"`, 1, 43},
+		{"quoted plus", `"+42"`, 1, 43},
+		{"quoted leading zeros", `"0042"`, 1, 43},
+		{"quoted long leading zeros", `"` + strings.Repeat("0", 40) + `42"`, 1, 43},
+		{"bare negative zero", `-0`, 1, 1},
+		{"quoted negative", `"-7"`, 1, -6},
+		{"bare max", `9223372036854775807`, 0, math.MaxInt64},
+		{"quoted min", `"-9223372036854775808"`, 0, math.MinInt64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := "k-" + tc.name
+			if err := db.KVPut(fn, key, []byte(tc.stored), nil); err != nil {
+				t.Fatalf("seed %q: %v", tc.stored, err)
+			}
+			v, err := db.KVIncr(fn, key, tc.delta, nil)
+			if err != nil || v != tc.want {
+				t.Fatalf("incr by %d on %q: v=%d err=%v, want %d", tc.delta, tc.stored, v, err, tc.want)
+			}
+			assertKVStoredValue(t, db, fn, key, strconv.FormatInt(tc.want, 10))
+		})
 	}
 }
 

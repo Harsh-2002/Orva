@@ -39,6 +39,8 @@
 > `kv_cas`. Tools recheck the operator's current credential and required tier
 > at tool entry. They access stored values by function name or UUID, including
 > for inactive functions, without running code or granting SDK permissions.
+> The `kv_incr` tool treats an omitted or zero delta as `1`; it rejects
+> invalid stored counters and signed 64-bit overflow without writing.
 > Managed outbound webhook REST routes under `/api/v1/webhooks` require `read`
 > for GET and `write` for other methods. See [Webhooks](#webhooks) for delivery limits.
 > Managed runtime and syscall inventory use the same read tier as legacy.
@@ -438,7 +440,7 @@ handler/reply work to 64 calls per channel and disconnects a stalled reader.
 
 Surface, as of v0.7:
 
-- **`kv`** — `get` / `put` / `delete` / `list(cursor)` / `getMany` / `putMany` / `deleteMany` / `incr` / `cas`. Per-function namespace, optional TTL, all-or-nothing batch ops, atomic counter & CAS. Keys are non-empty UTF-8 up to 256 characters; JSON values are capped at 64 KiB; batches are capped at 100 operations.
+- **`kv`** — `get` / `put` / `delete` / `list(cursor)` / `getMany` / `putMany` / `deleteMany` / `incr` / `cas`. Per-function namespace, optional TTL, all-or-nothing batch ops, atomic signed-64-bit counter & CAS; `incr` refuses a stored value outside int64 or a result that would overflow. Keys are non-empty UTF-8 up to 256 characters; JSON values are capped at 64 KiB; batches are capped at 100 operations.
 - **`invoke(name, payload, {timeoutMs})`** — synchronous F2F call with `{statusCode, headers, body}` envelope. 8-deep call cap.
 - **`invokeStream(name, payload, {timeoutMs})`** — same, but yields `Uint8Array` chunks via `for await`.
 - **`jobs.enqueue(name, payload, {idempotencyKey, maxAttempts, scheduledAt})`** — durable background queue with built-in dedup.
@@ -1453,7 +1455,7 @@ Secrets are stored encrypted at rest, decrypted only into the worker environment
 Every function has the `orva` module pre-installed — zero install, zero config — but you MUST import it: `import orva` in Python, `const orva = require('orva')` in Node. Without the import the handler dies with NameError / ReferenceError: orva is not defined. Enable the function's `sdk` permission for SDK-dependent code. Current adapters route permitted SDK operations over an inherited per-worker socket channel, which works in `network_mode: "none"`; SDK calls fail closed when the channel is absent; refresh incompatible installed adapters. External network calls made by the function still require `network_mode: "egress"`. Core primitives:
 
 ## orva.kv — per-function key/value store on SQLite
-Per-function namespace enforced by the host-bound worker channel identity; caller identity never comes from an unverified request header. Keys never collide across functions. TTL is optional: omit it to preserve an existing expiry (new keys are persistent), pass 0 to clear expiry, or pass a positive value to set/refresh it; negative values are rejected. Expiry is filtered at read time and swept every 5 minutes. Values must be valid JSON and are capped at 64 KiB; keys must be non-empty UTF-8 and are capped at 256 characters. Batches are all-or-nothing and capped at 100 operations. Use for: caches, idempotency keys, rate-limit counters, light session state, feature flags, last-seen markers. NOT a primary database, NOT a queue, NOT for blob storage.
+Per-function namespace enforced by the host-bound worker channel identity; caller identity never comes from an unverified request header. Keys never collide across functions. TTL is optional: omit it to preserve an existing expiry (new keys are persistent), pass 0 to clear expiry, or pass a positive value to set/refresh it; negative values are rejected. Expiry is filtered at read time and swept every 5 minutes. Values must be valid JSON and are capped at 64 KiB; keys must be non-empty UTF-8 and are capped at 256 characters. Batches are all-or-nothing and capped at 100 operations. Counters are signed 64-bit integers: `kv.incr` rejects a stored value outside int64, or a result that would overflow, with `KV_INCR_FAILED` (status 409, raised as `OrvaError`) and leaves the entry unchanged. Use for: caches, idempotency keys, rate-limit counters, light session state, feature flags, last-seen markers. NOT a primary database, NOT a queue, NOT for blob storage.
 
   Python:
     from orva import kv

@@ -397,7 +397,9 @@ orva kv cas  <fn> <key> --expected '{"n":1}' --new '{"n":2}' --ttl 3600
 ```
 
 `cas` takes JSON for both `--expected` and `--new`; pass `null` to `--expected`
-to insert only if the key is absent.
+to insert only if the key is absent. `incr` counters are signed 64-bit
+integers: a stored non-integer or out-of-range value, or a result that would
+overflow, fails with `409 KV_INCR_FAILED` and leaves the entry unchanged.
 
 ### Per-function secrets
 

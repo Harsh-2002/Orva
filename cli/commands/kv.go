@@ -88,8 +88,9 @@ var kvIncrCmd = &cobra.Command{
 	Short: "Atomically increment an integer KV entry",
 	Long: `Atomically add a delta (default 1) to an integer-valued key and print the
 new value. Useful for counters and rate limiters from CI or an agent. The
-key is created at the delta if it does not yet exist. Fails if the stored
-value is not an integer.
+key is created at the delta if it does not yet exist. Counters are signed
+64-bit integers: the command fails (409 KV_INCR_FAILED) if the stored value
+is not an int64 or the result would overflow, leaving the entry unchanged.
 
 Examples:
   orva kv incr greeter visits

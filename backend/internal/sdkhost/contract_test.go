@@ -55,6 +55,16 @@ func TestSDKContract(t *testing.T) {
 		{"incr", `{"key":"n","delta":4,"ttl_seconds":0}`, 200, `{"value":5}`},
 		{"incr", `{"key":"n","delta":-7}`, 200, `{"value":-2}`},
 		{"incr", `{"key":"a","delta":1}`, 409, `KV_INCR_FAILED: kv.incr: existing value is not an integer`},
+		// int64 bounds are the counter's contract: no wrap on parse or addition.
+		{"incr", `{"key":"top","delta":9223372036854775807}`, 200, `{"value":9223372036854775807}`},
+		{"incr", `{"key":"top","delta":1}`, 409, `KV_INCR_FAILED: kv.incr: increment would overflow int64`},
+		{"get", `{"key":"top"}`, 200, `{"value":9223372036854775807}`},
+		{"incr", `{"key":"top","delta":-1}`, 200, `{"value":9223372036854775806}`},
+		{"incr", `{"key":"bottom","delta":-9223372036854775808}`, 200, `{"value":-9223372036854775808}`},
+		{"incr", `{"key":"bottom","delta":-1}`, 409, `KV_INCR_FAILED: kv.incr: increment would overflow int64`},
+		{"get", `{"key":"bottom"}`, 200, `{"value":-9223372036854775808}`},
+		{"put", `{"key":"quoted-out","value":"9223372036854775808"}`, 200, `{"status":"ok","key":"quoted-out","ttl_seconds":null}`},
+		{"incr", `{"key":"quoted-out","delta":1}`, 409, `KV_INCR_FAILED: kv.incr: existing value is not an integer`},
 		// cas: mismatch is ok:false (200), not an error reply
 		{"cas", `{"key":"lock","expected":null,"new":"me"}`, 200, `{"ok":true}`},
 		{"cas", `{"key":"lock","expected":null,"new":"you"}`, 200, `{"ok":false,"current":"me"}`},

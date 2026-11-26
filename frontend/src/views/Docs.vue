@@ -412,6 +412,9 @@
             <code class="doc-chip">put / get / delete / list</code>
             <p class="mt-1.5 text-foreground-muted">
               Per-function namespace on SQLite, optional TTL.
+              <code class="doc-chip">incr</code> rejects invalid stored counters
+              and signed 64-bit overflow without changing the entry. For exact results in Node and
+              TypeScript, stay within JavaScript's safe integer range.
             </p>
           </div>
         </div>

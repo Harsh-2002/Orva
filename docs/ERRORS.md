@@ -93,7 +93,7 @@ session writers.
 | `ALREADY_SETUP` | 409 | onboarding after an admin user already exists | no — sign in instead |
 | `CONVERSATION_BUSY` | 409 | AI chat: another turn is already running in this conversation | yes — wait for it to finish, then retry |
 | `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while another VACUUM holds the lock | yes — retry shortly |
-| `KV_INCR_FAILED` | 409 | KV `incr` on a value that is not an integer | no — overwrite the key with a numeric value |
+| `KV_INCR_FAILED` | 409 | Invalid stored counter or result outside int64; neither changes the entry. REST also uses this code for storage errors. | inspect the message; correct the value or delta for a counter error |
 | `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
 | `IAM_DENIED` | 403 | Protected operation denied in the explicit IAM fixture, including jobs management without current admin/original-origin rights. Not a normal-serving IAM activation. | no — review current rights |
 | `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` could not checkpoint the WAL because another connection holds a read lock. Previously the checkpoint's busy result was discarded and VACUUM ran against a stale WAL. | yes — retry shortly |

@@ -139,7 +139,17 @@ func TestDiffIncr(t *testing.T) {
 		r.do("incr", `{"key":"c","ttl_seconds":-1}`)
 		r.do("incr", `{"key":"","delta":1}`)
 		r.do("incr", `{"key":"big","delta":9223372036854775807}`)
-		r.do("incr", `{"key":"big","delta":1}`) // wraps identically
+		r.do("incr", `{"key":"big","delta":1}`) // refuses instead of wrapping
+		r.do("get", `{"key":"big"}`)
+		r.do("incr", `{"key":"big","delta":-1}`)
+		r.do("incr", `{"key":"small","delta":-9223372036854775808}`)
+		r.do("incr", `{"key":"small","delta":0}`)
+		r.do("incr", `{"key":"small","delta":-1}`) // refuses instead of wrapping
+		r.do("get", `{"key":"small"}`)
+		r.do("put", `{"key":"quoted-max","value":"9223372036854775808"}`)
+		r.do("incr", `{"key":"quoted-max"}`) // out-of-range stored value is not a counter
+		r.do("put", `{"key":"bare-max","value":9223372036854775808}`)
+		r.do("incr", `{"key":"bare-max"}`)
 	})
 }
 
