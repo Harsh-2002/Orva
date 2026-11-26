@@ -162,6 +162,10 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Legacy restore now refuses WAL-mode archives, archived SQLite sidecars,
+  unsafe function paths and a live rollback journal. Use an Orva backup
+  archive rather than a raw SQLite copy; recover a hot journal before retrying.
+
 - In default mode, `next_run_at` advances before dispatch, not at completion.
   A crash after the claim can consume an occurrence without a run. Downtime
   still folds missed occurrences into the next future time without replay;

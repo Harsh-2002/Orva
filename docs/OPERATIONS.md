@@ -873,6 +873,13 @@ marker, so an old archive comes back usable; files that were never archived
 cannot be recovered from it, so **re-take any backup you are keeping as a
 restore point.**
 
+Restore from an Orva backup, not a raw copy of a WAL-mode database. Legacy
+restore rejects archived SQLite sidecars, unsafe paths and invalid destination
+types before promotion. If the destination has a rollback journal, do not
+delete it: recover the old SQLite database before retrying. Validation is not
+an atomic restore guarantee; retain an independent recovery copy of the
+original database, keys, and function code.
+
 `orva backup restore` replaces the live data directory and then **exits with
 status 70** so the supervisor restarts the process against the restored
 files. That is deliberate: it used to exit 0, and systemd's

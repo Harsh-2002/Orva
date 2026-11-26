@@ -1211,6 +1211,11 @@
             access to any npm or pip registries used by the source. Review
             restored permissions before re-enabling protected work.
           </p>
+          <p class="doc-lede">
+            For legacy restore, use an Orva backup archive, not a raw SQLite
+            database or WAL files. Keep a separate recovery copy: validation
+            does not make the restore atomic.
+          </p>
         </div>
       </div>
 

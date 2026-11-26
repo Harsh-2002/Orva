@@ -71,7 +71,7 @@ session writers.
 | `VALIDATION_ERROR` | 400 | change-password: `old_password`/`new_password` missing, or the new password is under 8 characters | no — fix the request |
 | `BAD_MULTIPART` | 400 | backup restore: the multipart body could not be parsed | no — resend as `multipart/form-data` |
 | `MISSING_ARCHIVE` | 400 | backup restore: no `archive` part in the multipart body | no — attach the archive |
-| `BAD_ARCHIVE` | 400 | backup restore: the upload is not a valid Orva backup (bad gzip, corrupt DB, checksum mismatch) | no — upload an archive produced by `GET /api/v1/backup` |
+| `BAD_ARCHIVE` | 400 | backup restore: invalid archive (bad gzip, corrupt DB, checksum mismatch, unsafe paths or identities, a WAL-mode database or root-level `orva.db` sidecars) | no — upload an archive produced by `GET /api/v1/backup` |
 | `INCOMPATIBLE_FORMAT` | 400 | backup restore: the archive was written by an incompatible backup format version | no — restore it with the Orva version that wrote it |
 | `CONFIRM_REQUIRED` | 400 | backup restore without `?confirm=1`; the live database would be overwritten | no — repeat with `confirm=1` once you intend to replace the data |
 | `TOOL_NAME_COLLISION` | 400 | channel create/update: two bundled functions map to the same MCP tool name (e.g. `stripe-charge` and `stripe_charge`) | no — rename one function |
@@ -116,7 +116,7 @@ session writers.
 | `DB_ERROR` | 500 | AI conversation store read/write failed | no — retry; if it persists, file a bug with `request_id` |
 | `NO_STREAM` | 500 | an AI SSE endpoint could not take over the response writer (a proxy/server that does not support streaming) | no — fix the proxy or use a streaming-capable path |
 | `BACKUP_FAILED` | 500 | creating the backup snapshot or tempfile failed | no — check disk space and the server log |
-| `RESTORE_FAILED` | 500 | restore failed after the archive was accepted (disk I/O, rename); the live database is left in place | no — check the server log and free space |
+| `RESTORE_FAILED` | 500 | incompatible live layout, disk I/O or promotion error; a late legacy failure may leave a partial install | no — inspect the failure and the live layout before retrying |
 | `VACUUM_FAILED` | 500 | checkpoint or `VACUUM` failed | yes — retry; if it persists, check free disk and open readers |
 | `BUILD_ERROR` | 500 | the deploy's build failed; the function is left in `error` status | no — check `/api/v1/deployments/<id>/logs` for the npm/pip error, fix, redeploy |
 | `WORKER_CRASHED` | 502 | on `POST /fn/{id}` and custom routes: adapter exited unexpectedly (`process.exit`, OOM-kill, syntax error in handler, or an older/manual nsjail host-policy setup). Replay reports this as `REPLAY_FAILED`; function-to-function and webhook paths as `INVOKE_FAILED` | no — inspect the execution log and sandbox health |

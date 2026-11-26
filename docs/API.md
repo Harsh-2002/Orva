@@ -1103,8 +1103,11 @@ the firewall **reads** (`GET /firewall/rules`, `/firewall/status`,
 - `GET /api/v1/backup` — admin gzip-tar download. Managed mode returns v2
   (SQLite, available keys and current authored source; no host-bound stores
   or witness). Legacy mode keeps the existing archive format.
-- `POST /api/v1/restore` — legacy only. Managed v2 restore is
-  [offline](OPERATIONS.md#managed-mode-portable-recovery).
+- `POST /api/v1/restore` — legacy only. The upload must contain a standalone
+  SQLite snapshot, not a WAL-mode database or SQLite sidecars. Unsafe archive
+  paths and function identities return `400 BAD_ARCHIVE`; an incompatible live
+  layout or a live rollback journal returns `500 RESTORE_FAILED` before
+  promotion. Managed v2 restore is [offline](OPERATIONS.md#managed-mode-portable-recovery).
 - `GET /api/v1/system/storage` — inspect disk/database usage.
 - `POST /api/v1/system/vacuum` — compact the SQLite database.
 - `GET|POST /api/v1/firewall/rules`

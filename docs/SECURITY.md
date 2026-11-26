@@ -1246,3 +1246,8 @@ Managed restore removes route and webhook publications in the durable quarantine
 transaction before admission opens; a backed-up grant is not a fresh decision
 to expose a function publicly. Inspection and explicit CAS republication do
 not change SDK policy or target admission.
+
+Legacy restore validates manifest paths and database-supplied function
+identities before promotion. It rejects SQLite sidecars in archives and
+unexpected destination file types. This does not quiesce the legacy daemon
+or make multi-file promotion atomic.

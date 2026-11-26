@@ -26,6 +26,10 @@
 > keys and current authored source, never the host witness or sealed stores.
 > Restore managed archives with the stopped server binary's `orva managed restore`
 > command; the legacy `POST /api/v1/restore` route is not mounted in managed mode.
+> Legacy restore accepts a standalone backup snapshot, not a WAL-mode database
+> or archived SQLite sidecars. Invalid archive paths or function identities
+> return `400 BAD_ARCHIVE`. An unexpected destination layout or a live rollback
+> journal is refused before promotion; this is not an atomic restore guarantee.
 > Use `tools/list` to discover the tools available to your MCP credential.
 > An all-permissions key sees 73 tools on the normal server and 82 on this
 > composition; read-only keys see 28 and 25 respectively. This composition also
