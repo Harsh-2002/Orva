@@ -172,7 +172,7 @@ Cron-fired invocations arrive with these event headers — branch on them for dr
   x-orva-trigger: "cron"
   x-orva-cron-id: "<uuid>"
 
-The scheduler is in-process (no external service), drift < 1s, survives restart, hot-reloads on edit. Failed cron runs emit a cron.failed webhook.
+The default scheduler checks for due occurrences every 30 seconds. It claims the exact occurrence before dispatch and records only the outcome afterwards. A payload edit can delay a due run to a later tick; a crash after claim can consume the occurrence without a run. Payload-only edits and timetable-unchanged disables preserve next_run_at; expression/timezone changes and re-enables recompute a future time. Failed cron runs emit a cron.failed webhook after the outcome is recorded.
 </schedules>
 
 <webhooks>

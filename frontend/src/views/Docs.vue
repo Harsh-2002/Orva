@@ -563,6 +563,25 @@
         <code class="doc-chip">x-orva-cron-id: &lt;uuid&gt;</code>
         on the event headers, so user code can branch on origin.
       </Callout>
+
+      <Callout
+        :icon="CalendarClock"
+        title="Scheduling guarantees"
+      >
+        The default scheduler claims the exact due occurrence and advances
+        <code class="doc-chip">next_run_at</code>
+        before running user code. An edit that lands before the claim
+        prevents dispatch with stale configuration. A payload-only edit can
+        delay a due occurrence to a later tick, when it uses the new payload.
+        Payload-only edits, and disables that leave the timetable unchanged,
+        preserve the stored
+        <code class="doc-chip">next_run_at</code>; expression/timezone changes
+        and re-enables recompute a future time, and edit responses return the
+        occurrence actually stored. Completion records only the outcome and
+        never rewrites the schedule. A crash after the claim can consume the
+        occurrence without a run; there is no exactly-once guarantee. The
+        opt-in managed/IAM scheduler is separate.
+      </Callout>
     </section>
 
     <!-- ── 6. Webhooks ─────────────────────────────── -->
@@ -1768,7 +1787,7 @@ const cronTabs = computed(() => [
   {
     label: 'Toggle / edit',
     lang: 'bash',
-    note: 'PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. next_run_at is recomputed on expr changes.',
+    note: 'PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. A payload-only edit, or a disable with no expression/timezone change, preserves the stored next_run_at; expression/timezone changes and re-enabling recompute a future time.',
     code: `# pause
 curl -X PUT ${origin.value}/api/v1/functions/<function_id>/cron/<cron_id> \\
   -H 'X-Orva-API-Key: <YOUR_KEY>' \\

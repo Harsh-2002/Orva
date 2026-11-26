@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -100,8 +101,7 @@ func (h *CronHandler) Create(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "VALIDATION", "cron_expr is required", reqID)
 		return
 	}
-	sched, err := scheduler.ParseCronExpr(expr)
-	if err != nil {
+	if _, err := scheduler.ParseCronExpr(expr); err != nil {
 		respond.Error(w, http.StatusBadRequest, "VALIDATION", "invalid cron_expr: "+err.Error(), reqID)
 		return
 	}
@@ -130,7 +130,11 @@ func (h *CronHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	// Compute next fire time IN THE SCHEDULE'S TIMEZONE so "0 9 * * *"
 	// in Asia/Kolkata fires at 9 AM IST, not 9 AM UTC. Store as UTC.
-	next := sched.Next(time.Now().In(loc)).UTC()
+	next, err := scheduler.NextCronRun(expr, loc, time.Now())
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "VALIDATION", "cron_expr has no future occurrence: "+err.Error(), reqID)
+		return
+	}
 	row.NextRunAt = &next
 
 	if err := h.DB.InsertCronSchedule(row); err != nil {
@@ -199,21 +203,47 @@ func (h *CronHandler) Update(w http.ResponseWriter, r *http.Request) {
 		row.Payload = payload
 	}
 
-	// Recompute next_run_at when the expression OR timezone changes, or
-	// when toggling from disabled→enabled (so a long-paused schedule
-	// fires soon, not according to its stale next_run_at).
-	if changed || (row.Enabled && !wasEnabled) {
-		sched, _ := scheduler.ParseCronExpr(row.CronExpr)
+	// Recompute next_run_at only for a deliberate reschedule: expression or
+	// timezone change, or toggling disabled→enabled. A payload-only edit or a
+	// disable must preserve whatever next_run_at the database holds now; the
+	// loaded row may predate a scheduler claim, and writing its old value back
+	// would re-arm the occurrence that claim already consumed.
+	reschedule := changed || (row.Enabled && !wasEnabled)
+	if reschedule {
 		loc, _, _ := resolveTZ(row.Timezone)
-		next := sched.Next(time.Now().In(loc)).UTC()
+		next, err := scheduler.NextCronRun(row.CronExpr, loc, time.Now())
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION", "cron_expr has no future occurrence: "+err.Error(), reqID)
+			return
+		}
 		row.NextRunAt = &next
 	}
 
-	if err := h.DB.UpdateCronSchedule(row); err != nil {
+	if err := persistCronUpdate(h.DB, row, reschedule); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			respond.Error(w, http.StatusNotFound, "NOT_FOUND", "schedule not found", reqID)
+			return
+		}
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to update schedule: "+err.Error(), reqID)
 		return
 	}
 	respond.JSON(w, http.StatusOK, row)
+}
+
+// persistCronUpdate writes an already-validated edit and carries the stored
+// next_run_at back into the response. A preserve edit never writes that column.
+func persistCronUpdate(db *database.Database, row *database.CronSchedule, reschedule bool) error {
+	var stored *time.Time
+	var err error
+	if reschedule {
+		stored, err = db.UpdateCronSchedule(row)
+	} else {
+		stored, err = db.UpdateCronSchedulePreservingNext(row)
+	}
+	if err == nil {
+		row.NextRunAt = stored
+	}
+	return err
 }
 
 // Delete handles DELETE /api/v1/functions/{fn_id}/cron/{id}.

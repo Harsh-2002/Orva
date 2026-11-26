@@ -442,7 +442,7 @@ Surface, as of v0.7:
 - **`invoke(name, payload, {timeoutMs})`** — synchronous F2F call with `{statusCode, headers, body}` envelope. 8-deep call cap.
 - **`invokeStream(name, payload, {timeoutMs})`** — same, but yields `Uint8Array` chunks via `for await`.
 - **`jobs.enqueue(name, payload, {idempotencyKey, maxAttempts, scheduledAt})`** — durable background queue with built-in dedup.
-- **`crons.upsert(name, schedule, {payload, timezone, enabled})`** — declare a cron schedule from the function body itself. Must be called from **inside** your handler and awaited; calling it at module scope returns `403 SDK_SCOPE_VIOLATION`. A function may declare at most 25 schedules.
+- **`crons.upsert(name, schedule, {payload, timezone, enabled})`** — declare a cron schedule from the function body itself. Must be called from **inside** your handler and awaited; calling it at module scope returns `403 SDK_SCOPE_VIOLATION`. A function may declare at most 25 schedules. Re-registering the same enabled timetable preserves its current `next_run_at`; changing the schedule/timezone or re-enabling it recomputes a future occurrence.
 - **`trace.span(name, fn, attrs?)`** — wrap a code block as a child span; durations land in the trace waterfall.
 - **`log.{debug,info,warn,error}(msg, fields?)`** — structured logs surfaced in the dashboard Logs lane.
 - **`context`** — frozen view of `functionId`, `executionId`, `traceId`, `spanId`, `callDepth`, `timeoutMs`, `memoryMb`, `sdkVersion`. `timeoutMs` is the function's configured timeout (from `ORVA_TIMEOUT_MS`), also reachable as `getRemainingTimeInMillis()` / `get_remaining_time_in_millis()` on the handler's context argument.
@@ -818,7 +818,7 @@ curl -X POST {{ORIGIN}}/api/v1/functions/<function_id>/cron \
 
 ### Cron — Toggle / edit
 
-> PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. next_run_at is recomputed on expr changes.
+> PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. A payload-only edit, or a disable with no expression/timezone change, preserves the stored next_run_at; expression/timezone changes and re-enabling recompute a future time.
 
 ```bash
 # pause
@@ -852,6 +852,23 @@ curl -X DELETE {{ORIGIN}}/api/v1/functions/<function_id>/cron/<019df210-7b00-7e0
 > the function with `x-orva-trigger: cron` and
 > `x-orva-cron-id: <uuid>` on the event headers, so user code can
 > branch on origin.
+>
+> **Scheduling guarantees (default scheduler).** The due occurrence is claimed
+> and `next_run_at` is advanced in one committed write before user code is
+> dispatched. The claim matches the stored occurrence and configuration
+> revision observed by the tick, so an edit that lands before the claim
+> prevents dispatch with stale configuration. A payload-only edit can delay a
+> due occurrence to a later tick, when it runs with the new payload.
+> A payload-only edit, or a disable that leaves the
+> expression/timezone unchanged, preserves the current stored `next_run_at`,
+> and edit responses return the occurrence actually stored;
+> expression/timezone changes and re-enables deliberately recompute a future
+> time. Completion records only the outcome and never rewrites the schedule. A
+> crash after the claim but before or during dispatch can
+> consume the occurrence without producing a run; there is no exactly-once or
+> power-loss guarantee. On startup, a `next_run_at` already in the past is
+> moved to the next future time without replaying the missed occurrence. The
+> opt-in managed/IAM scheduler is separate and unchanged.
 
 ---
 
@@ -1581,7 +1598,7 @@ Cron-fired invocations arrive with these event headers — branch on them for dr
   x-orva-trigger: "cron"
   x-orva-cron-id: "<uuid>"
 
-The scheduler is in-process (no external service), drift < 1s, survives restart, hot-reloads on edit. Failed cron runs emit a cron.failed webhook.
+The default scheduler runs in-process and checks for due occurrences every 30 seconds. It claims the exact occurrence before dispatch and records the outcome afterwards. A concurrent payload edit can delay dispatch until a later tick; a crash after the claim can consume the occurrence without a run. Payload-only edits and timetable-unchanged disables preserve `next_run_at`; expression/timezone changes and re-enables recompute a future time. Failed cron runs emit a `cron.failed` webhook after the outcome is recorded.
 </schedules>
 
 <webhooks>

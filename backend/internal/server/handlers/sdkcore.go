@@ -131,8 +131,7 @@ func UpsertCron(db *database.Database, fnID string, req *UpsertCronRequest) (map
 	if schedule == "" {
 		return nil, statusErr(http.StatusBadRequest, "VALIDATION", "schedule is required")
 	}
-	sched, err := scheduler.ParseCronExpr(schedule)
-	if err != nil {
+	if _, err := scheduler.ParseCronExpr(schedule); err != nil {
 		return nil, statusErr(http.StatusBadRequest, "VALIDATION", "invalid schedule: "+err.Error())
 	}
 	loc, tzName, err := resolveTZ(req.Timezone)
@@ -156,7 +155,10 @@ func UpsertCron(db *database.Database, fnID string, req *UpsertCronRequest) (map
 		Payload:    payload,
 	}
 	if enabled {
-		next := sched.Next(time.Now().In(loc)).UTC()
+		next, err := scheduler.NextCronRun(schedule, loc, time.Now())
+		if err != nil {
+			return nil, statusErr(http.StatusBadRequest, "VALIDATION", "schedule has no future occurrence: "+err.Error())
+		}
 		row.NextRunAt = &next
 	}
 	// Upsert is keyed by (function, name), so distinct names multiply without

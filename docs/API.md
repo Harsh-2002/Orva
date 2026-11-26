@@ -779,6 +779,14 @@ legacy SDK tokens are not accepted.
 
 ## Jobs
 
+### Default-mode cron scheduling
+
+`PUT /api/v1/functions/{fn_id}/cron/{id}` returns the stored `next_run_at`.
+Payload-only edits and disables that leave the timetable unchanged preserve it,
+even if the scheduler advanced it concurrently. Expression or timezone changes
+and re-enables compute a new future occurrence. A create or reschedule that
+cannot produce a future occurrence returns `400 VALIDATION`.
+
 ### Opt-in cron IAM controls (normal router remains unchanged)
 
 Explicit `CronHandler{CronEnabled: true, CronIAM: service}` uses the existing

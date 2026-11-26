@@ -597,6 +597,12 @@ PRAGMA foreign_keys = ON;
 		// orvad process timezone. UTC default keeps legacy rows behaving
 		// identically to before this migration.
 		"ALTER TABLE cron_schedules ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'",
+		// Default-scheduler claim fence, independent of the managed
+		// config_revision/authority columns. Every legacy config writer
+		// increments the revision; claim and boot fixup match it plus the exact
+		// stored next_run_at. The token fences stale completions.
+		"ALTER TABLE cron_schedules ADD COLUMN legacy_config_revision INTEGER NOT NULL DEFAULT 1 CHECK(legacy_config_revision > 0)",
+		"ALTER TABLE cron_schedules ADD COLUMN legacy_claim_token TEXT NOT NULL DEFAULT ''",
 		// v0.4 A3: pointer back to the original execution when this row
 		// was created via POST /api/v1/executions/{id}/replay. NULL on
 		// the first-class invocation; non-NULL on every replay.

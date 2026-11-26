@@ -68,6 +68,18 @@ unreleased range, and the sections below as the record for everything before it.
   30-minute lease is protected while this process owns it; rows left by a
   restart still wait for that lease rather than replaying immediately.
 
+- Default cron runs now claim the exact due occurrence and its configuration
+  revision before dispatch, then advance `next_run_at` in that committed write.
+  An edit that lands before the claim invalidates the tick's stale snapshot.
+  A payload-only edit leaves a due occurrence eligible on a later tick.
+  Payload-only edits, and disables
+  that do not change the timetable, preserve the stored `next_run_at` instead of
+  writing a stale value back; expression/timezone changes and re-enables still
+  recompute a future time, and REST/MCP edit responses return the occurrence
+  actually stored. SDK `crons.upsert` preserves the occurrence when it
+  re-registers the same enabled timetable. Completion records only the run
+  outcome; it never rewrites the schedule. Managed cron scheduling is unchanged.
+
 - Managed mode now applies the egress policy to function workers; egress
   functions previously could not start. Policy changes rotate warm egress
   workers without uninstalling the function or changing its IAM state.
@@ -142,6 +154,10 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- In default mode, `next_run_at` advances before dispatch, not at completion.
+  A crash after the claim can consume an occurrence without a run. Downtime
+  still folds missed occurrences into the next future time without replay;
+  there is no exactly-once or power-loss guarantee.
 - Default-mode `retry_job` and `POST /api/v1/jobs/{id}/retry` no longer reopen
   running or succeeded jobs. To run completed work again, enqueue a new job.
   Retrying an already-pending job no longer changes when it will run.

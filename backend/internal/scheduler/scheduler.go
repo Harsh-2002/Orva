@@ -46,6 +46,31 @@ func ParseCronExpr(expr string) (cron.Schedule, error) {
 	return workloadasync.ParseCronExpr(expr)
 }
 
+// NextCronRun returns the next occurrence strictly after now. It is the
+// deliberate-reschedule contract for handlers and the scheduler: a valid parse
+// whose Next() is zero, or not in the future, is rejected rather than stored as
+// a next_run_at that would make the row permanently due.
+func NextCronRun(expr string, loc *time.Location, now time.Time) (time.Time, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	sched, err := ParseCronExpr(expr)
+	if err != nil {
+		return time.Time{}, err
+	}
+	next := sched.Next(now.In(loc)).UTC()
+	if !cronNextIsValid(next, now.UTC(), nil) {
+		return time.Time{}, errors.New("no future occurrence")
+	}
+	return next, nil
+}
+
+// cronNextIsValid also rejects a successor that does not advance past the
+// occurrence a claim is consuming.
+func cronNextIsValid(next, now time.Time, observed *time.Time) bool {
+	return !next.IsZero() && next.After(now) && (observed == nil || next.After(*observed))
+}
+
 // loadLocationOr returns the IANA location for `name`, falling back to
 // UTC for unknown / empty names. Activity-critical paths use this so a
 // silently-corrupted timezone column can't crash the scheduler.
@@ -285,21 +310,25 @@ func (s *Scheduler) recomputeNextRunOnBoot() {
 		if !r.Enabled {
 			continue
 		}
-		sched, err := ParseCronExpr(r.CronExpr)
-		if err != nil {
-			slog.Warn("scheduler: bad cron expr at boot", "id", r.ID, "expr", r.CronExpr, "err", err)
-			continue
-		}
 		// Compute next-run in the schedule's own timezone so a row with
 		// timezone="Asia/Kolkata" + "0 9 * * *" fires at 9 AM IST every
 		// day, regardless of orvad's process timezone.
 		loc := loadLocationOr(r.Timezone)
-		next := sched.Next(now.In(loc)).UTC()
+		next, err := NextCronRun(r.CronExpr, loc, now)
+		if err != nil {
+			slog.Warn("scheduler: no future cron run at boot", "id", r.ID, "expr", r.CronExpr, "err", err)
+			continue
+		}
 		// Only update when the row had no next_run_at OR it's in the past.
+		// The write is fenced to the exact occurrence and config revision
+		// this pass observed: an edit or a scheduler claim that landed in
+		// between must win, not be overwritten by a stale boot computation.
 		if r.NextRunAt == nil || r.NextRunAt.Before(now) {
-			r.NextRunAt = &next
-			if err := s.db.UpdateCronSchedule(r); err != nil {
+			changed, err := s.db.FixupLegacyCronNextRun(r, next)
+			if err != nil {
 				slog.Warn("scheduler: persist next_run_at on boot failed", "id", r.ID, "err", err)
+			} else if !changed {
+				slog.Debug("scheduler: boot next_run_at fixup skipped; row changed", "id", r.ID)
 			}
 		}
 	}
@@ -376,22 +405,39 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 	// forward. Without this, a permanently-broken function would keep
 	// matching the "due" query every tick and saturate the goroutine.
 	var nextAt time.Time
+	var claimToken string
+	var scheduleErr string
 	if managed != nil {
 		// Claim already advanced the exact revision; never write legacy results.
 		if row.NextRunAt == nil {
 			return
 		}
 		nextAt = *row.NextRunAt
-	} else if sched, err := ParseCronExpr(row.CronExpr); err == nil {
-		loc := loadLocationOr(row.Timezone)
-		nextAt = sched.Next(ranAt.In(loc)).UTC()
+	} else if next, err := NextCronRun(row.CronExpr, loadLocationOr(row.Timezone), ranAt); err == nil {
+		nextAt = next
+		if !cronNextIsValid(nextAt, ranAt, row.NextRunAt) {
+			nextAt = ranAt.Add(time.Hour)
+			scheduleErr = "invalid cron_expr: next occurrence does not advance"
+		}
 	} else {
-		// Bad expression — back off an hour and surface the error.
+		// Bad or unfireable expression — back off an hour and surface the error.
 		nextAt = ranAt.Add(time.Hour)
-		errMsg := "invalid cron_expr: " + err.Error()
-		s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
-		s.publishCron("failed", row, "", errMsg)
-		return
+		scheduleErr = "invalid cron_expr: " + err.Error()
+	}
+	if managed == nil {
+		// Advance the exact occurrence before any dispatch work. A conflicting
+		// observation (edit, disable, or a newer claim) drops this occurrence
+		// rather than firing a stale payload or overwriting the newer state.
+		claimToken = s.claimLegacyCron(row, nextAt)
+		if claimToken == "" {
+			return
+		}
+		if scheduleErr != "" {
+			if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", scheduleErr) {
+				s.publishCron("failed", row, "", scheduleErr)
+			}
+			return
+		}
 	}
 
 	// Look up the function — confirms it still exists (cron rows are FK'd
@@ -408,8 +454,9 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 			return
 		}
 		errMsg := "function lookup: " + err.Error()
-		s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
-		s.publishCron("failed", row, "", errMsg)
+		if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", errMsg) {
+			s.publishCron("failed", row, "", errMsg)
+		}
 		return
 	}
 	if fn.Status == database.FunctionStatusDeleting {
@@ -419,8 +466,9 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 		}
 		// Do not refill a pool the delete just drained.
 		errMsg := "function is being deleted"
-		s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
-		s.publishCron("failed", row, "", errMsg)
+		if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", errMsg) {
+			s.publishCron("failed", row, "", errMsg)
+		}
 		return
 	}
 	timeout := time.Duration(fn.TimeoutMS) * time.Millisecond
@@ -436,8 +484,9 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 			return
 		}
 		errMsg := "execution storage backpressure: " + reserveErr.Error()
-		s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
-		s.publishCron("failed", row, fn.Name, errMsg)
+		if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", errMsg) {
+			s.publishCron("failed", row, fn.Name, errMsg)
+		}
 		return
 	}
 	defer executionLease.Cancel()
@@ -449,8 +498,9 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 			return
 		}
 		errMsg := "pool acquire: " + err.Error()
-		s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
-		s.publishCron("failed", row, fn.Name, errMsg)
+		if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", errMsg) {
+			s.publishCron("failed", row, fn.Name, errMsg)
+		}
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
@@ -510,10 +560,10 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 		if managed != nil {
 			persist("failed", errMsg)
 			deny(err)
-		} else {
-			s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
+			s.publishCron("failed", row, fn.Name, errMsg)
+		} else if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", errMsg) {
+			s.publishCron("failed", row, fn.Name, errMsg)
 		}
-		s.publishCron("failed", row, fn.Name, errMsg)
 		return
 	}
 
@@ -533,10 +583,10 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 		s.recordExecution(executionLease, execID, fn.ID, "error", statusCode, ranAt, stderr, errMsg, traceID, spanID, "", "cron", "")
 		if managed != nil {
 			persist("failed", errMsg)
-		} else {
-			s.persistResult(row.ID, ranAt, nextAt, "failed", errMsg)
+			s.publishCron("failed", row, fn.Name, errMsg)
+		} else if s.finishLegacyCron(row.ID, claimToken, ranAt, "failed", errMsg) {
+			s.publishCron("failed", row, fn.Name, errMsg)
 		}
-		s.publishCron("failed", row, fn.Name, errMsg)
 		return
 	}
 
@@ -545,14 +595,41 @@ func (s *Scheduler) fireCronManaged(parent context.Context, row *database.CronSc
 		persist("ok", "")
 		deny(nil)
 	} else {
-		s.persistResult(row.ID, ranAt, nextAt, "ok", "")
+		s.finishLegacyCron(row.ID, claimToken, ranAt, "ok", "")
 	}
 }
 
-func (s *Scheduler) persistResult(id string, ranAt, nextAt time.Time, status, errMsg string) {
-	if err := s.db.UpdateCronAfterRun(id, ranAt, nextAt, status, errMsg); err != nil {
-		slog.Warn("scheduler: update after run failed", "id", id, "err", err)
+// claimLegacyCron advances one observed occurrence before dispatch. An empty
+// token means the claim conflicted or failed; the caller must not run user
+// code and must not write an outcome for an occurrence it never owned.
+func (s *Scheduler) claimLegacyCron(row *database.CronSchedule, nextAt time.Time) string {
+	token := ids.New()
+	ok, err := s.db.ClaimLegacyCronRun(row, token, nextAt)
+	if err != nil {
+		slog.Warn("scheduler: cron claim failed", "id", row.ID, "err", err)
+		return ""
 	}
+	if !ok {
+		slog.Info("scheduler: cron occurrence changed before claim; skipping", "id", row.ID)
+		return ""
+	}
+	return token
+}
+
+// finishLegacyCron records status/outcome only for the active claim. It
+// returns whether the write matched, so a failure event is never emitted for
+// an outcome that was not persisted.
+func (s *Scheduler) finishLegacyCron(id, token string, ranAt time.Time, status, errMsg string) bool {
+	changed, err := s.db.FinishLegacyCronRun(id, token, ranAt, status, errMsg)
+	if err != nil {
+		slog.Error("scheduler: cron completion failed", "id", id, "err", err)
+		return false
+	}
+	if !changed {
+		slog.Warn("scheduler: cron completion did not match the active claim", "id", id)
+		return false
+	}
+	return true
 }
 
 // recordExecution mirrors what handlers/invoke.go does for HTTP-triggered
