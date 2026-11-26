@@ -505,6 +505,8 @@ orva cron create --fn greeter --expr "0 9 * * *" --tz Asia/Kolkata \
     --payload '{"task":"daily-roundup"}'
 
 # Enqueue a job with idempotency (safe for retries).
+# --idempotency-window defaults to 86400s; after it expires the key can be
+# reused and the earlier job stays in history.
 orva jobs enqueue --fn send-welcome \
     --data '{"to":"ada@example.com"}' \
     --idempotency-key welcome:ada@example.com \

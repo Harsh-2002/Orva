@@ -222,18 +222,51 @@ func TestJobsEnqueueDifferential(t *testing.T) {
 	}
 }
 
+// The SDK returns the REST Job shape unchanged: a fresh enqueue omits
+// replayed, a dedupe carries the stored payload and replayed=true, and the
+// window is echoed only when the caller set one. An omitted window still
+// dedupes on its 24h default.
 func TestJobsEnqueueIdempotentReplaySameID(t *testing.T) {
 	e := newOpEnv(t)
-	a := e.sdkCall(fnA, false, "jobs.enqueue", `{"function_name":"fn-b","idempotency_key":"k"}`)
-	b := e.sdkCall(fnA, false, "jobs.enqueue", `{"function_name":"fn-b","idempotency_key":"k"}`)
+	a := e.sdkCall(fnA, false, "jobs.enqueue", `{"function_name":"fn-b","payload":{"n":1},"idempotency_key":"k","idempotency_window_seconds":120}`)
+	b := e.sdkCall(fnA, false, "jobs.enqueue", `{"function_name":"fn-b","payload":{"n":2},"idempotency_key":"k","idempotency_window_seconds":120}`)
 	must(t, a, 200)
 	must(t, b, 200)
-	if bodyMap(t, b)["replayed"] != true {
-		t.Errorf("replay not flagged: %v", b.Body)
+	am, bm := bodyMap(t, a), bodyMap(t, b)
+	if _, present := am["replayed"]; present {
+		t.Errorf("fresh enqueue exposed replayed: %v", am)
 	}
+	if bm["replayed"] != true {
+		t.Errorf("replay not flagged: %v", bm)
+	}
+	if am["id"] == "" || bm["id"] != am["id"] || bm["status"] != am["status"] || bm["function_id"] != am["function_id"] {
+		t.Errorf("replay shape differs: fresh=%v replay=%v", am, bm)
+	}
+	if am["idempotency_key"] != "k" || bm["idempotency_key"] != "k" {
+		t.Errorf("key not echoed: fresh=%v replay=%v", am["idempotency_key"], bm["idempotency_key"])
+	}
+	if bm["idempotency_window_seconds"] != json.Number("120") {
+		t.Errorf("window = %v, want 120", bm["idempotency_window_seconds"])
+	}
+	if bm["payload"] != am["payload"] {
+		t.Errorf("replay mirrored the request payload: fresh=%v replay=%v", am["payload"], bm["payload"])
+	}
+
+	d := e.sdkCall(fnA, false, "jobs.enqueue", `{"function_name":"fn-b","idempotency_key":"default"}`)
+	d2 := e.sdkCall(fnA, false, "jobs.enqueue", `{"function_name":"fn-b","idempotency_key":"default"}`)
+	must(t, d, 200)
+	must(t, d2, 200)
+	dm, dm2 := bodyMap(t, d), bodyMap(t, d2)
+	if dm2["replayed"] != true || dm2["id"] != dm["id"] {
+		t.Errorf("default-window replay: fresh=%v replay=%v", dm, dm2)
+	}
+	if _, present := dm2["idempotency_window_seconds"]; present {
+		t.Errorf("default replay invented a window: %v", dm2)
+	}
+
 	jobs, _ := e.db.ListJobs("", "", 100)
-	if len(jobs) != 1 {
-		t.Errorf("stored %d jobs, want 1", len(jobs))
+	if len(jobs) != 2 {
+		t.Errorf("stored %d jobs, want 2", len(jobs))
 	}
 }
 

@@ -822,7 +822,12 @@ Unknown historic schedules quarantine. The dashboard distinguishes Enabled from
 current authority, and disables mutations on stale/failed snapshots. A conflict
 requires an explicit refresh/review; refresh never acknowledges a failed mutation.
 
-- `POST /api/v1/jobs` — enqueue a background job.
+- `POST /api/v1/jobs` — enqueue a background job. With an
+  `idempotency_key`, an enqueue inside the request's
+  `idempotency_window_seconds` (default `86400`) returns the stored job with
+  `"replayed": true` and `X-Idempotency-Replayed: true` instead of inserting.
+  Once the window has passed, the key is released for reuse; the historical
+  job keeps its payload, state and released key metadata.
 - `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` — list or inspect jobs.
 - `POST /api/v1/jobs/{id}/retry` — reopen a failed job. A pending job is an
   idempotent `200` no-op; a running or succeeded job returns `409 CONFLICT`.
@@ -843,6 +848,8 @@ creator/operator provenance, creation revisions, admission revisions and an
 authority generation. Revisions/generation are decimal strings. List responses
 include advisory `async_controls: true` and `can_manage`; the server still
 reauthorizes each mutation. Enqueue rejects unknown origin/authority fields.
+Fixture idempotency is scoped by origin, creator and target; the normal queue's
+per-request window and key release above do not apply to it.
 
 Resume rechecks the original creator UUID/current target rights and only
 reactivates suspended pending work. Terminal/quarantined jobs are not reopened.

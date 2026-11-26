@@ -762,6 +762,12 @@ PRAGMA foreign_keys = ON;
 			ON jobs(function_id, idempotency_key)
 			WHERE idempotency_key IS NOT NULL`,
 
+		// A legacy idempotency reservation that falls outside a later
+		// request's window is released by moving its key here and clearing
+		// idempotency_key, so the unique index above admits a new row
+		// without discarding the historical job's key metadata.
+		"ALTER TABLE jobs ADD COLUMN released_idempotency_key TEXT",
+
 		// Legacy job executions are fenced by an opaque token minted when the
 		// row is claimed. It is cleared on every transition back to pending and
 		// on terminal completion, so a stale attempt cannot report the outcome

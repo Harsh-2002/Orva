@@ -662,7 +662,9 @@ def handler(event):
     body = json.loads(event["body"] or "{}")
     # Same idempotency_key inside the window returns the existing job
     # id instead of enqueuing again. Useful for webhook handlers that
-    # may be retried by the source.
+    # may be retried by the source. The window is this request's
+    # (default 86400s); once it passes, the key can be reserved again
+    # and the old job stays in history with its payload and status.
     res = jobs.enqueue(
         "send-welcome-email",
         {"to": body["email"]},
@@ -1557,7 +1559,8 @@ enable never substitute for resume.
 
 **Internal IAM jobs fixture only:** normal serving IAM remains off. The opt-in
 fixture records host-only function/operator provenance and scopes idempotency by
-origin, creator and target UUID. Delayed attempts and retries recheck current
+origin, creator and target UUID; the normal queue's per-request window and key
+release do not apply to it. Delayed attempts and retries recheck current
 standing grants/target acceptance, then the actual acquired worker generation.
 Authorization denial suspends without spending an attempt. Regrant alone does
 not resume work. Admin-only `resume_job` / `orva jobs resume <id>` explicitly
