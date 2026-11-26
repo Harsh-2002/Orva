@@ -115,8 +115,9 @@ type FileDigest struct {
 }
 
 // SnapshotDB writes a consistent point-in-time copy of the live SQLite
-// database to outPath. Uses `VACUUM INTO`, which holds a shared lock for
-// the duration of the copy — writes block briefly, reads continue. The
+// database to outPath. VACUUM INTO holds a read snapshot for the copy.
+// On the singleton writer pool it also occupies the only writer connection.
+// Through a WAL reader, writes can proceed but may grow the pinned WAL. The
 // resulting file is a fully checkpointed single-file SQLite database with
 // no -wal/-shm sidecars; safe to ship as-is.
 //

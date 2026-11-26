@@ -65,3 +65,27 @@ This pilot measured neither host power-loss recovery nor sustained load
 on populated histories, enforced cgroups, managed mode or Docker. It does
 not establish a production throughput penalty or justify changing the
 default.
+
+## Snapshot pool experiment
+
+The public backup path still uses the singleton writer connection.
+In a scratch Linux amd64 VM (2 vCPU, 4 GiB, loop-backed ext4),
+`TestSnapshotPoolAB` compared `VACUUM INTO` through that connection with
+the existing read-only WAL pool. Each size used fresh copies in
+writer/reader/reader/writer order and a single KV counter client.
+
+| History | Longest observed KV call, writer | Longest observed KV call, reader | WAL at end of reader trials |
+|---|---:|---:|---:|
+| 100,000 rows | 433–559 ms | 5–6 ms | 0.8–0.9 MiB |
+| 500,000 rows | 2.10–3.01 s | 26–37 ms | 4.7–4.8 MiB |
+| 1,000,000 rows | 3.36–4.37 s | 19–21 ms | 7.7–9.9 MiB |
+
+At 1 million rows, writer snapshots took 3.36–4.37 s and reader snapshots
+3.97–5.08 s. Both pools produced standalone databases that passed
+integrity checks, contained every seeded history row, and included a
+known commit still in the source WAL. WAL sizes are end-of-trial
+observations, not peak usage. The reader let the counter writer progress
+during the copy at the cost of WAL growth; it is not a no-cost change.
+This test does not include HTTP/SDK load, archive streaming, code/key
+capture, concurrent backup requests, or checkpoint recovery after the
+reader releases its snapshot. It does not qualify a serving cutover.
