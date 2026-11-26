@@ -89,3 +89,30 @@ during the copy at the cost of WAL growth; it is not a no-cost change.
 This test does not include HTTP/SDK load, archive streaming, code/key
 capture, concurrent backup requests, or checkpoint recovery after the
 reader releases its snapshot. It does not qualify a serving cutover.
+
+### Dedicated connection under HTTP and SDK traffic
+
+A separate overlay-only experiment alternated the existing writer path with
+a dedicated `mode=ro` live-WAL connection on the same class of scratch VM.
+Each arm started with 1 million seeded execution rows and ran three batches
+of 6,000 Node/Python invocations, with 32 closed-loop clients and dashboard
+reads. The timed backup window includes archive streaming, not just the
+SQLite copy.
+
+| Snapshot connection | Successful / offered | Median batch HTTP p99 during backup | Median backup duration | Peak WAL across batches |
+|---|---:|---:|---:|---:|
+| Writer | 35,930 / 36,000 | 669 ms | 14.48 s | 40.4 MiB |
+| Dedicated reader | 36,000 / 36,000 | 219 ms | 14.90 s | 120.0 MiB |
+
+All four arms passed. The writer had 70 queue-full responses; the test
+matched both successes and queue rejections to their exact execution IDs
+and stored statuses. KV totals matched successful invocations. Both paths
+produced valid archives with the seeded history and the known WAL-only
+commit. All explicit truncate checkpoints after the backup and workload
+finished returned busy=0 and left a zero-length WAL.
+
+The dedicated connection reduced tail latency here, but peak WAL was
+about three times larger. This does not establish safe disk headroom for
+larger or busier instances. The experiment used legacy mode, synthetic
+history, and `rlimit_only` worker controls; it did not qualify managed
+restore, Docker, or power loss. The serving path is unchanged.
