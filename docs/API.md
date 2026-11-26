@@ -1090,6 +1090,13 @@ sample count over the same scrape interval, not by process uptime. Queue wait
 starts when the writer job is submitted for admission, so it can include
 waiting for a channel slot as well as SQL and commit time; it is not a
 SQLite-only execution timer.
+`orva_sqlite_pool_{max_open,open,in_use,idle}_connections` are gauges with
+`pool="read"` or `pool="write"`. For the same pools,
+`orva_sqlite_pool_waits_total` and `orva_sqlite_pool_wait_seconds_total`
+count connection requests that waited (including cancellations and timeouts)
+and cumulative time spent waiting for a Go database connection. They include all callers of the pool, not only
+asynchronous writes; they do not measure waits for locks inside SQLite.
+Collecting these pool metrics runs no SQL or checkpoint.
 The per-function `orva_pool_service_p95_ms` gauge and `service_p95_ms` in
 pool telemetry measure worker occupancy from successful acquire to release,
 including response processing and streaming. They exclude queue wait and

@@ -2184,6 +2184,12 @@ orva webhooks inbound create order-handler --name stripe-orders --format hmac_sh
 
 #### System health, metrics, vacuum
 
+`GET /metrics` includes `orva_sqlite_pool_{max_open,open,in_use,idle}_connections`,
+`orva_sqlite_pool_waits_total`, and `orva_sqlite_pool_wait_seconds_total`
+for `pool="read"` and `pool="write"`. Wait metrics measure connection
+acquisition, including canceled waits, not SQLite lock or commit time.
+The pool samples run no SQL.
+
 ```bash
 orva system health        # daemon + DB; inspect sandbox.warnings as well
 orva system metrics       # JSON metrics snapshot

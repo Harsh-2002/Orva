@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -231,6 +232,27 @@ func (h *SystemHandler) Health(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, httpStatus, resp)
 }
 
+func writeSQLitePoolMetrics(w http.ResponseWriter, read, write sql.DBStats) {
+	for _, sample := range []struct {
+		name, kind, help string
+		read, write      int
+	}{
+		{"max_open_connections", "gauge", "Configured SQLite connection limit.", read.MaxOpenConnections, write.MaxOpenConnections},
+		{"open_connections", "gauge", "Open SQLite connections, in use or idle.", read.OpenConnections, write.OpenConnections},
+		{"in_use_connections", "gauge", "SQLite connections currently in use.", read.InUse, write.InUse},
+		{"idle_connections", "gauge", "Idle SQLite connections.", read.Idle, write.Idle},
+	} {
+		name := "orva_sqlite_pool_" + sample.name
+		promHeader(w, name, sample.kind, sample.help)
+		fmt.Fprintf(w, "%s{pool=\"read\"} %d\n%s{pool=\"write\"} %d\n", name, sample.read, name, sample.write)
+	}
+	promHeader(w, "orva_sqlite_pool_waits_total", "counter", "SQLite connection requests that waited, including canceled requests.")
+	fmt.Fprintf(w, "orva_sqlite_pool_waits_total{pool=\"read\"} %d\norva_sqlite_pool_waits_total{pool=\"write\"} %d\n", read.WaitCount, write.WaitCount)
+	promHeader(w, "orva_sqlite_pool_wait_seconds_total", "counter", "Time blocked waiting for a pooled connection, excluding the waiting request's own SQL execution.")
+	fmt.Fprintf(w, "orva_sqlite_pool_wait_seconds_total{pool=\"read\"} %.9f\norva_sqlite_pool_wait_seconds_total{pool=\"write\"} %.9f\n",
+		read.WaitDuration.Seconds(), write.WaitDuration.Seconds())
+}
+
 // promHeader emits the Prometheus `# HELP`/`# TYPE` preamble for a metric
 // family. Every family must carry exactly one TYPE line for strict
 // OpenMetrics/Prometheus parsers to accept the exposition.
@@ -297,6 +319,7 @@ func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 	// path. Returns 0 cleanly when there are no pending jobs (or when
 	// the DB handle is missing in tests).
 	if h.DB != nil {
+		writeSQLitePoolMetrics(w, h.DB.ReadDB().Stats(), h.DB.WriteDB().Stats())
 		writer := h.DB.WriterStats()
 		promHeader(w, "orva_writer_queue_depth", "gauge", "Pending asynchronous database writes by priority.")
 		fmt.Fprintf(w, "orva_writer_queue_depth{priority=\"critical\"} %d\n", writer.CriticalDepth)

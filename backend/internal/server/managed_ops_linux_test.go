@@ -262,7 +262,15 @@ func TestManagedObservabilitySurfaces(t *testing.T) {
 	}
 	// Probes and scrapers need no credential, matching the legacy router.
 	f.expect(http.MethodGet, "/api/v1/system/health", "", "", http.StatusOK)
-	f.expect(http.MethodGet, "/metrics", "", "", http.StatusOK)
+	scrape := f.expect(http.MethodGet, "/metrics", "", "", http.StatusOK).Body.String()
+	for _, sample := range []string{
+		`orva_sqlite_pool_waits_total{pool="read"} `,
+		`orva_sqlite_pool_max_open_connections{pool="write"} 1` + "\n",
+	} {
+		if !strings.Contains(scrape, sample) {
+			t.Errorf("managed scrape missing %s", sample)
+		}
+	}
 	// Storage and vacuum are admin-only.
 	for _, op := range [][2]string{{http.MethodGet, "/api/v1/system/storage"}, {http.MethodPost, "/api/v1/system/vacuum"}} {
 		f.expect(op[0], op[1], reader, "", http.StatusForbidden)
