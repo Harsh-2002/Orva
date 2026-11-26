@@ -94,7 +94,7 @@ session writers.
 | `CONVERSATION_BUSY` | 409 | AI chat: another turn is already running in this conversation | yes — wait for it to finish, then retry |
 | `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while another VACUUM holds the lock | yes — retry shortly |
 | `KV_INCR_FAILED` | 409 | KV `incr` on a value that is not an integer | no — overwrite the key with a numeric value |
-| `CONFLICT` | 409 | `PUT /functions/{id}` name collision, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
+| `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
 | `IAM_DENIED` | 403 | Protected operation denied in the explicit IAM fixture, including jobs management without current admin/original-origin rights. Not a normal-serving IAM activation. | no — review current rights |
 | `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` could not checkpoint the WAL because another connection holds a read lock. Previously the checkpoint's busy result was discarded and VACUUM ran against a stale WAL. | yes — retry shortly |
 | `VERSION_GCD` | 410 | rollback or diff source is no longer retained; legacy responses can list surviving hashes in `details.available_hashes` | no — pick a retained deployment |

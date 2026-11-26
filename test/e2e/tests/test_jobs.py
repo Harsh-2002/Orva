@@ -8,6 +8,8 @@ machine, none of which dispatches a sandbox. See backend/internal/server/handler
   GET    /api/v1/jobs            list     -> 200 {"jobs": [...]}
   GET    /api/v1/jobs/{id}       get      -> 200 Job
   POST   /api/v1/jobs/{id}/retry retry    -> 200 {"status":"pending","id":...}
+                                           (pending is an idempotent no-op;
+                                            running/succeeded -> 409)
   DELETE /api/v1/jobs/{id}       delete   -> 200 {"status":"deleted","id":...}
 """
 import sys
@@ -82,6 +84,8 @@ def main():
 
         section("retry")
         if jid:
+            # The fresh job is pending, so this is the intentional idempotent
+            # no-op path (200, still pending) rather than a reset.
             rc, rb = c.req("POST", f"/api/v1/jobs/{jid}/retry", expect=range(200, 599))
             check("retry -> 200", rc == 200, f"status {rc}: {str(rb)[:160]}")
             check("retry returns pending state",

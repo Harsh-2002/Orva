@@ -756,6 +756,15 @@ PRAGMA foreign_keys = ON;
 			ON jobs(function_id, idempotency_key)
 			WHERE idempotency_key IS NOT NULL`,
 
+		// Legacy job executions are fenced by an opaque token minted when the
+		// row is claimed. It is cleared on every transition back to pending and
+		// on terminal completion, so a stale attempt cannot report the outcome
+		// of a retry or a reclaimed claim. Managed jobs leave it NULL.
+		"ALTER TABLE jobs ADD COLUMN claim_token TEXT",
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_claim_token
+			ON jobs(claim_token)
+			WHERE claim_token IS NOT NULL`,
+
 		// v0.6 SDK upgrade: user-defined spans. The existing invariant
 		// "one execution = one row in executions" stays — user_spans is
 		// strictly additional per-execution detail recorded by

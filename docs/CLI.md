@@ -512,6 +512,10 @@ orva jobs list --status failed
 orva jobs retry <job-uuid>
 ```
 
+`orva jobs retry` reopens only a failed job. A pending job is left unchanged
+(idempotent 200); running and succeeded jobs return `409 CONFLICT`. Reopening
+a failed job resets attempts and waits for the next scheduler tick.
+
 ### Backup + restore
 
 The single-file snapshot includes the DB, every deployed function

@@ -433,7 +433,8 @@
           <div class="doc-card-body">
             <code class="doc-chip">jobs.enqueue(name, payload)</code>
             <p class="mt-1.5 text-foreground-muted">
-              Fire-and-forget; persisted; retried with exp backoff.
+              Fire-and-forget; persisted; retried with exp backoff. Retry reopens
+              only a failed job; pending is a no-op.
             </p>
           </div>
         </div>

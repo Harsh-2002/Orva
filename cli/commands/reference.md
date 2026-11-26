@@ -1539,7 +1539,14 @@ revalidates one suspended pending job; terminal/quarantined jobs are not reopene
 Fixture enqueue/retry/delete are also admin-only; reads remain read-only.
 Retry never elevates function work into operator work. These controls are not
 registered in normal serving; cron/adoption/restore are outside this slice.
-Fire-and-forget. Producer returns immediately; worker runs async on the same pool. Backed by SQLite; survives orvad restart. Failed jobs retry with exponential backoff in SECONDS (attempt 1 → 2s, 2 → 4s, 3 → 8s, …), capped at 1h, up to max_attempts, then move to "failed" terminal state (visible on the Jobs page; emits a job.failed webhook).
+Fire-and-forget. The producer does not wait for execution. Jobs run asynchronously on the same pool and persist in SQLite. Failed attempts use exponential backoff (2s, 4s, 8s, …), capped at 1h, until `max_attempts`.
+
+In default mode, Retry reopens failed jobs. Pending jobs return 200 without
+changing their schedule or attempts; running and succeeded jobs return
+409 `CONFLICT`. Only the current claim can complete the job and publish its
+terminal event. Abandoned jobs are eligible for recovery after 30 minutes;
+the scheduler does not reclaim attempts it still owns. A restart can
+repeat a handler's side effects if its outcome was not recorded.
 
   Python:
     from orva import jobs

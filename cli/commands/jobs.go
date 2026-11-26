@@ -60,8 +60,11 @@ Examples:
 
 var jobsRetryCmd = &cobra.Command{
 	Use:   "retry [id]",
-	Short: "Retry a job",
-	Long: `Reset a terminal job back to pending so the scheduler picks it up again.
+	Short: "Retry a failed job",
+	Long: `Reopen a failed job so the scheduler picks it up again.
+
+A pending job is left unchanged (idempotent success). Running and succeeded
+jobs are refused with 409 CONFLICT.
 
 Examples:
   orva jobs retry <id>`,
@@ -352,7 +355,7 @@ func runJobsRetry(cmd *cobra.Command, args []string) error {
 	if outputJSON(cmd) {
 		return emitRaw(out)
 	}
-	okf(cmd, "Re-queued job %s", id)
+	okf(cmd, "Job %s is pending", id)
 	return nil
 }
 

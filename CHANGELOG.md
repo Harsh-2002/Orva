@@ -60,6 +60,14 @@ unreleased range, and the sections below as the record for everything before it.
 - Compare deployments in managed mode now reads retained sealed source in the
   dashboard and `orva diff`, without installing or approving either version.
 
+- Background job retries are now conditional: only a failed job is reopened.
+  A pending job is an idempotent no-op; running and succeeded jobs return
+  `409 CONFLICT` (MCP reports a clear error). A persisted per-claim token stops
+  a late attempt from overwriting a retried or reclaimed job, and terminal job
+  events fire only after the outcome commits. Legitimate work that outlives the
+  30-minute lease is protected while this process owns it; rows left by a
+  restart still wait for that lease rather than replaying immediately.
+
 - Managed mode now applies the egress policy to function workers; egress
   functions previously could not start. Policy changes rotate warm egress
   workers without uninstalling the function or changing its IAM state.
@@ -134,6 +142,9 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Default-mode `retry_job` and `POST /api/v1/jobs/{id}/retry` no longer reopen
+  running or succeeded jobs. To run completed work again, enqueue a new job.
+  Retrying an already-pending job no longer changes when it will run.
 - Fresh managed startup seals each installed Node or Python rootfs and records
   it before moving to the next. Existing selections are preserved and checked
   in the sealed store. Startup refuses if no runtime is available or a selected

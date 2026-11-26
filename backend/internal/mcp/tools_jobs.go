@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -199,15 +201,19 @@ func registerJobTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "retry_job",
 			Title:       "Retry Job",
-			Description: "Reset a terminal job (status=failed) back to pending so the scheduler picks it up on the next tick. attempts is reset to 0.",
+			Description: "Reopen a failed job (status=failed) so the scheduler picks it up on the next tick. attempts is reset to 0. A pending job is left queued and returns the same success; running and succeeded jobs are refused.",
 			Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: true, OpenWorldHint: ptrFalse()},
 		},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, in JobIDInput) (*mcpsdk.CallToolResult, JobOpOutput, error) {
-			if _, err := deps.DB.GetJob(in.ID); err != nil {
+			status, _, err := deps.DB.RetryJob(in.ID)
+			if errors.Is(err, sql.ErrNoRows) {
 				return nil, JobOpOutput{}, errors.New("job not found")
 			}
-			if err := deps.DB.RetryJob(in.ID); err != nil {
+			if err != nil {
 				return nil, JobOpOutput{}, err
+			}
+			if status != "pending" {
+				return nil, JobOpOutput{}, fmt.Errorf("job is %s; only a failed job can be retried", status)
 			}
 			return nil, JobOpOutput{ID: in.ID, Status: "pending"}, nil
 		},

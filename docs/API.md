@@ -813,7 +813,10 @@ requires an explicit refresh/review; refresh never acknowledges a failed mutatio
 
 - `POST /api/v1/jobs` — enqueue a background job.
 - `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` — list or inspect jobs.
-- `POST /api/v1/jobs/{id}/retry` — retry a failed job.
+- `POST /api/v1/jobs/{id}/retry` — reopen a failed job. A pending job is an
+  idempotent `200` no-op; a running or succeeded job returns `409 CONFLICT`.
+  Missing jobs return `404 NOT_FOUND`. Retrying a failed job resets attempts to
+  zero and waits for the next scheduler tick.
 - `DELETE /api/v1/jobs/{id}` — delete a job.
 
 ### Staged IAM jobs fixture (not normal serving API)

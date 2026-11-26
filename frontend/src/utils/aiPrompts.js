@@ -137,7 +137,7 @@ Requires the caller's SDK permission and dispatches through the warm pool. The p
 Origin, creator and authority are host-owned. Never put operator identity or authority fields into jobs.enqueue requests. In an explicitly IAM-managed environment, later attempts can suspend when current grants deny; regrant alone is not resume, and retry never adopts function work as operator work. Normal serving IAM remains inactive until coordinated cut-over.
 
 In an explicitly enabled cron-controls fixture only, durable schedule management requires live admin and inspected decimal configuration/authority revisions. Resume revalidates the original function/operator source and selects the next future firing, never catch-up or adoption. Inspection requires read; an identified mutation does not additionally require read. Destructive confirmation remains separate from AI approval. Normal-serving cron IAM controls are not enabled; never fabricate source or approval fields.
-Fire-and-forget. Producer returns immediately; worker runs async on the same pool. Backed by SQLite; survives orvad restart. Failed jobs retry with exponential backoff in SECONDS (attempt 1 → 2s, 2 → 4s, 3 → 8s, …), capped at 1h, up to max_attempts, then move to "failed" terminal state (visible on the Jobs page; emits a job.failed webhook).
+Fire-and-forget. Jobs run asynchronously on the same pool and persist in SQLite. Failed attempts use exponential backoff (2s, 4s, 8s, …), capped at 1h, until max_attempts. In default mode, operator Retry reopens failed jobs, leaves pending jobs unchanged, and returns 409 CONFLICT for running and succeeded jobs. A restart can repeat a handler's side effects if its outcome was not recorded.
 
   Python:
     from orva import jobs

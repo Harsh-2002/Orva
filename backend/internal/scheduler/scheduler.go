@@ -97,6 +97,10 @@ type Scheduler struct {
 	jobsSem    chan struct{}
 	webhookSem chan struct{}
 
+	// jobOwn protects legacy claims that this process is still executing from
+	// the age-based requeue sweep. Managed jobs do not use it.
+	jobOwn *jobOwnership
+
 	// httpClient delivers webhook POSTs. 10s timeout — receivers
 	// should ack quickly or fail; long blocking would tie up workers.
 	// Replaced by SetEgressGuard with a policy-filtered client at boot.
@@ -116,6 +120,10 @@ type Scheduler struct {
 	asyncEnabled bool
 	cronIAM      *workloadasync.Service
 	cronEnabled  bool
+
+	// publishJobHook is an unexported test seam for asserting which terminal
+	// outcomes actually reach the event stream.
+	publishJobHook func(status string, j *database.Job, fnName, errMsg string, durationMS int64)
 }
 
 // SetMetrics wires the metrics container so cron/job-recorded executions
@@ -164,6 +172,7 @@ func New(db *database.Database, pm *pool.Manager, dataDir string, hub *events.Hu
 		webhookConcurrency: webhookConc,
 		jobsSem:            make(chan struct{}, jobsConc),
 		webhookSem:         make(chan struct{}, webhookConc),
+		jobOwn:             newJobOwnership(),
 		httpClient:         &http.Client{Timeout: 10 * time.Second},
 		stop:               make(chan struct{}),
 	}
@@ -194,6 +203,10 @@ func (s *Scheduler) publishCron(status string, row *database.CronSchedule, fnNam
 // outcomes (success or final failure) — intermediate retries don't
 // fire so receivers don't get spammed during backoff.
 func (s *Scheduler) publishJob(status string, j *database.Job, fnName, errMsg string, durationMS int64) {
+	if s.publishJobHook != nil {
+		s.publishJobHook(status, j, fnName, errMsg, durationMS)
+		return
+	}
 	if s.hub == nil {
 		return
 	}
@@ -739,7 +752,9 @@ func (s *Scheduler) jobsTick(parent context.Context) {
 	if len(leases) == 0 {
 		return
 	}
-	jobs, err := s.db.ClaimDueJobs(time.Now().UTC(), len(leases))
+	jobs, err := s.jobOwn.claim(func() ([]*database.Job, error) {
+		return s.db.ClaimDueJobs(time.Now().UTC(), len(leases))
+	})
 	if err != nil {
 		for _, lease := range leases {
 			lease.Cancel()
@@ -756,6 +771,7 @@ func (s *Scheduler) jobsTick(parent context.Context) {
 		go func(j *database.Job, lease *database.ExecutionLease) {
 			defer s.inflightWG.Done()
 			defer func() { <-s.jobsSem }()
+			defer s.jobOwn.release(j)
 			s.runJob(parent, j, lease)
 		}(job, leases[i])
 	}
@@ -776,22 +792,28 @@ func (s *Scheduler) runJobMode(parent context.Context, j *database.Job, lease *d
 	// see one event per job, not one per attempt.
 	finalize := func(fnName, errMsg string, success bool) {
 		durationMS := time.Since(startedAt).Milliseconds()
-		if success {
-			_ = s.db.MarkJobSuccess(j.ID)
-			s.publishJob("succeeded", j, fnName, "", durationMS)
+		if managed != nil {
+			// Managed completion remains the existing unfenced path. Extending
+			// the legacy claim token to it is a separate review item.
+			if success {
+				_ = s.db.MarkJobSuccess(j.ID)
+				s.publishJob("succeeded", j, fnName, "", durationMS)
+				return
+			}
+			_ = s.db.MarkJobFailure(j.ID, errMsg, j.Attempts, j.MaxAttempts)
+			if admission.Context().Err() != nil {
+				_ = s.db.SuspendAsyncJob(context.Background(), managed, "revoked")
+			}
+			// MarkJobFailure transitions to "failed" only when attempts
+			// have run out; otherwise it leaves the row in pending for
+			// the next tick. Mirror that decision here so we don't fire
+			// during retries.
+			if j.Attempts >= j.MaxAttempts {
+				s.publishJob("failed", j, fnName, errMsg, durationMS)
+			}
 			return
 		}
-		_ = s.db.MarkJobFailure(j.ID, errMsg, j.Attempts, j.MaxAttempts)
-		if managed != nil && admission.Context().Err() != nil {
-			_ = s.db.SuspendAsyncJob(context.Background(), managed, "revoked")
-		}
-		// MarkJobFailure transitions to "failed" only when attempts
-		// have run out; otherwise it leaves the row in pending for
-		// the next tick. Mirror that decision here so we don't fire
-		// during retries.
-		if j.Attempts >= j.MaxAttempts {
-			s.publishJob("failed", j, fnName, errMsg, durationMS)
-		}
+		s.finalizeLegacyJob(j, fnName, errMsg, success, durationMS)
 	}
 
 	fn, err := s.db.GetFunction(j.FunctionID)
@@ -922,6 +944,47 @@ func (s *Scheduler) runJobMode(parent context.Context, j *database.Job, lease *d
 	s.recordExecution(lease, execID, fn.ID, "success", statusCode, startedAt, stderr, "",
 		traceID, spanID, j.ParentSpanID, "job", j.EnqueuedByFunctionID)
 	finalize(fn.Name, "", true)
+}
+
+// finalizeLegacyJob publishes a terminal job event only after the fenced
+// completion write actually changed the row. Retries, stale attempts, and
+// database failures must not announce an outcome that was never committed.
+func (s *Scheduler) finalizeLegacyJob(j *database.Job, fnName, errMsg string, success bool, durationMS int64) {
+	status, err := s.completeLegacyJob(j, errMsg, success)
+	if err != nil || status == "" {
+		return
+	}
+	s.publishJob(status, j, fnName, errMsg, durationMS)
+}
+
+// completeLegacyJob returns the terminal status to announce, or "" when the
+// row was left pending/untouched.
+func (s *Scheduler) completeLegacyJob(j *database.Job, errMsg string, success bool) (string, error) {
+	if success {
+		changed, err := s.db.MarkLegacyJobSuccess(j.ID, j.ClaimToken)
+		if err != nil {
+			slog.Error("jobs: success completion failed", "job", j.ID, "err", err)
+			return "", err
+		}
+		if !changed {
+			slog.Warn("jobs: success completion did not match the active claim", "job", j.ID)
+			return "", nil
+		}
+		return "succeeded", nil
+	}
+	terminal, changed, err := s.db.MarkLegacyJobFailure(j.ID, j.ClaimToken, errMsg, j.Attempts, j.MaxAttempts)
+	if err != nil {
+		slog.Error("jobs: failure completion failed", "job", j.ID, "err", err)
+		return "", err
+	}
+	if !changed {
+		slog.Warn("jobs: failure completion did not match the active claim", "job", j.ID)
+		return "", nil
+	}
+	if terminal {
+		return "failed", nil
+	}
+	return "", nil
 }
 
 // ── Webhook delivery worker ──────────────────────────────────────────
@@ -1102,7 +1165,7 @@ func http3xxLabel(code int) string {
 // requeueStuck reclaims abandoned work. Best-effort: a failure here must
 // not stop the scheduler from starting.
 func (s *Scheduler) requeueStuck() {
-	jobs, deliveries, err := s.db.RequeueStuck(time.Now())
+	jobs, deliveries, err := s.requeueStuckAt(time.Now())
 	if err != nil {
 		slog.Warn("requeue stuck work failed", "err", err)
 		return
@@ -1111,6 +1174,12 @@ func (s *Scheduler) requeueStuck() {
 		slog.Info("requeued abandoned work",
 			"jobs", jobs, "webhook_deliveries", deliveries)
 	}
+}
+
+func (s *Scheduler) requeueStuckAt(now time.Time) (int64, int64, error) {
+	return s.jobOwn.requeue(func(protected []string) (int64, int64, error) {
+		return s.db.RequeueStuckExcept(now, protected)
+	})
 }
 
 // stuckSweepLoop repeats the boot reconcile periodically, so a worker lost
