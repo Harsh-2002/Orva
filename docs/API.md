@@ -1119,7 +1119,14 @@ the firewall **reads** (`GET /firewall/rules`, `/firewall/status`,
   `409 RESTORE_PENDING`. The daemon restarts and applies the archive before
   opening the HTTP listener. Managed v2 restore is [offline](OPERATIONS.md#managed-mode-portable-recovery).
 - `GET /api/v1/system/storage` — inspect disk/database usage.
-- `POST /api/v1/system/vacuum` — compact the SQLite database.
+- `POST /api/v1/system/vacuum` — compact the SQLite database: one
+  `PRAGMA wal_checkpoint(TRUNCATE)` and `VACUUM` on the same connection. A
+  checkpoint blocked by an active reader returns `409 CHECKPOINT_BUSY` and
+  does not run `VACUUM`; a pass already running from any surface returns
+  `409 VACUUM_IN_PROGRESS`. Success returns `before_bytes`, `after_bytes`,
+  `freed_bytes` and `duration_ms`. File sizes describe the main database
+  during the pass; a later checkpoint may be needed to reflect compaction.
+  Request cancellation can interrupt the pass.
 - `GET|POST /api/v1/firewall/rules`
 - `PUT|DELETE /api/v1/firewall/rules/{rule_id}`
 - `POST /api/v1/firewall/resolve`

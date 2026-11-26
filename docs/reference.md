@@ -2195,6 +2195,11 @@ orva activity --follow                 # live feed (Ctrl-C)
 orva activity --source mcp --limit 200 # MCP-only, last 200
 ```
 
+`system vacuum` checkpoints the WAL and then compacts. If a reader holds the
+WAL busy, it exits with `CHECKPOINT_BUSY` and does not compact; retry shortly.
+Only one pass runs at a time across the CLI, dashboard, REST API and MCP tool
+(`VACUUM_IN_PROGRESS`).
+
 `system health` includes `sandbox.user_namespace` (`enabled` or
 `capability_fallback`), `sandbox.resource_limits` (`cgroup_v2` or
 `rlimit_only`), and `sandbox.warnings`. The bare-metal installer validates an

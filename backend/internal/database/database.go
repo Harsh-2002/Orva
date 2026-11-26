@@ -24,6 +24,10 @@ type Database struct {
 	// (so tests that create a Database without migrating still work).
 	writer *asyncWriter
 	kv     kvMetrics
+	// vacuumMu is the per-instance compaction exclusion. Every surface that
+	// can VACUUM goes through Database.Vacuum, so this is the one lock.
+	vacuumMu sync.Mutex
+
 	// lifecycleMu serializes function deletion with the async writer's
 	// commit pass, not with request enqueues. liveFunctions caches only
 	// existing ids, so deleting functions does not grow a tombstone map.

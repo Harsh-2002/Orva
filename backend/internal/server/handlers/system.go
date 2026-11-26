@@ -2,12 +2,12 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
@@ -510,19 +510,14 @@ func (h *SystemHandler) BuildMetricsSnapshot() MetricsJSONShape {
 // duration — every other writer is blocked until it returns. On a
 // healthy single-node Orva this is typically sub-second, but a stuffed
 // activity_log + executions table can push it into multi-second
-// territory. We serialize requests behind vacuumMu so two operators
-// hammering the button don't queue up a stampede; the second caller
-// sees a 409.
+// territory. Compaction is serialized per instance by database.Vacuum,
+// shared with the MCP tool, so a second caller sees a 409 instead of
+// queueing behind a pass that could already be 30 s deep.
 //
 // Both endpoints are admin-gated by middleware_auth.go::requiredPermission.
 type SystemStorageHandler struct {
 	DB  *database.Database
 	Cfg *config.Config
-
-	// vacuumMu is held for the duration of a VACUUM. The TryLock pattern
-	// surfaces a friendly 409 instead of stacking callers behind a
-	// blocking write that could already be 30 s deep.
-	vacuumMu sync.Mutex
 }
 
 // StorageInfo is the response shape for GET /api/v1/system/storage.
@@ -585,79 +580,49 @@ func (h *SystemStorageHandler) GetStorage(w http.ResponseWriter, r *http.Request
 // surface "freed N MB".
 //
 // VACUUM holds an exclusive lock and rewrites the database — every
-// writer blocks until it returns. The handler serializes requests
-// through vacuumMu and returns 409 if another VACUUM is already in
-// flight, so a stuck button-mash doesn't queue.
+// writer blocks until it returns. A busy checkpoint is reported as 409
+// CHECKPOINT_BUSY and stops before VACUUM; another in-flight compaction
+// is 409 VACUUM_IN_PROGRESS.
 func (h *SystemStorageHandler) Vacuum(w http.ResponseWriter, r *http.Request) {
 	if h.DB == nil || h.Cfg == nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "storage handler not wired", "")
 		return
 	}
 
-	if !h.vacuumMu.TryLock() {
-		respond.Error(w, http.StatusConflict, "VACUUM_IN_PROGRESS", "another VACUUM is already running; retry shortly", "")
+	res, err := h.DB.Vacuum(r.Context())
+	if err != nil {
+		writeVacuumError(w, err, "")
 		return
-	}
-	defer h.vacuumMu.Unlock()
-
-	dbPath := h.DB.Path()
-	var before int64
-	if st, err := os.Stat(dbPath); err == nil {
-		before = st.Size()
-	}
-
-	started := time.Now()
-
-	// Step 1: checkpoint the WAL into the main DB. Without this any
-	// committed-but-uncheckpointed pages live in orva.db-wal, and the
-	// shrink we're about to do isn't visible to operators looking at
-	// `ls -la orva.db`. TRUNCATE truncates the WAL afterwards.
-	// wal_checkpoint returns a ROW -- (busy, log_pages, checkpointed_pages) --
-	// and reports contention through busy=1, not through an error. Exec
-	// discards the row, so a checkpoint that was blocked by a reader read as
-	// complete success and the VACUUM below then ran against an
-	// uncheckpointed WAL.
-	var busy, logPages, checkpointed int
-	if err := h.DB.WriteDB().QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).
-		Scan(&busy, &logPages, &checkpointed); err != nil {
-		respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", "wal_checkpoint: "+err.Error(), "")
-		return
-	}
-	if busy != 0 {
-		respond.Error(w, http.StatusConflict, "CHECKPOINT_BUSY",
-			"could not checkpoint the WAL: another connection is holding a read lock; retry shortly", "")
-		return
-	}
-
-	// Step 2: VACUUM. Rewrites every page sequentially, drops the
-	// freelist, and shrinks the file. Blocks every other writer for the
-	// duration — see handler comment.
-	if _, err := h.DB.WriteDB().Exec(`VACUUM`); err != nil {
-		respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", err.Error(), "")
-		return
-	}
-
-	duration := time.Since(started)
-
-	var after int64
-	if st, err := os.Stat(dbPath); err == nil {
-		after = st.Size()
-	}
-	freed := before - after
-	if freed < 0 {
-		// VACUUM occasionally grows the file slightly when an operator
-		// vacuums a database that was already tightly packed (page
-		// metadata fluctuations). Surface 0 instead of a confusing
-		// negative number.
-		freed = 0
 	}
 
 	respond.JSON(w, http.StatusOK, VacuumResult{
-		BeforeBytes: before,
-		AfterBytes:  after,
-		FreedBytes:  freed,
-		DurationMS:  duration.Milliseconds(),
+		BeforeBytes: res.BeforeBytes,
+		AfterBytes:  res.AfterBytes,
+		FreedBytes:  res.FreedBytes,
+		DurationMS:  res.DurationMS,
 	})
+}
+
+// writeVacuumError keeps the REST status/code/message contract while
+// database.Vacuum owns the shared lock and checkpoint result.
+func writeVacuumError(w http.ResponseWriter, err error, requestID string) {
+	switch {
+	case errors.Is(err, database.ErrVacuumInProgress):
+		respond.Error(w, http.StatusConflict, "VACUUM_IN_PROGRESS", "another VACUUM is already running; retry shortly", requestID)
+		return
+	case errors.Is(err, database.ErrCheckpointBusy):
+		respond.Error(w, http.StatusConflict, "CHECKPOINT_BUSY",
+			"could not checkpoint the WAL: another connection is holding a read lock; retry shortly", requestID)
+		return
+	}
+	// Checkpoint failures name the step; VACUUM failures report the driver
+	// error alone, as they always have.
+	var ve *database.VacuumError
+	if errors.As(err, &ve) && ve.Step == database.VacuumStepVacuum {
+		respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", ve.Err.Error(), requestID)
+		return
+	}
+	respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", err.Error(), requestID)
 }
 
 // storageDirSize returns the cumulative size of every regular file

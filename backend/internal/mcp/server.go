@@ -394,6 +394,7 @@ v0.4 capabilities:
   - Settings storage + vacuum — GET /api/v1/system/storage breaks down DB,
     WAL, and functions-tree sizes; POST /api/v1/system/vacuum runs
     PRAGMA wal_checkpoint(TRUNCATE) followed by VACUUM to reclaim space.
+    A checkpoint blocked by an active reader fails without running VACUUM.
   - TypeScript runtime — first-class TS support on the Node 26 runtime; pick
     runtime="node" and a .ts handler source.
   - /metrics histograms — orva_invocation_duration_ms_bucket{le=…} +

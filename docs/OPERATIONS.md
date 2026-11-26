@@ -630,6 +630,23 @@ sqlite3 /var/lib/orva/orva.db \
 
 Or move the data dir to a bigger volume.
 
+When retention or function deletion frees pages, compact the database:
+
+```bash
+orva system vacuum          # or Settings → Compact database
+```
+
+The pass checkpoints the WAL and then runs `VACUUM`. A busy checkpoint stops
+the pass before compaction. If another pass is active, the new request is
+refused rather than queued. REST reports `CHECKPOINT_BUSY` or
+`VACUUM_IN_PROGRESS`; MCP and Chat return an error message.
+
+Compaction can finish before the main file shrinks: a later checkpoint may
+be needed to apply its new size. `freed_bytes` measures the change in the
+main file during this pass, so zero does not mean compaction failed.
+Disconnecting or timing out can cancel a pass. For a large database, prefer
+the CLI over the dashboard's shorter HTTP timeout.
+
 ## Symptom: a function shows status `deleting`
 
 A function delete is chunked and takes as long as the function has data (about

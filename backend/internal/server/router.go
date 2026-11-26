@@ -389,9 +389,8 @@ func (r *Router) setupRoutes() {
 	r.mux.HandleFunc("GET /api/v1/backup", backupHandler.Download)
 	r.mux.HandleFunc("POST /api/v1/restore", backupHandler.Restore)
 
-	// Storage breakdown + VACUUM. Same admin gate as backup; the VACUUM
-	// path also serializes itself behind a sync.Mutex inside the
-	// handler so concurrent button-mashes 409 instead of queue.
+	// Storage breakdown + VACUUM. Same admin gate as backup; compaction is
+	// serialized per instance by database.Vacuum, shared with the MCP tool.
 	storageHandler := &handlers.SystemStorageHandler{DB: r.db, Cfg: r.cfg}
 	r.mux.HandleFunc("GET /api/v1/system/storage", storageHandler.GetStorage)
 	r.mux.HandleFunc("POST /api/v1/system/vacuum", storageHandler.Vacuum)

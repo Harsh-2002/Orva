@@ -92,12 +92,12 @@ session writers.
 | `NOT_ACTIVE` | 409 / 503 | function status is `error` or `inactive` | no — redeploy or activate |
 | `ALREADY_SETUP` | 409 | onboarding after an admin user already exists | no — sign in instead |
 | `CONVERSATION_BUSY` | 409 | AI chat: another turn is already running in this conversation | yes — wait for it to finish, then retry |
-| `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while another VACUUM holds the lock | yes — retry shortly |
+| `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while a compaction is already running on the instance, from any surface (REST, dashboard, CLI or MCP) | yes — retry shortly |
 | `KV_INCR_FAILED` | 409 | Invalid stored counter or result outside int64; neither changes the entry. REST also uses this code for storage errors. | inspect the message; correct the value or delta for a counter error |
 | `RESTORE_PENDING` | 409 | Another legacy restore is being prepared or is pending application | inspect the server log and wait for application; don't retry blindly |
 | `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
 | `IAM_DENIED` | 403 | Protected operation denied in the explicit IAM fixture, including jobs management without current admin/original-origin rights. Not a normal-serving IAM activation. | no — review current rights |
-| `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` could not checkpoint the WAL because another connection holds a read lock. Previously the checkpoint's busy result was discarded and VACUUM ran against a stale WAL. | yes — retry shortly |
+| `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` (and the MCP `system_vacuum` tool) could not checkpoint the WAL because another connection holds a read lock. It returns without running `VACUUM`; previously the checkpoint's busy result was discarded and `VACUUM` ran against a stale WAL. | yes — retry shortly |
 | `VERSION_GCD` | 410 | rollback or diff source is no longer retained; legacy responses can list surviving hashes in `details.available_hashes` | no — pick a retained deployment |
 | `INACTIVE` | 410 | inbound webhook trigger is disabled | no — enable the trigger |
 | `REQUEST_TRUNCATED` | 410 | replay: the captured request body was truncated at the configured cap, so a replay would not match the original | no |

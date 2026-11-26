@@ -61,6 +61,12 @@ unreleased range, and the sections below as the record for everything before it.
   the same command without approving permissions.
 - Compare deployments in managed mode now reads retained sealed source in the
   dashboard and `orva diff`, without installing or approving either version.
+- The Chat/MCP `system_vacuum` tool now reads the WAL checkpoint's busy result
+  and stops before `VACUUM` when an active reader blocks it; previously it
+  discarded the result and compacted a stale WAL while reporting success. A
+  compaction pass is now exclusive per instance across REST, the dashboard, the
+  CLI and MCP, so concurrent callers are refused rather than queued.
+  The checkpoint and `VACUUM` share one connection.
 
 - Background job retries are now conditional: only a failed job is reopened.
   A pending job is an idempotent no-op; running and succeeded jobs return

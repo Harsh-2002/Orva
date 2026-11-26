@@ -2,24 +2,17 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"time"
 
+	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-// mcpVacuumMu serializes system_vacuum invocations from the MCP layer.
-// Independent from the HTTP handler's mutex because MCP tools call the
-// DB directly without going through the HTTP path. Two operators —
-// one in the dashboard and one via an agent — can still race, but
-// SQLite's own EXCLUSIVE lock is the ultimate serialization point;
-// this mutex just keeps things tidy and predictable from one side.
-var mcpVacuumMu sync.Mutex
 
 // ─── system_health ──────────────────────────────────────────────────
 
@@ -132,10 +125,10 @@ func registerSystemOpsTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "system_vacuum",
 			Title:       "System Vacuum",
-			Description: "Run PRAGMA wal_checkpoint(TRUNCATE) followed by VACUUM on orva.db. DESTRUCTIVE: holds an exclusive lock and rewrites the database; every other writer blocks until it returns. Pass confirm=true to actually run; without confirm the tool returns the would-be reclaimable bytes without touching the DB.",
+			Description: "Run PRAGMA wal_checkpoint(TRUNCATE) followed by VACUUM on orva.db. DESTRUCTIVE: holds an exclusive lock and rewrites the database; every other writer blocks until it returns, and only one compaction runs at a time across the API, dashboard, CLI and MCP. If the WAL checkpoint is blocked by an active reader, the tool returns an error without running VACUUM. Pass confirm=true to actually run; without confirm the tool returns the would-be reclaimable bytes without touching the DB.",
 			Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptrTrue(), OpenWorldHint: ptrFalse()},
 		},
-		func(_ context.Context, _ *mcpsdk.CallToolRequest, in SystemVacuumInput) (*mcpsdk.CallToolResult, SystemVacuumOutput, error) {
+		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in SystemVacuumInput) (*mcpsdk.CallToolResult, SystemVacuumOutput, error) {
 			if !in.Confirm {
 				info := buildSystemStorage(deps)
 				return nil, SystemVacuumOutput{
@@ -144,7 +137,7 @@ func registerSystemOpsTools(rc *regCtx) {
 					ReclaimableBytes: info.DBFreePages * info.DBPageSize,
 				}, nil
 			}
-			return runMCPVacuum(deps)
+			return runMCPVacuum(ctx, deps)
 		},
 	)
 
@@ -345,39 +338,26 @@ func buildSystemStorage(deps Deps) SystemStorageOutput {
 	return out
 }
 
-func runMCPVacuum(deps Deps) (*mcpsdk.CallToolResult, SystemVacuumOutput, error) {
+func runMCPVacuum(ctx context.Context, deps Deps) (*mcpsdk.CallToolResult, SystemVacuumOutput, error) {
 	if deps.DB == nil {
 		return nil, SystemVacuumOutput{}, fmt.Errorf("database not wired")
 	}
-	mcpVacuumMu.Lock()
-	defer mcpVacuumMu.Unlock()
 
-	dbPath := deps.DB.Path()
-	var before int64
-	if st, err := os.Stat(dbPath); err == nil {
-		before = st.Size()
+	res, err := deps.DB.Vacuum(ctx)
+	switch {
+	case errors.Is(err, database.ErrVacuumInProgress):
+		return nil, SystemVacuumOutput{}, fmt.Errorf("another VACUUM is already running; retry shortly")
+	case errors.Is(err, database.ErrCheckpointBusy):
+		return nil, SystemVacuumOutput{}, fmt.Errorf("wal_checkpoint: %w; no VACUUM was run, retry shortly", database.ErrCheckpointBusy)
+	case err != nil:
+		return nil, SystemVacuumOutput{}, err
 	}
-	started := time.Now()
-	if _, err := deps.DB.WriteDB().Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		return nil, SystemVacuumOutput{}, fmt.Errorf("wal_checkpoint: %w", err)
-	}
-	if _, err := deps.DB.WriteDB().Exec(`VACUUM`); err != nil {
-		return nil, SystemVacuumOutput{}, fmt.Errorf("vacuum: %w", err)
-	}
-	duration := time.Since(started)
-	var after int64
-	if st, err := os.Stat(dbPath); err == nil {
-		after = st.Size()
-	}
-	freed := before - after
-	if freed < 0 {
-		freed = 0
-	}
+
 	return nil, SystemVacuumOutput{
-		BeforeBytes: before,
-		AfterBytes:  after,
-		FreedBytes:  freed,
-		DurationMS:  duration.Milliseconds(),
+		BeforeBytes: res.BeforeBytes,
+		AfterBytes:  res.AfterBytes,
+		FreedBytes:  res.FreedBytes,
+		DurationMS:  res.DurationMS,
 	}, nil
 }
 
