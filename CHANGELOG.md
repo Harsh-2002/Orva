@@ -14,6 +14,8 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
+## v2026.12.01
+
 ### Breaking
 
 - `orva serve` is managed-only. For existing installations, stop the old
