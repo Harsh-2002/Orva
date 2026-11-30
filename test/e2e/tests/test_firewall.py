@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 
+from bootstrap import SCRATCH_KEY_DIGEST, key_digest
 from harness import OrvaClient, check, latest_execution_stderr, section, skip, summary
 
 # Unique, domain-prefixed values so this module never collides with others.
@@ -328,13 +329,12 @@ def instance_files(c):
     candidates.append(DockerFiles("orva-e2e"))
 
     for fs in candidates:
-        key = fs.read(".admin-key").strip()
-        if not key:
-            tried.append(f"{fs.where}: no readable .admin-key")
+        digest = fs.read(SCRATCH_KEY_DIGEST).strip()
+        if not digest:
+            tried.append(f"{fs.where}: no readable scratch key digest")
             continue
-        if key != (c.key or "").strip():
-            # A real Orva, but not the one under test. Never touch it.
-            tried.append(f"{fs.where}: admin key belongs to a different instance")
+        if digest != key_digest(c.key):
+            tried.append(f"{fs.where}: scratch key digest belongs to a different instance")
             continue
         if not fs.writable("firewall/policy"):
             tried.append(f"{fs.where}: policy dir is not writable by this user")

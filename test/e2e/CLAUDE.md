@@ -48,7 +48,7 @@ MOCK_HOST=<guest-reachable-host-ip> python3 run.py --url http://127.0.0.1:<forwa
 | `harness.py` | `OrvaClient` (full `/api/v1` REST + SSE), `CLIRunner` (runs `orva … --endpoint --api-key`), `check/section/summary` report helpers, mock-LLM helpers. Tests import from here. |
 | `mock_llm.py` | A deterministic OpenAI-compatible streaming server. Lets the AI agentic loop be tested with **no real key**. |
 | `env.py` | Builds `orva:e2e` from source and runs an **isolated** container with separate data and witness volumes, health check, onboarding and teardown. |
-| `bootstrap.py` | Onboards a fresh loopback instance, creates a test API key from its browser session and logs out. Refuses an already onboarded instance. |
+| `bootstrap.py` | Onboards a fresh loopback instance, creates a test API key from its browser session and logs out. Refuses an already onboarded instance. `--scratch-data-dir` records the key digest so the firewall test can verify ownership before touching a policy file. The isolated Docker harness records the digest automatically. |
 | `run.py` | Orchestrator: spin env → run each `tests/test_*.py` as an isolated subprocess → aggregate → write `CHECKLIST.md` → tear down. |
 | `tests/test_*.py` | One module per domain. Auto-discovered by `run.py`. |
 | `CHECKLIST.md` | Local, gitignored result record — regenerated every run; CI publishes it in the job summary. |

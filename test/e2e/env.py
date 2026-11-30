@@ -15,7 +15,7 @@ import os
 import subprocess
 import time
 
-from bootstrap import create_admin_key
+from bootstrap import SCRATCH_KEY_DIGEST, create_admin_key, key_digest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -122,7 +122,13 @@ class Instance:
         raise RuntimeError("container did not become healthy:\n" + self.logs())
 
     def admin_key(self):
-        return create_admin_key(self.base_url)
+        key = create_admin_key(self.base_url)
+        subprocess.run(
+            ["docker", "exec", "-i", self.name, "sh", "-ec",
+             'umask 077; set -C; cat > "/var/lib/orva/$1"', "sh", SCRATCH_KEY_DIGEST],
+            input=key_digest(key) + "\n", text=True, check=True, timeout=15,
+        )
+        return key
 
     def control_plane_url(self):
         """Inspect only this runner's container, after start; never guess a gateway."""

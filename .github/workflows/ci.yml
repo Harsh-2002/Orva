@@ -585,7 +585,8 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8443/api/v1/system/health || (cat "$RUNNER_TEMP/orva.log"; exit 1)
           umask 077
-          python3 test/e2e/bootstrap.py http://127.0.0.1:8443 > "$RUNNER_TEMP/orva-e2e-key"
+          python3 test/e2e/bootstrap.py http://127.0.0.1:8443 \
+            --scratch-data-dir "$RUNNER_TEMP/orva-data" > "$RUNNER_TEMP/orva-e2e-key"
 
       - name: Run E2E suite
         id: suite

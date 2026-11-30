@@ -189,6 +189,7 @@ def main():
             inst.wait_healthy()
             env["ORVA_URL"] = inst.base_url
             env["ORVA_API_KEY"] = inst.admin_key()
+            env["ORVA_E2E_CONTAINER"] = inst.name
             env["ORVA_E2E_CONTROL_PLANE_URL"] = inst.control_plane_url()
             env.setdefault("MOCK_HOST", "host.docker.internal")
             target_desc = f"isolated Docker image `{envmod.IMAGE}` ({inst.base_url})"

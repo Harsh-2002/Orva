@@ -1,12 +1,21 @@
 """Create an operator API key on a fresh, disposable loopback instance."""
 
 import argparse
+import hashlib
 import json
+import os
 import secrets
 from http.cookiejar import CookieJar
-from urllib.error import HTTPError, URLError
+from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+SCRATCH_KEY_DIGEST = ".e2e-key.sha256"
+
+
+def key_digest(key):
+    return hashlib.sha256(key.encode()).hexdigest()
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -52,10 +61,18 @@ def create_admin_key(base_url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
+    parser.add_argument("--scratch-data-dir", type=Path,
+                        help="record the key digest in the owned scratch data directory")
     args = parser.parse_args()
     try:
-        print(create_admin_key(args.url))
-    except (RuntimeError, ValueError, URLError) as exc:
+        key = create_admin_key(args.url)
+        if args.scratch_data_dir is not None:
+            marker = args.scratch_data_dir / SCRATCH_KEY_DIGEST
+            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as out:
+                out.write(key_digest(key) + "\n")
+        print(key)
+    except (RuntimeError, ValueError, OSError) as exc:
         parser.exit(1, f"E2E onboarding failed: {exc}\n")
 
 
