@@ -198,30 +198,26 @@ Packages that are pure Python or pure JavaScript, or that use a stable ABI
 
 ## SDK operations and network mode
 
-An independent internal cron core fixture requires explicit `WithCronIAM` in both
-SDK host and scheduler. `crons.upsert` registration needs the actual live leased
-self caller, scoped own-cron grant and self cron acceptance. Host firing instead
-uses standing authority and fresh acquired-target admission, not a fabricated SDK
-lease. Regrant cannot resume suspended schedules; shared-service admin resume
-selects the next future firing only. No normal-serving activation or public
-management controls are implied.
+`crons.upsert` requires a live handler lease, a scoped own-cron grant and
+self cron acceptance. The scheduler rechecks standing authority and the
+acquired target generation. Regrant does not resume suspended schedules; an
+admin's explicit resume selects only the next future firing.
 
-The explicit IAM jobs fixture additionally requires caller `jobs.enqueue` and
+Function IAM requires caller `jobs.enqueue` and
 target `job` acceptance, supplied by the host rather than SDK arguments. A later
 attempt can suspend under current rights; regrant does not replay suspended work.
-Only an admin's explicit resume revalidates the original provenance. This is an
-internal constructor opt-in, not normal serving activation or a cron/restore claim.
+Only an admin's explicit resume revalidates the original provenance.
 
-With the function's `sdk` permission enabled, current runtime adapters carry `kv`, `invoke`/`invokeStream`, `jobs`, `crons`,
-and `trace.span` calls over a private inherited per-worker socket channel. New functions default to `sdk: false`, independently of outbound networking. The
-host derives the function ID from the channel, not SDK arguments. SDK calls require the channel; there is no HTTP fallback. SDK-enabled
-functions fail with an actionable error if the installed adapter is incompatible;
-refresh adapters with the server during upgrades.
+Runtime adapters carry `kv`, `invoke`/`invokeStream`, `jobs`, `crons`, and
+`trace.span` calls over a private inherited per-worker socket channel. The
+host derives the function ID from the channel. Refresh incompatible adapters
+with the server during upgrades; there is no HTTP fallback.
 
-KV is usable at module scope because it is scoped to the worker function; a
-module-scope read can become stale. `invoke`, `invokeStream`, `jobs.enqueue`,
-`crons.upsert`, and `trace.span` require an active handler dispatch and its
-per-dispatch lease. Invoke depth is capped at 8. Each channel allows at most 8
+Function IAM denies protected operations until the installed generation is
+reviewed with the required grants. A bootstrap grant can permit `kv.get` and
+`kv.list` during module load. Other SDK operations, including KV writes, need
+an active handler dispatch and a matching execution grant. A cached bootstrap
+read can become stale. Invoke depth is capped at 8. Each channel allows at most 8
 open streams, with chunks of at most 256 KiB; cancellation/lease end closes stream state. Frames are at
 most 4 MiB, with 32 in-flight calls and bounded pending replies. KV list replies
 paginate at about 2 MiB; batches are capped at 100 operations and return

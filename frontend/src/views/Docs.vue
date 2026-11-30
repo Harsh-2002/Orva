@@ -376,9 +376,7 @@
             covers the four primitives most functions reach for: a
             per-function key/value store, in-process calls to other Orva
             functions, a fire-and-forget background job queue, and structured
-            logging. The first three reach orvad over loopback with a
-            host-bound function identity established at worker
-            spawn time;
+            logging.
             <code class="doc-chip">orva.log.{debug,info,warn,error}(msg, fields)</code>
             instead writes to stderr and is parsed back out server-side, so it
             needs no network access and lands under
@@ -387,11 +385,11 @@
             send permitted KV, invoke/invokeStream, jobs, crons, and trace.span over an
             inherited per-worker socket channel, so those operations work in
             <code class="doc-chip">network_mode: "none"</code>. Missing channels fail closed; incompatible adapters must be refreshed; external
-            network calls still require egress. KV can run at module scope
-            (reads can become stale); invoke, jobs, crons, and spans require an
-            active handler dispatch. Enable the function’s
-            <code class="doc-chip">sdk</code> permission for SDK-dependent handlers;
-            new functions default to disabled, independently of outbound networking. The module also
+            network calls still require egress. Grant the needed actions in
+            <strong>Permissions</strong> and review them for the installed deployment.
+            Bootstrap grants can permit module-scope KV reads. KV writes, function calls,
+            jobs, crons, and spans require an active handler dispatch and matching execution grants.
+            The module also
             exports
             <code class="doc-chip">crons</code>,
             <code class="doc-chip">trace</code>,

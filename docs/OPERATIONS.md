@@ -31,8 +31,7 @@ the service account can publish policy under `managed/firewall/` and that the
 managed database is readable. The daemon retries compilation while running;
 Chat settings and history stay available, but no provider requests run until
 there is a compiled policy. On refresh failure an existing compiled policy
-remains in use. The managed dashboard and MCP catalog do not expose firewall
-rule editing.
+remains in use. The dashboard and MCP expose firewall rule editing to admins.
 
 ## Offline legacy enrollment
 
