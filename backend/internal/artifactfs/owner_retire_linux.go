@@ -56,7 +56,7 @@ func (s *ownerState) readOwnerRetirement(ctx context.Context) (*ownerRetirementR
 	} else if err != nil {
 		return nil, ErrIO
 	}
-	raw, err := privateMetadata(path, false, 2048)
+	raw, err := privateMetadata(path, false, 32<<10)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,17 @@ func (s *ownerState) cleanRetiredEpoch(ctx context.Context, p ownerRetirement, h
 	root := s.epochRoot(p.Epoch.ID)
 	if err := s.withRetiredMetadata(ctx, p, !held, func(dir *os.File, hasRecord bool) error {
 		// Keep epoch.json until cgroup cleanup is finished so replay can verify a surviving group.
-		if err := workloadfence.RemoveRetiredRootUnderBudget(ctx, s.cfg.Budget, root, s.cfg.Parent, p.Epoch.Reference); err != nil {
+		boot, err := s.cfg.Budget.BootID()
+		if err != nil {
+			return err
+		}
+		parent := s.epochParent(p.Epoch)
+		if p.Epoch.Reference.Boot == boot && parent != s.cfg.Parent {
+			err = workloadfence.CheckDisplacedRetiredRoot(ctx, s.cfg.Budget, parent, p.Epoch.Reference, p.Epoch.Mount)
+		} else {
+			err = workloadfence.RemoveRetiredRootUnderBudget(ctx, s.cfg.Budget, root, s.cfg.Parent, p.Epoch.Reference)
+		}
+		if err != nil {
 			return err
 		}
 		if dir == nil {

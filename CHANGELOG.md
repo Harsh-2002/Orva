@@ -31,6 +31,8 @@ unreleased range, and the sections below as the record for everything before it.
   can still open the sealed stores. `--purge` removes both.
 - Managed serving uses the normal CPU-scaled invocation limit, so the
   eight-hop function call limit is reachable without exhausting host slots.
+- Docker recreation on the same boot can recover after the old cgroup path
+  disappears, when the witness authenticates the old path and host mount.
 
 ### Upgrade notes
 

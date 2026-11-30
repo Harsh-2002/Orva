@@ -43,8 +43,10 @@ type ownerStoreRecord struct {
 }
 
 type ownerEpochRecord struct {
-	ID        string                       `json:"id"`
-	Reference workloadfence.EpochReference `json:"reference"`
+	ID        string                            `json:"id"`
+	Reference workloadfence.EpochReference      `json:"reference"`
+	Parent    string                            `json:"parent,omitempty"`
+	Mount     workloadfence.CgroupMountIdentity `json:"mount,omitzero"`
 }
 
 type ownerEpochHistory map[string]ownerEpochRecord
@@ -143,8 +145,7 @@ func validateOwnerConfig(ctx context.Context, cfg OwnerConfig) error {
 			return err
 		}
 	}
-	if !filepath.IsAbs(cfg.Parent) || filepath.Clean(cfg.Parent) != cfg.Parent || len(cfg.Parent) > 4096 ||
-		!utf8.ValidString(cfg.Parent) || strings.ContainsRune(cfg.Parent, 0) {
+	if !validOwnerParent(cfg.Parent) {
 		return ErrInvalid
 	}
 	return nil
@@ -235,6 +236,13 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 			if err := s.witness.verify(s.disk); err != nil {
 				return nil, err
 			}
+			last := s.disk.Epochs[len(s.disk.Epochs)-1]
+			changed := s.epochParent(last) != cfg.Parent
+			if changed || s.disk.Parent != cfg.Parent {
+				if _, err := cfg.Budget.HostMountIdentity(); err != nil || changed && last.Mount.Inode == 0 {
+					return nil, ErrIntegrity
+				}
+			}
 		}
 		if ownerID != "" {
 			if s.disk.ID != ownerID {
@@ -295,6 +303,13 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 			history[epoch.ID] = epoch
 		}
 		for _, epoch := range sameBoot {
+			if parent := s.epochParent(epoch); parent != cfg.Parent {
+				if err := workloadfence.ValidateDisplacedRoot(ctx, cfg.Budget, s.epochRoot(epoch.ID), parent, epoch.Reference, epoch.Mount); err != nil {
+					return nil, err
+				}
+				history[epoch.ID] = epoch
+				continue
+			}
 			if s.witness != nil && epoch.Reference.ParentInode != 0 {
 				removed, err := workloadfence.ValidateRemovedSameBootUnderBudget(ctx, cfg.Budget, s.epochRoot(epoch.ID), cfg.Parent, epoch.Reference)
 				if err != nil {
@@ -440,6 +455,14 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 	}
 	if s.witness == nil {
 		epoch.Reference.ParentDevice, epoch.Reference.ParentInode = 0, 0
+	} else {
+		if cfg.Parent != s.disk.Parent {
+			epoch.Parent = cfg.Parent
+		}
+		epoch.Mount, _ = cfg.Budget.HostMountIdentity()
+		if epoch.Parent != "" && epoch.Mount.Inode == 0 {
+			return nil, ErrIntegrity
+		}
 	}
 	s.disk.Epochs = append(s.disk.Epochs, epoch)
 	if s.witness != nil {
@@ -519,6 +542,12 @@ func (s *ownerState) validateHistory(ctx context.Context, epochs ownerEpochHisto
 	for _, epoch := range epochs {
 		root := s.epochRoot(epoch.ID)
 		if epoch.Reference.Boot == boot {
+			if parent := s.epochParent(epoch); parent != s.cfg.Parent {
+				if err := workloadfence.ValidateDisplacedRoot(ctx, s.cfg.Budget, root, parent, epoch.Reference, epoch.Mount); err != nil {
+					return err
+				}
+				continue
+			}
 			removed, err := workloadfence.ValidateRemovedSameBootUnderBudget(ctx, s.cfg.Budget, root, s.cfg.Parent, epoch.Reference)
 			if err != nil {
 				return err
@@ -578,6 +607,18 @@ func (s *ownerState) epochRoot(id string) string {
 	return filepath.Join(s.cfg.MetadataRoot, "epochs", "epoch-"+id)
 }
 
+func (s *ownerState) epochParent(epoch ownerEpochRecord) string {
+	if epoch.Parent != "" {
+		return epoch.Parent
+	}
+	return s.disk.Parent
+}
+
+func validOwnerParent(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && len(path) <= 4096 &&
+		utf8.ValidString(path) && !strings.ContainsRune(path, 0)
+}
+
 func readOwnerRecord(path string) (ownerRecord, error) {
 	var disk ownerRecord
 	raw, err := privateMetadata(path, false, ownerRecordLimit)
@@ -603,6 +644,11 @@ func readOwnerRecord(path string) (ownerRecord, error) {
 		if disk.Host != nil {
 			return disk, ErrIntegrity
 		}
+		for _, epoch := range disk.Epochs {
+			if epoch.Parent != "" || epoch.Mount != (workloadfence.CgroupMountIdentity{}) {
+				return disk, ErrIntegrity
+			}
+		}
 	case 2:
 		if disk.Host == nil || disk.Host.Identity.Inode == 0 || !ownerHex(disk.Host.MAC, 64) {
 			return disk, ErrIntegrity
@@ -611,6 +657,9 @@ func readOwnerRecord(path string) (ownerRecord, error) {
 			return disk, err
 		}
 	default:
+		return disk, ErrIntegrity
+	}
+	if !validOwnerParent(disk.Parent) {
 		return disk, ErrIntegrity
 	}
 	return disk, validateOwnerEpochs(disk.Epochs)
@@ -625,6 +674,9 @@ func validateOwnerEpochs(records []ownerEpochRecord) error {
 			ref.ParentEpoch != "" || ref.InstanceEpoch != ref.Epoch ||
 			!ownerHex(ref.Epoch, 32) || !ownerBoot(ref.Boot) ||
 			ref.MetadataInode == 0 || ref.GroupInode == 0 ||
+			(epoch.Parent != "" && (!validOwnerParent(epoch.Parent) || epoch.Mount.Inode == 0)) ||
+			(epoch.Mount.Inode == 0 && epoch.Mount.Device != 0) ||
+			(epoch.Mount.Inode != 0 && (ref.ParentInode == 0 || epoch.Mount.Device != ref.ParentDevice)) ||
 			(ref.ParentInode == 0 && ref.ParentDevice != 0) ||
 			(ref.ParentInode != 0 && (ref.ParentInode == ref.GroupInode || ref.ParentDevice != ref.GroupDevice)) {
 			return ErrIntegrity
@@ -660,7 +712,7 @@ func (s *ownerState) validateOwnerLayout(ctx context.Context, expected ...string
 func (s *ownerState) validateOwnerLayoutWithRetired(ctx context.Context, retired string, expected ...string) error {
 	root, err := ownerStoreIdentity(s.meta)
 	d := s.disk
-	if err != nil || root.Identity != d.Root || d.Parent != s.cfg.Parent || d.MaxEpochs != s.cfg.MaxEpochs ||
+	if err != nil || root.Identity != d.Root || s.witness == nil && d.Parent != s.cfg.Parent || d.MaxEpochs != s.cfg.MaxEpochs ||
 		d.Code.Root != s.cfg.CodeRoot || d.Runtime.Root != s.cfg.RuntimeRoot ||
 		d.Code.Limits != s.cfg.CodeLimits || d.Runtime.Limits != s.cfg.RuntimeLimits ||
 		d.Code.Identity == d.Runtime.Identity {

@@ -27,12 +27,14 @@ at the host cgroup root.
 
 For a supervised container setup, keep `/var/lib/orva-host/witness` on a
 separate, private volume (dedicated name `orva-host-witness`) outside the data
-volume and backups. A same-container restart can recover after Docker removes
-the whole cgroup subtree, provided its replacement has the same absolute
-workload-parent path and the host cgroup view is unchanged. Container
-recreation can change that path and is not supported by this proof. Cold
-recovery still requires a different kernel boot and stable witness and store
-identities.
+volume and backups. A restart can recover intact epochs at their original
+path or prove that Docker removed the old workload parent and epoch group.
+A replacement container may use a different cgroup path if the recorded
+epoch binds the full host cgroup mount and the daemon can verify removal in
+that same mount. Older epoch records without this mount identity require their
+original path for same-boot recovery. Keep the host cgroup namespace and both
+volumes across recreation. Cold recovery requires a different kernel boot
+and stable witness and store identities.
 
 Managed custom routes do not carry public exposure across restore. To re-expose
 a retained mapping, use fresh inspection and the managed REST CAS upsert after

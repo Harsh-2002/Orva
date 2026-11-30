@@ -72,7 +72,11 @@ func TestOwnerHostWitness(t *testing.T) {
 		t.Fatal("witness relocked", err)
 	}
 
-	record := ownerRecord{Version: 2, ID: "owner"}
+	epoch := ownerEpochRecord{
+		Parent: "/sys/fs/cgroup/example/orva.workers",
+		Mount:  workloadfence.CgroupMountIdentity{Device: 10, Inode: 1},
+	}
+	record := ownerRecord{Version: 2, ID: "owner", Epochs: []ownerEpochRecord{epoch}}
 	if err := w.sign(&record); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +87,17 @@ func TestOwnerHostWitness(t *testing.T) {
 	changed.ID = "different owner"
 	if !errors.Is(w.verify(changed), ErrIntegrity) {
 		t.Fatal("foreign association accepted")
+	}
+	changed = record
+	changed.Epochs = []ownerEpochRecord{epoch}
+	changed.Epochs[0].Parent = "/sys/fs/cgroup/other/orva.workers"
+	if !errors.Is(w.verify(changed), ErrIntegrity) {
+		t.Fatal("rewritten epoch parent accepted")
+	}
+	changed.Epochs[0] = epoch
+	changed.Epochs[0].Mount.Inode++
+	if !errors.Is(w.verify(changed), ErrIntegrity) {
+		t.Fatal("rewritten mount identity accepted")
 	}
 	if err := os.WriteFile(host.WitnessPath, []byte(strings.Repeat("34", 32)+"\n"), 0600); err != nil {
 		t.Fatal(err)

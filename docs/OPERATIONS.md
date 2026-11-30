@@ -141,7 +141,10 @@ SIGTERM closes and drains HTTP, then closes the managed instance (including
 its scheduler), then fences and closes its Owner. Startup or shutdown refusal
 exits 78, never the restore restart status 70. On the same boot, the daemon
 fences intact groups or proves that both the old parent and its group were
-removed. Do not delete individual stale cgroups to force a start: a missing
+removed. If Docker changed the delegated path, the owner must also authenticate
+the old path and the host cgroup mount identity. A displaced group is never
+fenced or removed from the replacement container. Do not delete individual
+stale cgroups to force a start: a missing
 group under its original parent still denies, as do missing old groups with
 no authenticated parent identity and witness mismatches. Before restarting a
 host-bound install first booted with an older binary that lacks parent

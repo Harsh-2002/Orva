@@ -241,6 +241,14 @@ cleanup access without dropping owner/store locks. Stale references remain denie
 after successful owner shutdown. Committed assets are retained for recovery,
 not deleted by Close.
 
+For a serving budget with the complete host cgroup mount, new authenticated
+epoch records include the mount's root identity. If the launcher changes the
+delegated path, an appended epoch records its own parent path; old paths and
+mount identities remain covered by the witness. Recovery across a changed path
+requires the old same-boot parent and group identities to be gone from that
+mount. No live domain is opened across budgets. Authenticated retirement
+rechecks the displaced path and removes only owner metadata.
+
 After successful root detach, an internal terminal shutdown phase permits
 descriptor-close retries without reopening or re-fencing a disposed Domain.
 Detached stores remain denied throughout, including when a close error occurs

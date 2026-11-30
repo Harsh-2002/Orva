@@ -36,7 +36,10 @@ cgroup-v2 mount. The kernel does not let populated or non-leaf cgroups be
 removed or permit renames; recreated paths have distinct 64-bit kernfs IDs.
 A missing/replaced group under the original parent, older references with no
 authenticated parent identity, and ambiguous mount or metadata views fail
-closed when exact fencing is unavailable. Only a different kernel boot
+closed when exact fencing is unavailable. On a changed path, the daemon
+accepts only authenticated removal evidence from the same complete host
+cgroup mount. This permits no process control outside the current budget.
+Only a different kernel boot
 qualifies for cold opening.
 Deleting the witness during `--purge` makes any remaining sealed-store copies
 unrecoverable on that host. The kernel boot and witness do not attest the host or prevent privileged
