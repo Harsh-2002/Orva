@@ -51,8 +51,8 @@ CHAN_TOOL = "e2e_mcp_fn"
 # A representative slice of the operator catalog. Asserting on names (rather
 # than only a count) is what makes the channel-isolation check meaningful:
 # these are the tools a channel token must never see.
-OPERATOR_TOOLS = ("list_functions", "create_function", "delete_function",
-                  "set_secret", "create_api_key", "get_orva_docs")
+OPERATOR_TOOLS = ("list_iam_policies", "create_iam_policy", "get_function_permissions",
+                  "install_managed_deployment", "create_api_key", "get_orva_docs")
 
 _OMIT = object()  # sentinel: "send no _meta at all"
 
@@ -272,9 +272,7 @@ def main():
         check("bogus bearer -> 401", bcode == 401, f"status {bcode}")
 
         section("setup: a function bundled into a channel")
-        fbody = {"name": FN, "description": "mcp channel member", "runtime": "node",
-                 "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                 "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        fbody = {"name": FN, "runtime": "node", "entrypoint": "handler.js"}
         fc, fn = c.req("POST", "/api/v1/functions", fbody, expect=range(200, 599))
         check("function create -> 2xx", 200 <= fc < 300, f"status {fc}: {str(fn)[:200]}")
         fid = (fn or {}).get("id") if isinstance(fn, dict) else None
@@ -289,7 +287,7 @@ def main():
         chan_tok = chan.get("token") or ""
         check("channel token is orva_chn_<32hex>",
               chan_tok.startswith("orva_chn_") and len(chan_tok) == len("orva_chn_") + 32,
-              f"token={chan_tok[:16]!r} len={len(chan_tok)}")
+              f"len={len(chan_tok)}")
 
         section("channel token sees ONLY its channel (new protocol)")
         # The cross-tenant property. Same URL, same method, same protocol —

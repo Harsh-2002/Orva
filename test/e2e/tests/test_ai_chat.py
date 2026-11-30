@@ -44,13 +44,15 @@ def main():
     configure_mock_provider(c, approval="all_writes")
     cleanup_fn(c)
     try:
+        fid = c.post("/api/v1/functions", {"name": TEST_FN, "runtime": "node"})["id"]
+        fixtures = f"/api/v1/functions/{fid}/fixtures"
         # ── 1. read tool auto-runs, no approval ──────────────────────────
-        section("read tool auto-runs (list_functions)")
-        frames, conv = c.chat("CALL list_functions {}")
+        section("read tool auto-runs (list_iam_policies)")
+        frames, conv = c.chat('CALL list_iam_policies {"request":{}}')
         check("conversation created", bool(conv))
         check("message_start emitted", has_event(frames, "message_start"))
         tc = first_tool_call(frames)
-        check("tool_call is list_functions", bool(tc) and tc.get("name") == "list_functions", str(tc))
+        check("tool_call is list_iam_policies", bool(tc) and tc.get("name") == "list_iam_policies", str(tc))
         check("read tool did NOT require approval", bool(tc) and tc.get("requires_approval") is False)
         results = events_of(frames, "tool_result")
         check("tool_result succeeded", any(r.get("status") == "succeeded" for r in results), str(results))
@@ -59,14 +61,11 @@ def main():
         check("did NOT pause for approval", not has_event(frames, "awaiting_approval"))
 
         # ── 2. write tool pauses for approval, then approve runs it ───────
-        section("write tool requires approval, then approve (create_function)")
-        cleanup_fn(c)
-        args = ('{"name":"%s","description":"e2e mock","runtime":"node",'
-                '"entrypoint":"handler.js","timeout_ms":30000,"memory_mb":128,'
-                '"cpus":1,"network_mode":"none","auth_mode":"none"}') % TEST_FN
-        frames, conv = c.chat("CALL create_function " + args)
+        section("write tool requires approval, then approve (save_fixture)")
+        args = json.dumps({"function_id": fid, "name": "approved", "method": "GET"})
+        frames, conv = c.chat("CALL save_fixture " + args)
         tc = first_tool_call(frames)
-        check("tool_call is create_function", bool(tc) and tc.get("name") == "create_function", str(tc))
+        check("tool_call is save_fixture", bool(tc) and tc.get("name") == "save_fixture", str(tc))
         check("write tool requires approval", bool(tc) and tc.get("requires_approval") is True)
         check("stream paused (awaiting_approval)", has_event(frames, "awaiting_approval"))
         check("did NOT auto-run before approval", not events_of(frames, "tool_result"))
@@ -79,18 +78,12 @@ def main():
             check("after approve: tool_result present", bool(rresults), str(rframes)[:200])
             check("after approve: succeeded", any(r.get("status") == "succeeded" for r in rresults), str(rresults))
             check("after approve: final answer + done", has_event(rframes, "delta") and has_event(rframes, "done"))
-            # Confirm the function really exists now (the agent did real work).
-            # Use the id from the tool result so the lookup is unambiguous.
-            created = (rresults[0].get("result") or {}) if rresults else {}
-            fid = created.get("id") if isinstance(created, dict) else None
-            check("create result carries a function id", bool(fid), str(created)[:160])
-            if fid:
-                code, _ = c.req("GET", f"/api/v1/functions/{fid}", expect=(200, 404))
-                check("function was actually created in Orva", code == 200, f"GET status {code}")
+            saved = c.get(fixtures).get("fixtures") or []
+            check("approved fixture was persisted", any(f.get("name") == "approved" for f in saved))
 
         # ── 3. reject path: tool does NOT run ─────────────────────────────
-        section("write tool reject (delete_secret rejected)")
-        frames, conv = c.chat('CALL set_secret {"function_id":"%s","key":"E2E","value":"x"}' % TEST_FN)
+        section("rejected write does not persist a fixture")
+        frames, conv = c.chat("CALL save_fixture " + json.dumps({"function_id": fid, "name": "rejected"}))
         tc = first_tool_call(frames)
         check("tool_call requires approval", bool(tc) and tc.get("requires_approval") is True)
         row_id = tc.get("id") if tc else None
@@ -98,12 +91,13 @@ def main():
             rframes = c.reject(row_id)
             rresults = events_of(rframes, "tool_result")
             check("reject recorded as rejected", any(r.get("status") == "rejected" for r in rresults), str(rresults))
+            check("rejected fixture was not persisted", c.status("GET", fixtures + "/rejected") == 404)
 
         # ── 4. provider API key never leaks through the chat path ─────────
         section("provider key is not exposed via chat SSE or conversation detail")
         # Re-point the same provider (upsert by provider+label) at a sentinel key.
         configure_mock_provider(c, approval="all_writes", api_key=LEAK_SENTINEL)
-        frames, lconv = c.chat("CALL list_functions {}")
+        frames, lconv = c.chat('CALL list_iam_policies {"request":{}}')
         check("key absent from chat SSE frames", LEAK_SENTINEL not in json.dumps(frames),
               "sentinel leaked into the chat stream")
         if lconv:

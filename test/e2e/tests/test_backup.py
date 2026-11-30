@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""Backup download and pre-promotion rejection of an archive with no database.
-
-Routes (from router.go):
-  GET  /api/v1/backup   -> BackupHandler.Download  (gzip tar of orva.db + functions/)
-  POST /api/v1/restore  -> BackupHandler.Restore   (invalid input only)
-"""
+"""Managed backup download; restore is covered by the offline VM rehearsal."""
+import hashlib
 import io
 import json
 import sys
@@ -26,30 +22,6 @@ def _raw_get(c, path, timeout=120):
         return e.code, e.read(), dict(e.headers)
 
 
-def _restore_without_database(c):
-    with io.BytesIO() as buf:
-        with tarfile.open(fileobj=buf, mode="w:gz") as archive:
-            data = b"not a SQLite database"
-            member = tarfile.TarInfo("orva.db-wal")
-            member.size = len(data)
-            archive.addfile(member, io.BytesIO(data))
-        raw = buf.getvalue()
-    boundary = "orva-e2e-invalid-restore"
-    body = (
-        f'--{boundary}\r\nContent-Disposition: form-data; name="archive"; filename="invalid.tar.gz"\r\n'
-        "Content-Type: application/gzip\r\n\r\n"
-    ).encode() + raw + f"\r\n--{boundary}--\r\n".encode()
-    headers = dict(c._headers())
-    headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
-    req = urllib.request.Request(c.base + "/api/v1/restore?confirm=1",
-                                 method="POST", data=body, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return resp.status, {}
-    except urllib.error.HTTPError as err:
-        return err.code, json.load(err).get("error", {})
-
-
 def main():
     c = OrvaClient()
     if not c.key:
@@ -67,8 +39,7 @@ def main():
         check("body is gzip (magic 0x1f8b)",
               isinstance(raw, (bytes, bytearray)) and raw[:2] == b"\x1f\x8b",
               f"first bytes {bytes(raw[:4])!r}")
-        # A real snapshot bundles orva.db + the functions/ tree; even an empty
-        # instance's gzip-tar is well over a few hundred bytes.
+        # Even an empty instance contains a SQLite snapshot.
         check("backup is a plausible snapshot size (>512B)", len(raw or b"") > 512,
               f"len={len(raw or b'')}")
 
@@ -78,6 +49,24 @@ def main():
         check("Content-Disposition attachment present", "attachment" in cdisp.lower(), f"cdisp={cdisp!r}")
         check("download filename looks like a backup", "orva-backup-" in cdisp and ".tar.gz" in cdisp,
               f"cdisp={cdisp!r}")
+
+        if code == 200 and raw.startswith(b"\x1f\x8b"):
+            section("portable managed format")
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+                entries = archive.getmembers()
+                manifest = json.load(archive.extractfile("manifest.json"))
+                files = manifest["files"]
+                check("managed format version is 2", manifest.get("format_version") == 2)
+                allowed = {"orva.db", "keys/master.key", "keys/admin.key"}
+                allowed.update(f"sources/{digest}.tar.gz" for digest in manifest["deployment_sources"].values())
+                names = [entry.name for entry in entries]
+                check("only declared portable files are included",
+                      names[0] == "manifest.json" and len(set(names)) == len(names)
+                      and set(names[1:]) == set(files) and set(files) <= allowed and "orva.db" in files)
+                database = archive.extractfile("orva.db").read()
+                check("standalone SQLite snapshot matches manifest",
+                      database.startswith(b"SQLite format 3\0")
+                      and hashlib.sha256(database).hexdigest() == files["orva.db"]["sha256"])
 
         section("backup is repeatable")
         code2, raw2, _ = _raw_get(c, "/api/v1/backup")
@@ -100,12 +89,9 @@ def main():
         ac = anon.status("GET", "/api/v1/backup")
         check("unauthenticated backup rejected (401/403)", ac in (401, 403), f"status {ac}")
 
-        section("restore archive preflight")
-        status, error = _restore_without_database(c)
-        check("archived sidecar rejected before SQLite inspection",
-              status == 400 and error.get("code") == "BAD_ARCHIVE"
-              and "unexpected SQLite sidecar" in error.get("message", ""),
-              f"status={status}, error={error}")
+        section("restore is offline")
+        status = c.status("POST", "/api/v1/restore?confirm=1", {})
+        check("old HTTP restore route is absent", status == 404, f"status={status}")
         code, _, _ = _raw_get(c, "/api/v1/backup")
         check("backup remains available after rejected restore", code == 200, f"status {code}")
     finally:
