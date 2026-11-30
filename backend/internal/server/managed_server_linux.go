@@ -20,6 +20,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/artifactfs"
 	"github.com/Harsh-2002/Orva/backend/internal/backup"
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
+	"github.com/Harsh-2002/Orva/backend/internal/config"
 	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/firewall"
 	"github.com/Harsh-2002/Orva/backend/internal/mcp"
@@ -91,6 +92,7 @@ type managedServerInput struct {
 	runtimeGenerations map[sandbox.Language]string
 	dataDir, nsjail    string
 	chatGuard          firewall.Guard
+	security           config.SecurityConfig
 }
 
 type managedServer struct {
@@ -209,6 +211,7 @@ func newManagedServer(ctx context.Context, db *database.Database, in managedServ
 		registerManagedChat(mux, &AIHandler{Manager: chat, DB: db})
 	}
 	routes := runtime.routeDeps(in.nsjail)
+	routes.Security = in.security
 	routes.Firewall = fw
 	handler, err := managedRoutesWithAsync(db, reg, authority, runtime.pool, configuration, publication, in.dataDir,
 		runtime.invoke, runtime.async, mountChat, func(w http.ResponseWriter, r *http.Request) {

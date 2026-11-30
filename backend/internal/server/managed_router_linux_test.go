@@ -101,6 +101,7 @@ func TestManagedRouterReadsSecretNamesButNeverWritesThem(t *testing.T) {
 	runtime := newManagedRuntime(db, reg, authority, nil, pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
 	t.Cleanup(func() { managedMust(t, runtime.pool.Shutdown(context.Background())) })
 	ops := runtime.routeDeps("/usr/local/bin/nsjail")
+	ops.Security.CORSOrigins = []string{"https://console.example"}
 	recorded := map[string]managedTier{}
 	ops.recordRoute = func(pattern string, tier managedTier) { recorded[pattern] = tier }
 	// The editor's deploy and configuration routes need both services; the
@@ -108,6 +109,23 @@ func TestManagedRouterReadsSecretNamesButNeverWritesThem(t *testing.T) {
 	router, err := managedRoutesWithAsync(db, reg, authority, runtime.pool, new(workloadconfig.Service), new(builder.PublicationQueue),
 		t.TempDir(), runtime.invoke, nil, nil, nil, ops)
 	managedMust(t, err)
+
+	discovery := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server/mcp", nil)
+	discovery.Header.Set("Origin", "https://console.example")
+	metadata := httptest.NewRecorder()
+	router.ServeHTTP(metadata, discovery)
+	if metadata.Code != http.StatusOK ||
+		metadata.Header().Get("Access-Control-Allow-Origin") != "https://console.example" ||
+		!strings.Contains(metadata.Body.String(), `"token_endpoint"`) {
+		t.Fatalf("managed OAuth discovery: status=%d headers=%v body=%s", metadata.Code, metadata.Header(), metadata.Body)
+	}
+	crossOrigin := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
+	crossOrigin.Header.Set("Origin", "https://unrelated.example")
+	denied := httptest.NewRecorder()
+	router.ServeHTTP(denied, crossOrigin)
+	if denied.Code != http.StatusForbidden || denied.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("managed MCP accepted an unlisted browser origin: status=%d headers=%v", denied.Code, denied.Header())
+	}
 
 	managedMust(t, db.UpsertSecret(owner, "API_TOKEN", "ciphertext-not-a-value"))
 	managedMust(t, db.UpsertSecret(owner, "ANOTHER", "ciphertext-not-a-value"))

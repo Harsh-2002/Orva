@@ -13,7 +13,7 @@ first listener private during operator onboarding.
 
 For a fresh managed instance, install the trusted Node and Python rootfs
 trees before the first managed listener start. Startup seals the trees for
-languages without a recorded or explicitly selected generation; installing
+languages without a recorded generation; installing
 new rootfs files later does not replace an existing selection.
 
 Prepare an owned cgroup-v2 service/container budget with CPU, memory and PID

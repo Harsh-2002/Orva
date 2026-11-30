@@ -850,8 +850,7 @@ orva setup --managed-witness "$ORVA_MANAGED_WITNESS_PATH"
 Keep the archive outside the data directory and the witness outside the data
 and configured backup roots.
 You can start with an unopened provisioning marker, but not initialized Owner
-stores. Unset `ORVA_MANAGED_NODE_GENERATION` and
-`ORVA_MANAGED_PYTHON_GENERATION` so boot uses the newly sealed runtime IDs.
+stores. Boot uses the newly sealed runtime IDs recorded by restore.
 
 ```bash
 orva managed restore --data-dir /srv/orva-b --archive /safe/path/orva-managed.tar.gz
