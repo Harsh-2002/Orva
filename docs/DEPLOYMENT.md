@@ -44,6 +44,9 @@ recovery state.
 See [fresh provisioning and shutdown](OPERATIONS.md#fresh-managed-provisioning).
 See [the opt-in recovery contract](../backend/internal/workloadrecovery/README.md).
 
+The installer retains the data directory and host witness on default uninstall.
+Use `--purge` to remove both when decommissioning the instance.
+
 > Orva is in active development and the maintainers don't recommend it
 > for production-critical workloads yet. The notes below are for
 > operators running it in homelabs, side projects, internal tools,

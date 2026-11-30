@@ -150,11 +150,10 @@ identities, preserve exact groups until a verified cold recovery or until
 bounded same-boot retirement removes the older references. Incomplete fresh provisioning
 requires supervised inspection, not an automatic retry with new stores.
 
-Uninstall deletes the standard native witness, even when retaining data;
-the sealed stores then become **unrecoverable on that host**. For externally
-managed witnesses or volumes the operator must explicitly remove the witness
-as part of uninstall. Never copy a witness to preserve recoverability after
-uninstall.
+Default uninstall retains both data and the host witness for reinstall on the
+same host. `--purge` removes both managed installer locations; externally
+managed witnesses and volumes are the operator's responsibility. Deleting the
+witness makes any retained copy of its sealed stores unrecoverable on that host.
 
 ## Internal restore-quarantine fixture
 

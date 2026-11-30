@@ -76,11 +76,15 @@ func TestManagedInstallerUnit(t *testing.T) {
 		t.Fatalf("installer generated the retired slice: %v", err)
 	}
 	uninstall := read("uninstall.sh")
-	if !strings.Contains(uninstall, `rm -f "/etc/orva/host-witness/witness"`) ||
-		!strings.Contains(uninstall, "sealed stores will be unrecoverable on this host") ||
-		!strings.Contains(uninstall, "systemctl disable --now orva-workloads.slice 2>/dev/null || true\n") ||
+	keep, purge, found := strings.Cut(uninstall, "if [ \"$PURGE\" = \"1\" ]; then\n")
+	if !found || strings.Contains(keep, "/etc/orva/host-witness/witness") ||
+		!strings.Contains(purge, `rm -f "/etc/orva/host-witness/witness"`) ||
+		!strings.Contains(purge, "sealed stores will be unrecoverable on this host") {
+		t.Fatal("uninstall must preserve the witness unless purging")
+	}
+	if !strings.Contains(uninstall, "systemctl disable --now orva-workloads.slice 2>/dev/null || true\n") ||
 		!strings.Contains(uninstall, "systemctl daemon-reload 2>/dev/null || true\n") {
-		t.Fatal("uninstall does not clearly destroy the managed host witness")
+		t.Fatal("uninstall must remove the retired workload slice")
 	}
 }
 

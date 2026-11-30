@@ -27,6 +27,8 @@ unreleased range, and the sections below as the record for everything before it.
   firewall policy.
 - Managed serving honors browser origin, proxy and session settings, and serves
   the OAuth discovery, consent, issuance and refresh endpoints used by MCP clients.
+- Default uninstall preserves the host witness with retained data so a reinstall
+  can still open the sealed stores. `--purge` removes both.
 
 ### Upgrade notes
 

@@ -38,8 +38,8 @@ A missing/replaced group under the original parent, older references with no
 authenticated parent identity, and ambiguous mount or metadata views fail
 closed when exact fencing is unavailable. Only a different kernel boot
 qualifies for cold opening.
-Deleting the witness on uninstall makes sealed stores unrecoverable on that
-host. The kernel boot and witness do not attest the host or prevent privileged
+Deleting the witness during `--purge` makes any remaining sealed-store copies
+unrecoverable on that host. The kernel boot and witness do not attest the host or prevent privileged
 in-place rollback.
 
 ## Opt-in restore-quarantine boundary

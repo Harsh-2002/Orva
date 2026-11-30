@@ -18,11 +18,9 @@ Support scripts for deployment and installation. None of these are called by the
 
 ## Gotchas
 
-- The daemon's original systemd unit provides the service-local delegation;
-  the installer no longer installs a persistent slice. Uninstall deletes the
-  standard native witness and warns that retained
-  sealed stores are unrecoverable. It also removes the dedicated Docker witness
-  volume when mounted at `/var/lib/orva-host` under the documented name.
+- The systemd unit provides service-local delegation. Default uninstall retains
+  the managed data and standard witness together. `--purge` removes the standard
+  native witness or the dedicated Docker witness volume.
 - The Docker entrypoint supplies the standard witness path; Go validates the
   durable layout under lock. Docker does not turn a restart into a kernel reboot.
 

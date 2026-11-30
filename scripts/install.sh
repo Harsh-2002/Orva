@@ -146,7 +146,7 @@ OPTIONS:
   --no-cli            do not add the 'orva' CLI shortcut to PATH (bare-metal)
   --no-pkg            skip system package installation                [ORVA_NO_PKG]
   --dry-run           detect + print plan, change nothing             [ORVA_INSTALL_DRYRUN]
-  --uninstall [--purge]  remove Orva and its host witness; sealed stores become unrecoverable on this host
+  --uninstall [--purge]  remove Orva; --purge also removes its data and host witness
                         (--purge also deletes data + user)
   -h, --help          show this help
 
@@ -1314,11 +1314,6 @@ if have systemctl && [ -f /etc/systemd/system/orva-workloads.slice ]; then
     rm -f /etc/systemd/system/orva-workloads.slice
     systemctl daemon-reload 2>/dev/null || true
 fi
-if [ -e "${MANAGED_WITNESS}" ] || [ -L "${MANAGED_WITNESS}" ]; then
-    echo "Deleting the Orva host witness. The sealed stores will be unrecoverable on this host." >&2
-    rm -f "${MANAGED_WITNESS}"
-    rmdir "${MANAGED_WITNESS%/*}" 2>/dev/null || true
-fi
 if [ -f /etc/init.d/orva ]; then
     openrc_pid=""
     [ -s /run/orva.pid ] && openrc_pid=\$(cat /run/orva.pid 2>/dev/null || true)
@@ -1354,6 +1349,11 @@ rm -f "${INSTALL_RECORD}"
 rmdir "${INSTALL_RECORD%/*}" 2>/dev/null || true
 if [ "\$PURGE" = "1" ]; then
     rm -rf "\$DATA_DIR"
+    if [ -e "${MANAGED_WITNESS}" ] || [ -L "${MANAGED_WITNESS}" ]; then
+        echo "Deleting the Orva host witness. Any remaining sealed stores will be unrecoverable on this host." >&2
+        rm -f "${MANAGED_WITNESS}"
+        rmdir "${MANAGED_WITNESS%/*}" 2>/dev/null || true
+    fi
     id -u "\$SERVICE_USER" >/dev/null 2>&1 && { userdel "\$SERVICE_USER" 2>/dev/null || deluser "\$SERVICE_USER" 2>/dev/null || true; }
     echo "uninstalled (data + user purged)"
 else
@@ -1370,7 +1370,7 @@ run_uninstall() {
         un_witness=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/orva-host"}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}{{end}}' orva)
         # Only remove the dedicated managed witness volume, not arbitrary mounts.
         [ "$un_witness" = "orva-host-witness" ] || un_witness=""
-        if [ -n "$un_witness" ]; then
+        if [ "$PURGE" = "1" ] && [ -n "$un_witness" ]; then
             warn "Deleting the Orva host witness volume. The sealed stores will be unrecoverable on this host."
         fi
         log "removing Docker stack"
@@ -1388,7 +1388,7 @@ run_uninstall() {
                 docker volume rm orva-data 2>/dev/null || true
             fi
         fi
-        if [ -n "$un_witness" ] && docker volume inspect "$un_witness" >/dev/null 2>&1; then
+        if [ "$PURGE" = "1" ] && [ -n "$un_witness" ] && docker volume inspect "$un_witness" >/dev/null 2>&1; then
             docker volume rm "$un_witness"
         fi
         un_done=1
