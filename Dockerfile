@@ -69,10 +69,10 @@ RUN --mount=type=bind,source=scripts/rootfs-package-links.sh,target=/tmp/rootfs-
     sh /tmp/rootfs-package-links.sh /
 # The SDK's own package.json is canonical (main ./orva.js, types ./orva.d.ts),
 # so every file must keep its real name — a rename here breaks `main`.
-COPY backend/runtimes/node/adapter.js   /opt/orva/adapter.js
-COPY backend/runtimes/node/orva.js      /opt/orva/node_modules/orva/orva.js
-COPY backend/runtimes/node/orva.d.ts    /opt/orva/node_modules/orva/orva.d.ts
-COPY backend/runtimes/node/package.json /opt/orva/node_modules/orva/package.json
+COPY --chmod=0644 backend/runtimes/node/adapter.js   /opt/orva/adapter.js
+COPY --chmod=0644 backend/runtimes/node/orva.js      /opt/orva/node_modules/orva/orva.js
+COPY --chmod=0644 backend/runtimes/node/orva.d.ts    /opt/orva/node_modules/orva/orva.d.ts
+COPY --chmod=0644 backend/runtimes/node/package.json /opt/orva/node_modules/orva/package.json
 
 FROM python:3.15-slim AS rootfs-python
 COPY scripts/rootfs-revisions/python /.orva-rootfs-revision
@@ -85,9 +85,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && echo "python $(python3 --version | cut -d' ' -f2)" > /.orva-runtime
 RUN --mount=type=bind,source=scripts/rootfs-package-links.sh,target=/tmp/rootfs-package-links.sh \
     sh /tmp/rootfs-package-links.sh /
-COPY backend/runtimes/python/adapter.py /opt/orva/adapter.py
-COPY backend/runtimes/python/orva.py    /opt/orva/orva.py
-COPY backend/runtimes/python/py.typed   /opt/orva/py.typed
+COPY --chmod=0644 backend/runtimes/python/adapter.py /opt/orva/adapter.py
+COPY --chmod=0644 backend/runtimes/python/orva.py    /opt/orva/orva.py
+COPY --chmod=0644 backend/runtimes/python/py.typed   /opt/orva/py.typed
 
 FROM debian:bookworm-slim
 ARG VERSION
