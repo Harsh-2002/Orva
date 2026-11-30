@@ -157,34 +157,25 @@ def sandbox_unavailable(reason):
     return skip(reason)
 
 
-def wait_active(c, fid, timeout=90):
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        code, fn = c.req("GET", f"/api/v1/functions/{fid}", expect=range(200, 599))
-        if code == 200 and isinstance(fn, dict):
-            last = fn.get("status")
-            if last in ("active", "error"):
-                return last
-        time.sleep(1.0)
-    return last
-
-
 def deploy(c, name, network_mode):
     """Create + deploy the shared handler. Returns (fid, terminal_status)."""
-    body = {"name": name, "description": "egress policy e2e", "runtime": "node",
-            "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-            "cpus": 1, "network_mode": network_mode, "auth_mode": "none",
-            "sdk": network_mode == "egress"}
+    body = {"name": name, "runtime": "node", "entrypoint": "handler.js"}
     code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
     if not (200 <= code < 300) or not isinstance(created, dict):
         return None, f"create -> {code}: {str(created)[:160]}"
     fid = created.get("id")
     if not fid:
         return None, f"create returned no id: {str(created)[:160]}"
-    c.req("POST", f"/api/v1/functions/{fid}/deploy-inline",
-          {"code": HANDLER_JS, "filename": "handler.js"}, expect=range(200, 599))
-    return fid, wait_active(c, fid)
+    _, build = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline",
+                     {"code": HANDLER_JS, "filename": "handler.js"}, expect=(202,))
+    status = c.install_build(fid, build, timeout=90)
+    if status == "active" and network_mode == "egress":
+        c.configure_function(fid, network_mode="egress", sdk=True)
+        c.review_permissions(fid, allow=[{
+            "actions": ["kv.put", "kv.get", "kv.delete"], "context": "execution",
+            "resource": {"own_kv": {"key": "e2e-fw-kv-probe"}},
+        }])
+    return fid, status
 
 
 def force_cold_start(c, fid):
@@ -193,11 +184,11 @@ def force_cold_start(c, fid):
 
     A policy change retires egress pools by itself, but that recycle is
     rate-limited to one per 60s (a flapping DNS answer must not become a
-    cold-start machine gun). A PUT that touches the spawn config drains the
-    pool immediately, so the assertions below don't have to sit through the
-    coalescing window.
+    cold-start machine gun). Installing a fresh configuration generation
+    drains the pool without waiting for the coalescing window.
     """
-    c.req("PUT", f"/api/v1/functions/{fid}", {"memory_mb": 128}, expect=range(200, 599))
+    c.configure_function(fid)
+    c.review_permissions(fid)
 
 
 def invoke(c, fid, body):

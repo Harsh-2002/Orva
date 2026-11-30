@@ -149,6 +149,37 @@ class OrvaClient:
             time.sleep(0.2)
         return status
 
+    def configure_function(self, fid, **changes):
+        """Publish execution settings and explicitly install the successor."""
+        base = f"/api/v1/functions/{fid}"
+        fn = self.get(base)
+        settings = {key: fn[key] for key in (
+            "timeout_ms", "memory_mb", "cpus", "network_mode", "sdk", "max_concurrency",
+            "concurrency_policy", "auth_mode", "rate_limit_per_min",
+        )}
+        settings.update(changes)
+        config = base + "/configuration"
+        state = self.get(config)
+        self.req("PUT", config + "/settings", {
+            "expected": state["expected"], "current_artifact": state["current_artifact"],
+            "settings": settings, "environment": fn.get("env_vars") or {},
+        })
+        self.post(config + "/install", {"expected": self.get(config)["expected"]})
+
+    def review_permissions(self, fid, *, allow=None, inbound=None):
+        """Explicitly review the current Factory, optionally replacing inline policy first."""
+        path = f"/api/v1/functions/{fid}/permissions"
+
+        def expected():
+            host = self.get(path)["host"]
+            return {key: host[key] for key in ("revision", "current_artifact", "approved_artifact")}
+
+        if allow is not None or inbound is not None:
+            self.req("PUT", path, {"expected": expected(), "policy": {
+                "schema_version": 1, "allow": allow or [], "inbound": inbound or [],
+            }})
+        return self.post(path + "/review", {"expected": expected()})
+
     def get(self, path):
         return self.req("GET", path)[1]
 
