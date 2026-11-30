@@ -38,7 +38,8 @@ requires an unchanged plan and explicit confirmation. Repeat `--exclude
 FUNCTION_UUID` for each unsupported function you elect to leave inactive.
 `unsupported_reason` explains why a row cannot be rebuilt. npm/pip manifests
 and a supported TypeScript build are not by themselves reasons to exclude a
-function. Legacy invocation egress, mismatched or missing manifests, pip
+function. `network_mode: egress` is retained and uses the compiled firewall
+policy when invoking. Invalid network modes, mismatched or missing manifests, pip
 output that cannot be separated from source, and TypeScript without a separate
 output directory are examples of reasons that still require exclusion.
 See the [offline procedure](OPERATIONS.md#offline-legacy-enrollment) before

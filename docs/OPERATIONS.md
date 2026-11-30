@@ -65,9 +65,11 @@ rule editing.
    dependencies, and Node can use TypeScript. Enrollment rebuilds from the
    projected source and manifests, not legacy `node_modules`, pip-installed
    files, or compiler output. An unsupported plan row gives the specific
-   reason, such as legacy invocation egress, an ambiguous pip install, or
+   reason, such as an invalid network mode, an ambiguous pip install, or
    TypeScript output mixed with source. Installers need the configured
    registries reachable from the build jail under the compiled policy.
+   Enrolled functions retain `network_mode`; egress workers require the
+   compiled firewall policy at spawn.
    Installed rootfs trees must include
    the current SDK-channel adapters and pass the sealed runtime verifier.
    The sealed copy omits inert dangling manual-page

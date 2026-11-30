@@ -140,11 +140,13 @@ func enrollmentFixture(t *testing.T, wal bool) (string, string, string, string) 
 	first, second, code := ids.New(), ids.New(), strings.Repeat("a", 64)
 	for i, id := range []string{first, second} {
 		entry := "handler.js"
+		network := "egress"
 		if i == 1 {
 			entry = "handler.ts"
+			network = "none"
 		}
-		_, err := db.WriteDB().Exec(`INSERT INTO functions(id,name,runtime,entrypoint,status,version,code_hash,sdk)
-			 VALUES(?,?,'node',?,'active',1,?,?)`, id, entry, entry, code, i == 1)
+		_, err := db.WriteDB().Exec(`INSERT INTO functions(id,name,runtime,entrypoint,status,version,code_hash,sdk,network_mode)
+			 VALUES(?,?,'node',?,'active',1,?,?,?)`, id, entry, entry, code, i == 1, network)
 		enrollmentMust(t, err)
 		deploy := ids.New()
 		_, err = db.WriteDB().Exec(`INSERT INTO deployments(id,function_id,version,status) VALUES(?,?,1,'succeeded')`, deploy, id)
