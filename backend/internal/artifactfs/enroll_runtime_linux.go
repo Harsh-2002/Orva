@@ -2,6 +2,8 @@ package artifactfs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -93,6 +95,10 @@ func importInstalledRuntime(ctx context.Context, store *Store, owner, source str
 		return Identity{}, err
 	}
 	omitMissingRuntimeManuals(tree)
+	mountFiles := addMissingRuntimeMountFiles(tree)
+	if len(tree) > limits.Entries {
+		return Identity{}, ErrCapacity
+	}
 	if err := checkLinkRules(KindRuntime, tree, limits); err != nil {
 		return Identity{}, err
 	}
@@ -148,6 +154,12 @@ func importInstalledRuntime(ctx context.Context, store *Store, owner, source str
 			err = os.Symlink(e.LinkTarget, to)
 		case e.HardlinkGroup != "" && e.HardlinkGroup != name:
 			err = os.Link(filepath.Join(root, e.HardlinkGroup), to)
+		case mountFiles[name]:
+			var target *os.File
+			target, err = os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+			if err == nil {
+				err = errors.Join(target.Chmod(0644), target.Close())
+			}
 		default:
 			err = copyInstalledRuntimeFile(from, to, e)
 		}
@@ -198,6 +210,24 @@ func importInstalledRuntime(ctx context.Context, store *Store, owner, source str
 	}
 	defer lease.Release()
 	return lease.Identity(), nil
+}
+
+// nsjail prepares bind targets before remounting the chroot read-only.
+func addMissingRuntimeMountFiles(tree map[string]observed) map[string]bool {
+	added := make(map[string]bool)
+	if tree["etc"].entry.Type != TypeDirectory {
+		return added
+	}
+	sum := sha256.Sum256(nil)
+	for _, name := range []string{"etc/hosts", "etc/resolv.conf"} {
+		if _, ok := tree[name]; !ok {
+			tree[name] = observed{entry: Entry{
+				Path: name, Type: TypeFile, Mode: 0644, SHA256: hex.EncodeToString(sum[:]),
+			}}
+			added[name] = true
+		}
+	}
+	return added
 }
 
 func (s *Store) matchInstalledRuntime(ctx context.Context, owner string, tree map[string]observed, validate func(string) error) (Identity, error) {

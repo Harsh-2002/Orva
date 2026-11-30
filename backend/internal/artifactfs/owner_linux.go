@@ -178,7 +178,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 	if cfg.Host != nil {
 		s.witness, err = openOwnerWitness(cfg)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("open owner witness: %w", err)
 		}
 	}
 	ok := false
@@ -202,7 +202,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 	}
 	s.meta, err = openStore(cfg.MetadataRoot, ownerMetadataLimits(), !recovering)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open owner metadata store: %w", err)
 	}
 	var old []*workloadfence.Domain
 	var proofs []*workloadfence.Proof
@@ -250,7 +250,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 		}
 		if ownerID != "" {
 			if s.disk.ID != ownerID {
-				return nil, ErrIntegrity
+				return nil, fmt.Errorf("match durable owner ID: %w", ErrIntegrity)
 			}
 			boot, err := cfg.Budget.BootID()
 			if err != nil {
@@ -309,7 +309,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 		for _, epoch := range sameBoot {
 			if parent := s.epochParent(epoch); parent != cfg.Parent {
 				if err := workloadfence.ValidateDisplacedRoot(ctx, cfg.Budget, s.epochRoot(epoch.ID), parent, epoch.Reference, epoch.Mount); err != nil {
-					return nil, err
+					return nil, fmt.Errorf("verify displaced owner epoch: %w", err)
 				}
 				history[epoch.ID] = epoch
 				continue
@@ -383,10 +383,10 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 			proofs = append(proofs, proof)
 		}
 		if s.code, err = recoverLockedStore(ctx, s.code); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("recover sealed code store: %w", err)
 		}
 		if s.runtime, err = recoverLockedStore(ctx, s.runtime); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("recover sealed runtime store: %w", err)
 		}
 		if err := validateRecoveredRole(s.code, KindCode); err != nil {
 			return nil, err
@@ -482,10 +482,10 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 	}
 	prepared := recovering && !cold && s.witness != nil
 	if err := s.commit(prepared, predecessor); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("commit owner epoch: %w", err)
 	}
 	if err := s.checkRecoveryBindings(ctx, old, proofs, history); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("recheck owner recovery bindings: %w", err)
 	}
 	current, err := s.domain.Reference(ctx)
 	if err != nil {
@@ -501,7 +501,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 	}
 	if prepared {
 		if err := s.checkPreparedCommitted(ctx); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("verify committed owner append: %w", err)
 		}
 	}
 	if err := s.finishOwnerCommit(prepared, true); err != nil {

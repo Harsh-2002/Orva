@@ -49,7 +49,9 @@ code/config/secrets publication. An unknown existing runtime cannot be acquired.
    sole producer path API. Reservation is positive, including an empty tree.
 2. The producer supplies a version-1 typed `Manifest`, trusted digest, `KindCode`
    with a canonical lowercase non-nil RFC UUID owner (versions 1–8), or
-   `KindRuntime` with owner exactly `node` or `python`.
+   `KindRuntime` with owner exactly `node` or `python`. Import adds empty
+   targets for missing `/etc/hosts` and `/etc/resolv.conf` before sealing so
+   nsjail's egress mounts leave the sealed tree unchanged.
 3. `Staging.Seal(ctx, kind, owner, manifest, expectedDigest)` clones/validates the
    bounded manifest, verifies the tree, and atomically renames it from
    `staging-<UUIDv7>` to `generation-<UUIDv7>`. The store mints each UUID once;

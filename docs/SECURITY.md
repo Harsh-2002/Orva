@@ -626,10 +626,11 @@ Configured at `internal/sandbox/sandbox.go:154-160`:
 "-T", "/tmp",                   // private tmpfs at /tmp
 ```
 
-- The runtime rootfs (`/var/lib/orva/rootfs/<runtime>/`) is the only
-  filesystem visible. It contains the language runtime + standard libs.
-- `/code` is a read-only bind mount of the function's code directory
-  (`<dataDir>/functions/<id>/current` → symlink to `versions/<hash>/`).
+- A sealed runtime supplies the language runtime and standard libraries.
+  Runtime import creates any missing DNS and hosts bind targets in the
+  sealed copy, so nsjail does not create them during egress mount setup.
+- `/code` is a read-only bind mount of the installed deployment's sealed
+  code directory.
   Read-only means the function cannot write back to its own code dir,
   which prevents persistent compromise of the deployment artifact.
 - `/tmp` is a fresh tmpfs per spawn — wiped when the worker exits or is
