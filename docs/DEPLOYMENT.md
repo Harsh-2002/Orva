@@ -200,6 +200,11 @@ either stopped or guaranteed not to be deploying / GC'ing.
 | `/var/lib/orva/functions/*/current` (symlink) | active version pointer | static |
 | `/var/lib/orva/rootfs/` | ~600 MB of language base images | managed by the image or installer, not for local edits. The Docker entrypoint seeds an empty volume and replaces a runtime when its interpreter stamp (`.orva-runtime`) or content revision (`.orva-rootfs-revision`) differs; re-running `install.sh` replaces the rootfs on bare metal |
 
+Rootfs packaging omits the dynamic `/etc/mtab` link and known alternatives
+that point to absent man pages. Managed enrollment still validates the
+installed tree and refuses unexpected dangling links. Refresh older runtime
+packages before enrollment; do not edit the sealed store.
+
 **A backup of the database and version archives alone is not sufficient.**
 Secrets are stored encrypted; `.master.key` is the only copy of the key that
 decrypts them, and it lives beside the database rather than inside it. Restore

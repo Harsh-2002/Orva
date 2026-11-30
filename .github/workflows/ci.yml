@@ -242,7 +242,9 @@ jobs:
         run: bash test/install/sandbox-preflight-test.sh
 
       - name: container rootfs sync unit tests
-        run: bash test/install/rootfs-sync-test.sh
+        run: |
+          bash test/install/rootfs-sync-test.sh
+          bash test/install/rootfs-package-links-test.sh
 
       # bash scripts — entrypoint + every test suite. Failing builds here
       # gate the consolidated E2E suites' installer and CLI jobs.
@@ -256,6 +258,7 @@ jobs:
           shellcheck -S warning \
             scripts/entrypoint.sh \
             scripts/build-rootfs.sh \
+            scripts/rootfs-package-links.sh \
             scripts/build-nsjail-static.sh \
             scripts/patch-nsjail.sh \
             scripts/test-nsjail.sh \

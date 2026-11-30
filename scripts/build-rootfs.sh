@@ -41,6 +41,7 @@ trap 'docker rm -f "$tmp" >/dev/null 2>&1 || true' EXIT
 
 echo ">> exporting filesystem to $out"
 docker export "$tmp" | tar -xf - -C "$out"
+sh "$(dirname "$0")/rootfs-package-links.sh" "$out"
 
 # nsjail expects the language binary at /usr/local/bin/<name>.
 case "$runtime" in
