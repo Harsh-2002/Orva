@@ -256,28 +256,49 @@ def create(c, owned, suffix, runtime, role):
     filename = 'handler.js' if runtime == 'node' else 'handler.py'
     fn = c.post('/api/v1/functions', {
         'name': f'e2e-chan-ops-{suffix}-{runtime}-{role}', 'runtime': runtime,
-        'entrypoint': filename, 'network_mode': 'none', 'auth_mode': 'none',
-        'sdk': role in ('caller', 'target'),
-        # Nine simultaneous self-call workers must fit even on a small CI host.
-        'memory_mb': 64, 'cpus': 0.1, 'timeout_ms': 45000, 'max_concurrency': 16,
+        'entrypoint': filename,
     })
     owned.append(fn['id'])
     if role == 'inactive':
         return fn
     _, submitted = c.req('POST', f"/api/v1/functions/{fn['id']}/deploy-inline", {
         'code': SOURCES[runtime][role], 'filename': filename,
-    }, expect=(200, 202))
-    deployment_id = submitted['deployment_id']
-
-    def built():
-        row = c.get(f'/api/v1/deployments/{deployment_id}')
-        if row['status'] == 'failed':
-            raise AssertionError(f'{runtime} {role} deployment {deployment_id} failed: {row}')
-        return (row['status'] in ('succeeded', 'deployed')
-                and c.get(f"/api/v1/functions/{fn['id']}")['status'] == 'active')
-
-    wait_for(f'{runtime} {role} deployment {deployment_id}', built, timeout=90)
+    }, expect=(202,))
+    assert c.install_build(fn['id'], submitted, timeout=90) == 'active', fn['name']
+    # Nine simultaneous self-call workers must fit even on a small CI host.
+    c.configure_function(fn['id'], memory_mb=64, cpus=0.1, timeout_ms=45000, max_concurrency=16)
     return fn
+
+
+def grant(actions, resource):
+    return {'actions': actions, 'resource': resource, 'context': 'execution'}
+
+
+def review_fixtures(c, functions, suffix):
+    for runtime, owners in functions.items():
+        other = functions['python' if runtime == 'node' else 'node']
+        caller, target, stream = (owners[role]['id'] for role in ('caller', 'target', 'stream'))
+        other_caller, other_target, other_stream = (other[role]['id'] for role in ('caller', 'target', 'stream'))
+        marker = suffix + '-' + runtime
+        other_marker = 'python' if runtime == 'node' else 'node'
+        job_marker = suffix + '-' + other_marker
+        c.review_permissions(target, allow=[
+            grant(['kv.incr'], {'own_kv': {'key': 'runs-' + job_marker}}),
+            grant(['kv.put'], {'own_kv': {'key': 'effect-' + job_marker}}),
+        ], inbound=[
+            {'caller_id': caller, 'triggers': ['f2f']},
+            {'caller_id': other_caller, 'triggers': ['f2f', 'job']},
+        ])
+        c.review_permissions(stream, inbound=[{'caller_id': other_caller, 'triggers': ['f2f']}])
+        c.review_permissions(caller, allow=[
+            *[grant(['functions.invoke'], {'function': {'id': fid}})
+              for fid in (target, other_stream, caller)],
+            grant(['functions.invoke', 'jobs.enqueue'], {'function': {'id': other_target}}),
+            grant(['crons.upsert'], {'own_cron': {'name': marker, 'target_id': caller}}),
+            grant(['spans.emit'], {'own_execution': {}}),
+            *[grant(['kv.get', 'kv.put'], {'own_kv': {'key': key}})
+              for key in ('after-close', 'span-value')],
+        ], inbound=[{'caller_id': caller, 'triggers': ['f2f']}])
 
 
 def call(c, fn, payload, status=200):
@@ -406,12 +427,12 @@ def verify_runtime(c, runtime, functions, inactive, suffix):
           and json.loads(spans[0]['attributes']) == {'runtime': runtime, 'marker': marker}, str(spans))
 
     section(runtime + ' missing and inactive callees fail visibly')
-    for name, expected in ((f'e2e-chan-ops-{suffix}-missing', 404), (inactive['name'], 409)):
+    for name in (f'e2e-chan-ops-{suffix}-missing', inactive['name']):
         for streamed in (False, True):
             result = call(c, caller, {'op': 'error', 'target': name, 'stream': streamed})
-            check(f'{runtime} {"stream" if streamed else "buffered"} callee error is {expected}',
-                  result.get('status') == expected and result.get('name') == 'OrvaError'
-                  and bool(result.get('message')), str(result))
+            check(f'{runtime} {"stream" if streamed else "buffered"} hides unavailable callee state',
+                  result.get('status') == 403 and result.get('name') == 'OrvaError'
+                  and 'SDK operation denied' in result.get('message', ''), str(result))
 
     section(runtime + ' real recursive self-call reaches the host depth cap')
     result = call(c, caller, {'op': 'recurse', 'target': caller['name']}, status=507)
@@ -445,8 +466,6 @@ def cleanup(c, owned):
                     wait_for('owned running job to finish', lambda: c.get(
                         f"/api/v1/jobs/{job['id']}")['status'] != 'running', timeout=50)
                 c.req('DELETE', f"/api/v1/jobs/{job['id']}", expect=(200, 204, 404))
-            for row in c.get(f'/api/v1/functions/{fid}/cron')['schedules']:
-                c.req('DELETE', f"/api/v1/functions/{fid}/cron/{row['id']}", expect=(200, 204, 404))
         except Exception as exc:
             check('owned job/cron cleanup ' + fid, False, str(exc))
         try:
@@ -471,6 +490,7 @@ def main():
                                for role in ('target', 'stream', 'caller')}
                      for runtime in ('node', 'python')}
         inactive = create(c, owned, suffix, 'node', 'inactive')
+        review_fixtures(c, functions, suffix)
         for runtime in ('node', 'python'):
             try:
                 verify_runtime(c, runtime, functions, inactive, suffix)

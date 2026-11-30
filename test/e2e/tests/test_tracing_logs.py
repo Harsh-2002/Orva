@@ -149,26 +149,15 @@ def deploy(c, owned, runtime, role, suffix):
     filename = 'handler.js' if runtime == 'node' else 'handler.py'
     fn = c.post('/api/v1/functions', {
         'name': f'e2e-trace-logs-{suffix}-{runtime}-{role}', 'runtime': runtime,
-        'entrypoint': filename, 'memory_mb': 128, 'timeout_ms': 30000,
-        'cpus': 1, 'network_mode': 'egress' if role == 'root' else 'none', 'auth_mode': 'none',
-        'sdk': role == 'root',
+        'entrypoint': filename,
     })
     owned.append(fn['id'])
     _, submitted = c.req('POST', f"/api/v1/functions/{fn['id']}/deploy-inline",
                          {'code': SOURCES[runtime][role], 'filename': filename},
-                         expect=(200, 202))
-    deployment_id = submitted.get('deployment_id')
-
-    def built():
-        if deployment_id:
-            row = c.get(f'/api/v1/deployments/{deployment_id}')
-            if row.get('status') == 'failed':
-                raise AssertionError(f'{runtime} {role} deployment failed')
-            if row.get('status') not in ('succeeded', 'deployed'):
-                return False
-        return c.get(f"/api/v1/functions/{fn['id']}").get('status') == 'active'
-
-    wait_for(f'{runtime} {role} deployment', built, timeout=90)
+                         expect=(202,))
+    assert c.install_build(fn['id'], submitted, timeout=90) == 'active', fn['name']
+    c.configure_function(fn['id'], memory_mb=128, cpus=1,
+                         network_mode='egress' if role == 'root' else 'none')
     return fn
 
 
@@ -286,6 +275,7 @@ def verify_inbound_and_replay(c, runtime, fn):
     verify_direct_logs(c, runtime, replay, label, 'replay')
     hook = c.post(f"/api/v1/functions/{fn['id']}/inbound-webhooks", {
         'name': 'trace-log-probe', 'signature_format': 'hmac_sha256_hex',
+        **c.exposure_revision('inbound', fn['id']),
     })
     payload = {'label': 'signed-inbound'}
     signature = hmac.new(hook['secret'].encode(), json.dumps(payload).encode(), hashlib.sha256).hexdigest()
@@ -306,6 +296,17 @@ def main():
             section(runtime + ' HTTP -> F2F buffered/failed/streamed + job logs')
             functions = {role: deploy(c, owned, runtime, role, suffix)
                          for role in ('buffered', 'streamed', 'job', 'root')}
+            root = functions['root']['id']
+            allow = []
+            for role in ('buffered', 'streamed', 'job'):
+                target = functions[role]['id']
+                job = role == 'job'
+                c.review_permissions(target, inbound=[
+                    {'caller_id': root, 'triggers': ['job' if job else 'f2f']}
+                ])
+                allow.append({'actions': ['jobs.enqueue' if job else 'functions.invoke'],
+                              'resource': {'function': {'id': target}}, 'context': 'execution'})
+            c.review_permissions(root, allow=allow)
             status, result = c.req('POST', f"/fn/{functions['root']['id']}",
                                  {role: functions[role]['name'] for role in ('buffered', 'streamed', 'job')})
             assert status == 200 and isinstance(result, dict), 'root did not return its fixture response'
