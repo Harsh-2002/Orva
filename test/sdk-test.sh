@@ -117,7 +117,7 @@ configure_egress() {
 }
 
 review_sdk_caller() {
-    local fid="$1" prefix="$2" allow inbound
+    local fid="$1" prefix="$2" allow inbound self
     allow=$(jq -nc --arg owner "$fid" --arg target "$noop_id" --arg prefix "$prefix" '
       [
         {actions:["kv.get","kv.put","kv.delete","kv.list","kv.incr","kv.cas"],resource:{own_kv:{prefix:$prefix}}},
@@ -125,7 +125,8 @@ review_sdk_caller() {
         {actions:["crons.upsert"],resource:{own_cron:{name:"sdk-auth-test",target_id:$owner}}},
         {actions:["spans.emit"],resource:{own_execution:{}}}
       ] | map(. + {context:"execution"})') || return 1
-    review_policy "$fid" "$allow" '[]' || return 1
+    self=$(jq -nc --arg owner "$fid" '[{caller_id:$owner,triggers:["cron"]}]') || return 1
+    review_policy "$fid" "$allow" "$self" || return 1
     inbound=$(jq -nc --arg py "$py_id" --arg node "$node_id" \
         '[$py,$node] | map(select(length>0) | {caller_id:.,triggers:["f2f","job"]})') || return 1
     review_policy "$noop_id" '[]' "$inbound"

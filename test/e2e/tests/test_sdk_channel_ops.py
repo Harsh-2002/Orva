@@ -298,7 +298,7 @@ def review_fixtures(c, functions, suffix):
             grant(['spans.emit'], {'own_execution': {}}),
             *[grant(['kv.get', 'kv.put'], {'own_kv': {'key': key}})
               for key in ('after-close', 'span-value')],
-        ], inbound=[{'caller_id': caller, 'triggers': ['f2f']}])
+        ], inbound=[{'caller_id': caller, 'triggers': ['f2f', 'cron']}])
 
 
 def call(c, fn, payload, status=200):
