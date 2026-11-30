@@ -116,3 +116,27 @@ about three times larger. This does not establish safe disk headroom for
 larger or busier instances. The experiment used legacy mode, synthetic
 history, and `rlimit_only` worker controls; it did not qualify managed
 restore, Docker, or power loss. The serving path is unchanged.
+
+## Trace history query experiment
+
+`BenchmarkTraceHistoryReads` compared the current summary and detail
+queries with a scratch index on `(trace_id, julianday(normalized_start), id)`.
+It ran paired trials on loop-backed ext4 in a 2 vCPU, 4 GiB disposable VM
+with synthetic executions and user spans. All ten cases at each history
+size returned identical rows.
+
+| Executions | Default page, current → candidate | Function filter, current → candidate |
+|---:|---:|---:|
+| 100,000 | 0.99 → 0.94 s | 1.06 → 1.02 s |
+| 500,000 | 5.14 → 4.78 s | 5.72 → 5.42 s |
+| 1,000,000 | 12.19 → 10.13 s | 15.09 → 11.64 s |
+
+At 1 million rows the baseline took roughly 12.2 s for both a 1-row and
+a 200-row page. The list aggregates history before applying the page
+limit. The candidate still took over 10 s for the default page and added
+62 MiB (5.6%) to the database. The function-filter result also reversed an
+earlier tmpfs regression. The experiment did not measure index maintenance
+under writes or concurrent dashboard traffic. Keep the existing indexes
+and ordered trace IDs. Future list optimization needs to reduce the
+history scanned while preserving trace-wide aggregates, root selection,
+filters, and cursor order.
