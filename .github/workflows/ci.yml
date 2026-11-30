@@ -413,7 +413,13 @@ jobs:
 
       - name: run container + health smoke
         run: |
-          docker run -d --name orva-ci -p 127.0.0.1:18443:8443 orva:ci
+          docker run -d --name orva-ci -p 127.0.0.1:18443:8443 \
+            --cgroupns=host --pid=host --cap-add SYS_ADMIN \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            -v orva-ci-data:/var/lib/orva -v orva-ci-witness:/var/lib/orva-host \
+            orva:ci
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18443/api/v1/system/health >/dev/null; then
               break
@@ -428,6 +434,7 @@ jobs:
         run: |
           docker logs orva-ci 2>&1 || true
           docker rm -f orva-ci >/dev/null 2>&1 || true
+          docker volume rm orva-ci-data orva-ci-witness >/dev/null 2>&1 || true
 
   # ── Consolidated E2E suites ─────────────────────────────────────────────
   #   source  — build the current commit and exercise every API/CLI domain
