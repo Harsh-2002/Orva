@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.request
 
 from importlib import util
 
@@ -55,6 +56,16 @@ def main():
             status, raw = fixture.request(base, key, "POST", "/api/v1/system/vacuum")
             assert status == 200 and "freed_bytes" in json.loads(raw)
             print("PASS: vacuum succeeds after releasing the reader")
+            with urllib.request.urlopen(base + "/metrics", timeout=30) as response:
+                samples = dict(line.split(maxsplit=1) for line in response.read().decode().splitlines()
+                               if line.startswith("orva_sqlite_"))
+            assert samples['orva_sqlite_vacuum_checkpoint_total{result="busy"}'] == "1"
+            assert samples['orva_sqlite_vacuum_checkpoint_total{result="success"}'] == "1"
+            assert samples['orva_sqlite_vacuum_checkpoint_total{result="error"}'] == "0"
+            assert float(samples["orva_sqlite_vacuum_checkpoint_seconds_total"]) > 0
+            assert int(samples["orva_sqlite_wal_bytes"]) > 0
+            assert int(samples["orva_sqlite_filesystem_available_bytes"]) > 0
+            print("PASS: public scrape reports both checkpoint results, WAL length and disk headroom")
         finally:
             if proc.poll() is None:
                 proc.terminate()

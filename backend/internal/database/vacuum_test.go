@@ -123,6 +123,9 @@ func TestVacuumStopsWhenCheckpointIsBusy(t *testing.T) {
 	if got := freePages(t, db); got != 0 {
 		t.Fatalf("free pages = %d after VACUUM, want 0", got)
 	}
+	if stats := db.CheckpointStats(); stats.Busy != 1 || stats.Success != 1 || stats.Failed != 0 || stats.Elapsed <= 0 {
+		t.Fatalf("checkpoint stats = %+v, want one busy, one success, and positive elapsed time", stats)
+	}
 }
 
 // Both HTTP and MCP go through Database.Vacuum. While one pass is parked

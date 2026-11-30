@@ -277,6 +277,16 @@ func TestManagedObservabilitySurfaces(t *testing.T) {
 		f.expect(op[0], op[1], "", "", http.StatusUnauthorized)
 		f.expect(op[0], op[1], admin, "", http.StatusOK)
 	}
+	scrape = f.expect(http.MethodGet, "/metrics", "", "", http.StatusOK).Body.String()
+	for _, sample := range []string{
+		"orva_sqlite_wal_bytes ",
+		"orva_sqlite_filesystem_available_bytes ",
+		"orva_sqlite_vacuum_checkpoint_total{result=\"success\"} 1\n",
+	} {
+		if !strings.Contains(scrape, "\n"+sample) {
+			t.Errorf("managed scrape missing %s", sample)
+		}
+	}
 	managedMust(t, f.db.DeleteAPIKey(revokedID))
 	for _, path := range reads {
 		f.expect(http.MethodGet, path, revoked, "", http.StatusUnauthorized)

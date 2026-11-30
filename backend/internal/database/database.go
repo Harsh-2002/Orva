@@ -26,7 +26,8 @@ type Database struct {
 	kv     kvMetrics
 	// vacuumMu is the per-instance compaction exclusion. Every surface that
 	// can VACUUM goes through Database.Vacuum, so this is the one lock.
-	vacuumMu sync.Mutex
+	vacuumMu   sync.Mutex
+	checkpoint checkpointMetrics
 
 	// lifecycleMu serializes function deletion with the async writer's
 	// commit pass, not with request enqueues. liveFunctions caches only

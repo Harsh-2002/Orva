@@ -2191,6 +2191,15 @@ for `pool="read"` and `pool="write"`. Wait metrics measure connection
 acquisition, including canceled waits, not SQLite lock or commit time.
 The pool samples run no SQL.
 
+`orva_sqlite_wal_bytes` is the WAL file length (zero when absent);
+`orva_sqlite_filesystem_available_bytes` is available space on the database
+directory filesystem. Unavailable readings are omitted.
+`orva_sqlite_vacuum_checkpoint_total{result="success|busy|error"}` and
+`orva_sqlite_vacuum_checkpoint_seconds_total` count and time issued vacuum
+checkpoints, including SQLite's busy wait but excluding pool acquisition and
+compaction. Scraping these metrics
+neither runs a checkpoint nor measures SQLite's automatic checkpoints.
+
 ```bash
 orva system health        # daemon + DB; inspect sandbox.warnings as well
 orva system metrics       # JSON metrics snapshot

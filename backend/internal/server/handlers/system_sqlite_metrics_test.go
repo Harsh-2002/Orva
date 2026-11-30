@@ -83,3 +83,25 @@ func TestMetricsExposeSQLitePoolWaits(t *testing.T) {
 		t.Errorf("expected six series for each pool: %v", samples)
 	}
 }
+
+func TestMetricsExposeSQLiteStorage(t *testing.T) {
+	db := newTestDB(t)
+	if _, err := db.Vacuum(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h := &SystemHandler{DB: db, Metrics: metrics.New()}
+	w := httptest.NewRecorder()
+	h.GetMetrics(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, line := range []string{
+		"# TYPE orva_sqlite_wal_bytes gauge",
+		"# TYPE orva_sqlite_filesystem_available_bytes gauge",
+		"# TYPE orva_sqlite_vacuum_checkpoint_seconds_total counter",
+		`orva_sqlite_vacuum_checkpoint_total{result="success"} 1`,
+		`orva_sqlite_vacuum_checkpoint_total{result="busy"} 0`,
+		`orva_sqlite_vacuum_checkpoint_total{result="error"} 0`,
+	} {
+		if !strings.Contains(w.Body.String(), "\n"+line+"\n") {
+			t.Errorf("missing %s", line)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
 	"github.com/Harsh-2002/Orva/backend/internal/server/handlers/respond"
 	"github.com/Harsh-2002/Orva/backend/internal/version"
+	"golang.org/x/sys/unix"
 )
 
 // SystemHandler handles system-level endpoints.
@@ -274,8 +275,29 @@ func writeHistogram(w http.ResponseWriter, name, help string, h metrics.Histogra
 	fmt.Fprintf(w, "%s_sum %d\n", name, h.SumMS)
 }
 
-// GetMetrics handles GET /api/v1/system/metrics. Also wired at /metrics
-// at the root so Prometheus scrapers can use the convention path.
+func writeSQLiteStorageMetrics(w http.ResponseWriter, db *database.Database) {
+	if st, err := os.Stat(db.Path() + "-wal"); err == nil || errors.Is(err, os.ErrNotExist) {
+		var size int64
+		if err == nil {
+			size = st.Size()
+		}
+		promHeader(w, "orva_sqlite_wal_bytes", "gauge", "Current SQLite WAL file length in bytes.")
+		fmt.Fprintf(w, "orva_sqlite_wal_bytes %d\n", size)
+	}
+	var fs unix.Statfs_t
+	if err := unix.Statfs(filepath.Dir(db.Path()), &fs); err == nil {
+		promHeader(w, "orva_sqlite_filesystem_available_bytes", "gauge", "Available bytes for unprivileged users on the database directory filesystem.")
+		fmt.Fprintf(w, "orva_sqlite_filesystem_available_bytes %d\n", fs.Bavail*uint64(fs.Bsize))
+	}
+	stats := db.CheckpointStats()
+	promHeader(w, "orva_sqlite_vacuum_checkpoint_total", "counter", "Explicit VACUUM checkpoint attempts by result.")
+	fmt.Fprintf(w, "orva_sqlite_vacuum_checkpoint_total{result=\"success\"} %d\norva_sqlite_vacuum_checkpoint_total{result=\"busy\"} %d\norva_sqlite_vacuum_checkpoint_total{result=\"error\"} %d\n",
+		stats.Success, stats.Busy, stats.Failed)
+	promHeader(w, "orva_sqlite_vacuum_checkpoint_seconds_total", "counter", "Elapsed time in explicit VACUUM checkpoint attempts, excluding connection acquisition and compaction.")
+	fmt.Fprintf(w, "orva_sqlite_vacuum_checkpoint_seconds_total %.9f\n", stats.Elapsed.Seconds())
+}
+
+// GetMetrics handles GET /api/v1/system/metrics and /metrics.
 func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 	snap := h.Metrics.Snapshot()
 
@@ -320,6 +342,7 @@ func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 	// the DB handle is missing in tests).
 	if h.DB != nil {
 		writeSQLitePoolMetrics(w, h.DB.ReadDB().Stats(), h.DB.WriteDB().Stats())
+		writeSQLiteStorageMetrics(w, h.DB)
 		writer := h.DB.WriterStats()
 		promHeader(w, "orva_writer_queue_depth", "gauge", "Pending asynchronous database writes by priority.")
 		fmt.Fprintf(w, "orva_writer_queue_depth{priority=\"critical\"} %d\n", writer.CriticalDepth)

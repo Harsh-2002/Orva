@@ -1047,7 +1047,9 @@ gates: a database-healthy instance remains HTTP 200 so a load balancer does not
 flap while the dashboard explains the reduced resource-limit mode.
 
 ### `GET /api/v1/system/metrics`
-Prometheus text format.
+Prometheus text format. Includes the SQLite WAL file length, filesystem
+available bytes, and the counts and elapsed time of explicit vacuum
+checkpoints. These samples do not run a checkpoint or report autocheckpoints.
 
 ### `GET /api/v1/system/metrics.json`
 Structured metrics used by the dashboard. `latency_ms` contains p50/p95/p99
@@ -1097,6 +1099,11 @@ count connection requests that waited (including cancellations and timeouts)
 and cumulative time spent waiting for a Go database connection. They include all callers of the pool, not only
 asynchronous writes; they do not measure waits for locks inside SQLite.
 Collecting these pool metrics runs no SQL or checkpoint.
+`orva_sqlite_wal_bytes` and `orva_sqlite_filesystem_available_bytes` are
+filesystem gauges. `orva_sqlite_vacuum_checkpoint_total` counts issued vacuum
+checkpoints by `result="success"`, `"busy"`, or `"error"`.
+`orva_sqlite_vacuum_checkpoint_seconds_total` sums their elapsed time,
+including SQLite's busy wait. These counters exclude automatic checkpoints.
 The per-function `orva_pool_service_p95_ms` gauge and `service_p95_ms` in
 pool telemetry measure worker occupancy from successful acquire to release,
 including response processing and streaming. They exclude queue wait and

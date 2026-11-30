@@ -74,13 +74,19 @@ func (db *Database) Vacuum(ctx context.Context) (VacuumResult, error) {
 	// wal_checkpoint reports contention through busy=1, not through an error.
 	// Exec would discard the row and read a blocked checkpoint as success.
 	var busy, logPages, checkpointed int
-	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).
-		Scan(&busy, &logPages, &checkpointed); err != nil {
+	checkpointStarted := time.Now()
+	err = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).
+		Scan(&busy, &logPages, &checkpointed)
+	db.checkpoint.elapsed.Add(int64(time.Since(checkpointStarted)))
+	if err != nil {
+		db.checkpoint.failed.Add(1)
 		return VacuumResult{}, &VacuumError{Step: VacuumStepCheckpoint, Err: err}
 	}
 	if busy != 0 {
+		db.checkpoint.busy.Add(1)
 		return VacuumResult{}, ErrCheckpointBusy
 	}
+	db.checkpoint.success.Add(1)
 
 	if _, err := conn.ExecContext(ctx, `VACUUM`); err != nil {
 		return VacuumResult{}, &VacuumError{Step: VacuumStepVacuum, Err: err}

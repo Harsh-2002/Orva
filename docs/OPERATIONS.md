@@ -647,6 +647,13 @@ main file during this pass, so zero does not mean compaction failed.
 Disconnecting or timing out can cancel a pass. For a large database, prefer
 the CLI over the dashboard's shorter HTTP timeout.
 
+Track WAL length and available filesystem space with `orva_sqlite_wal_bytes`
+and `orva_sqlite_filesystem_available_bytes`. They show disk headroom, not
+how many frames are still uncheckpointed. The explicit vacuum checkpoint
+counters distinguish busy readers from checkpoint errors, including
+cancellation. Checkpoint elapsed time includes SQLite's busy wait.
+Automatic checkpoints are not counted. A scrape does not start a checkpoint.
+
 ## Symptom: a function shows status `deleting`
 
 A function delete is chunked and takes as long as the function has data (about
