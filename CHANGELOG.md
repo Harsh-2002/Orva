@@ -172,6 +172,10 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Refresh older runtime packages before managed enrollment. The current
+  native and Docker packages omit known dangling packaging links that
+  prevented enrollment.
+
 - Legacy restore still returns HTTP 200, but now reports `restore_pending`.
   The next server start applies it. Do not downgrade with a pending restore.
   The previous files are retained in a private displaced-state directory,

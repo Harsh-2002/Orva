@@ -65,6 +65,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/locale \
     && mkdir -p /opt/orva /opt/orva/node_modules/orva /code \
     && echo "node $(node --version)" > /.orva-runtime
+RUN --mount=type=bind,source=scripts/rootfs-package-links.sh,target=/tmp/rootfs-package-links.sh \
+    sh /tmp/rootfs-package-links.sh /
 # The SDK's own package.json is canonical (main ./orva.js, types ./orva.d.ts),
 # so every file must keep its real name — a rename here breaks `main`.
 COPY backend/runtimes/node/adapter.js   /opt/orva/adapter.js
@@ -81,6 +83,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && python3 -m compileall -q "$(python3 -c 'import sys; print(f"/usr/local/lib/python{sys.version_info.major}.{sys.version_info.minor}")')" \
     && mkdir -p /opt/orva /code \
     && echo "python $(python3 --version | cut -d' ' -f2)" > /.orva-runtime
+RUN --mount=type=bind,source=scripts/rootfs-package-links.sh,target=/tmp/rootfs-package-links.sh \
+    sh /tmp/rootfs-package-links.sh /
 COPY backend/runtimes/python/adapter.py /opt/orva/adapter.py
 COPY backend/runtimes/python/orva.py    /opt/orva/orva.py
 COPY backend/runtimes/python/py.typed   /opt/orva/py.typed
