@@ -1040,7 +1040,8 @@ image and reports it empty. Returns **503** with
 HEALTHCHECK and load balancers — match on `healthy`, not `ok`.
 
 `sandbox.user_namespace` is `enabled` or `capability_fallback` and
-`sandbox.resource_limits` is `cgroup_v2` or `rlimit_only`. `sandbox.warnings`
+Managed startup requires a verified cgroup v2 delegation and reports
+`sandbox.resource_limits: "cgroup_v2"`. `sandbox.warnings`
 contains operator-visible caveats. These are readiness diagnostics, not liveness
 gates: a database-healthy instance remains HTTP 200 so a load balancer does not
 flap while the dashboard explains the reduced resource-limit mode.

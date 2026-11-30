@@ -211,6 +211,7 @@ func newManagedServer(ctx context.Context, db *database.Database, in managedServ
 		registerManagedChat(mux, &AIHandler{Manager: chat, DB: db})
 	}
 	routes := runtime.routeDeps(in.nsjail)
+	routes.ManagedCgroups = true
 	routes.Security = in.security
 	routes.Firewall = fw
 	handler, err := managedRoutesWithAsync(db, reg, authority, runtime.pool, configuration, publication, in.dataDir,

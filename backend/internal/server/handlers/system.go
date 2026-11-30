@@ -37,6 +37,8 @@ type SystemHandler struct {
 	// informational sandbox-readiness signal (never a hard failure — Orva
 	// starts without nsjail on purpose). Empty disables the check.
 	NsjailBin string
+	// ManagedCgroups means startup verified the managed worker delegation.
+	ManagedCgroups bool
 }
 
 // MetricsJSONShape is the structured snapshot the UI consumes. The text
@@ -165,7 +167,7 @@ func (h *SystemHandler) Health(w http.ResponseWriter, r *http.Request) {
 		userNamespaceMode = "capability_fallback"
 	}
 	resourceLimits := "cgroup_v2"
-	if sandbox.CgroupV2Mount() == "" {
+	if !h.ManagedCgroups && sandbox.CgroupV2Mount() == "" {
 		resourceLimits = "rlimit_only"
 	}
 	warnings := make([]string, 0, 2)

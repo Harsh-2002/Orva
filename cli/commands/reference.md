@@ -2224,8 +2224,9 @@ Only one pass runs at a time across the CLI, dashboard, REST API and MCP tool
 (`VACUUM_IN_PROGRESS`).
 
 `system health` includes `sandbox.user_namespace` (`enabled` or
-`capability_fallback`), `sandbox.resource_limits` (`cgroup_v2` or
-`rlimit_only`), and `sandbox.warnings`. The bare-metal installer validates an
+`capability_fallback`), `sandbox.resource_limits` (`cgroup_v2`), and
+`sandbox.warnings`. Startup requires verified worker delegation.
+The bare-metal installer validates an
 nsjail Node spawn as the `orva` service user before starting the service; it
 uses the file-capability fallback only after that mode also passes its probe.
 The downloaded nsjail release asset is statically linked, so supported target
