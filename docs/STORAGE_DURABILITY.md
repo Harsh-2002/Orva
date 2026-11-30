@@ -140,3 +140,34 @@ under writes or concurrent dashboard traffic. Keep the existing indexes
 and ordered trace IDs. Future list optimization needs to reduce the
 history scanned while preserving trace-wide aggregates, root selection,
 filters, and cursor order.
+
+## SQLite sizing under cgroup memory limits
+
+A scratch Go overlay exercised the real database methods in a Linux amd64
+4-vCPU VM with loop-ext4, no swap, and kernel cgroup limits of 512 MiB and
+1 GiB. The 430 MiB synthetic database held 500,000 executions, 250,000
+activity records, and 125,000 user spans. The budgeted policy changed
+page-cache size, mmap size, and temp storage from memory to disk. Both
+policies used four reader connections and WAL `NORMAL`.
+
+| Test | Memory cap | Current defaults | Budgeted candidate |
+|---|---:|---|---|
+| Mixed reads, peak cgroup memory | 512 MiB | 400 MiB | 327 MiB |
+| Mixed reads, operations/second | 512 MiB | 128–150 | 105–125 |
+| Mixed reads, peak cgroup memory | 1 GiB | 401–402 MiB | 401–402 MiB |
+| Four concurrent trace reads, peak anonymous memory | 512 MiB | 464 MiB | 193 MiB |
+| Four concurrent trace reads, p99 | 512 MiB | 11.3 s | 12.7 s |
+| Four concurrent trace reads, peak anonymous memory | 1 GiB | 465 MiB | 261 MiB |
+
+All twenty arms completed without an OOM kill. During 512 MiB trace
+stress both policies reached the cgroup limit, but the kernel counted
+15,077 limit events for the baseline and 998 for the candidate. These
+events indicate pressure or reclaim, not failed requests. The separate
+`GOMEMLIMIT` arms did not establish a consistent performance improvement,
+and a Go heap limit does not bound SQLite's allocations outside that heap.
+
+This overlay comparison did not include HTTP traffic or sandbox workers,
+did not isolate the effect of disk-backed temp storage, and did not test
+reader counts above four. Retain the current defaults. Before changing
+them, isolate the temp-storage change from cache and mmap sizing, then
+measure the effect on filesystem headroom and concurrent service traffic.
