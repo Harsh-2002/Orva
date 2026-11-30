@@ -20,13 +20,16 @@ Config via env (run.py sets these for the isolated container):
                                                     mock; host.docker.internal in
                                                     a container)
 """
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 import mock_llm
 
@@ -96,7 +99,10 @@ class OrvaClient:
         """Returns (status_code, parsed_json_or_text). Raises if status not in
         expect (pass expect=range(200,599) to inspect any status)."""
         data = json.dumps(body).encode() if body is not None else None
-        r = urllib.request.Request(self.base + path, data=data, method=method, headers=self._headers())
+        return self._request(method, path, data, self._headers(), expect)
+
+    def _request(self, method, path, data, headers, expect):
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(r, timeout=60) as resp:
                 raw, code = resp.read(), resp.status
@@ -110,6 +116,21 @@ class OrvaClient:
             return code, json.loads(raw)
         except Exception:
             return code, raw.decode(errors="replace")
+
+    def deploy_archive(self, fid, files, expect=(202,)):
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+            for path, data in sorted(files.items()):
+                entry = tarfile.TarInfo(path)
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+        boundary = "orva-e2e-" + uuid.uuid4().hex
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"code\"; "
+                'filename="code.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n').encode()
+        body += archive.getvalue() + f"\r\n--{boundary}--\r\n".encode()
+        headers = self._headers()
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        return self._request("POST", f"/api/v1/functions/{fid}/deploy", body, headers, expect)
 
     def get(self, path):
         return self.req("GET", path)[1]

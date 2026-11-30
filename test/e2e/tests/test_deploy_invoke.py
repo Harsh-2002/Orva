@@ -297,16 +297,14 @@ def handler(event):
             if dep_fid:
                 # semver installs a node_modules/.bin symlink, which is the
                 # operation glibc routes through symlinkat on aarch64.
-                ddc, ddep = c.req(
-                    "POST", f"/api/v1/functions/{dep_fid}/deploy-inline",
-                    {"code": ('const s = require("semver");\n'
-                              'exports.handler = async () => ({statusCode: 200,'
-                              ' headers: {"Content-Type": "application/json"},'
-                              ' body: JSON.stringify({valid: s.valid("1.2.3")})});\n'),
-                     "filename": "handler.js",
-                     "dependencies": '{"name":"e2e-deps","version":"1.0.0",'
-                                     '"dependencies":{"semver":"7.6.3"}}'},
-                    expect=range(200, 599))
+                ddc, ddep = c.deploy_archive(dep_fid, {
+                    "handler.js": b'const s = require("semver");\n'
+                                  b'exports.handler = async () => ({statusCode: 200,'
+                                  b' headers: {"Content-Type": "application/json"},'
+                                  b' body: JSON.stringify({valid: s.valid("1.2.3")})});\n',
+                    "package.json": b'{"name":"e2e-deps","version":"1.0.0",'
+                                    b'"dependencies":{"semver":"7.6.3"}}',
+                }, expect=range(200, 599))
                 check("deps deploy accepted", ddc in (200, 202), f"status {ddc}: {str(ddep)[:200]}")
                 dstat = install_build(c, dep_fid, ddep, timeout=180)
                 check("jailed npm install succeeded", dstat == "active",
@@ -336,16 +334,14 @@ def handler(event):
             if pdep_fid:
                 # urllib3 ships a py3-none-any wheel, so this asserts the build
                 # jail rather than wheel-platform resolution.
-                pdc2, pdep2 = c.req(
-                    "POST", f"/api/v1/functions/{pdep_fid}/deploy-inline",
-                    {"code": ('import json, urllib3\n'
-                              'def handler(event, context):\n'
-                              '    return {"statusCode": 200,'
-                              ' "headers": {"Content-Type": "application/json"},'
-                              ' "body": json.dumps({"v": urllib3.__version__})}\n'),
-                     "filename": "handler.py",
-                     "dependencies": "urllib3==2.2.3\n"},
-                    expect=range(200, 599))
+                pdc2, pdep2 = c.deploy_archive(pdep_fid, {
+                    "handler.py": b'import json, urllib3\n'
+                                  b'def handler(event, context):\n'
+                                  b'    return {"statusCode": 200,'
+                                  b' "headers": {"Content-Type": "application/json"},'
+                                  b' "body": json.dumps({"v": urllib3.__version__})}\n',
+                    "requirements.txt": b"urllib3==2.2.3\n",
+                }, expect=range(200, 599))
                 check("python deps deploy accepted", pdc2 in (200, 202), f"status {pdc2}: {str(pdep2)[:200]}")
                 pstat2 = install_build(c, pdep_fid, pdep2, timeout=180)
                 check("jailed pip install succeeded", pstat2 == "active",
