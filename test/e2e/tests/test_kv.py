@@ -104,6 +104,51 @@ def main():
         oc, _ = c.req("PUT", f"{base}/over-64k", {"value": exact_value + "x"}, expect=range(200, 599))
         check("value over 64 KiB rejected", oc == 413, f"status {oc}")
 
+        section("counter boundaries")
+        max_key = "e2e-counter-max"
+        min_key = "e2e-counter-min"
+        quoted_key = "e2e-counter-quoted"
+        int64_max = 2 ** 63 - 1
+        int64_min = -(2 ** 63)
+
+        # A missing key is created at the delta, including the int64 minimum.
+        bc, created_min = c.req("POST", f"{base}/{min_key}/incr", {"delta": int64_min}, expect=range(200, 599))
+        check("incr creates missing key at int64 min", bc == 200 and created_min.get("value") == int64_min,
+              str(created_min)[:160])
+        _, stored_min = c.req("GET", f"{base}/{min_key}", expect=range(200, 599))
+        check("int64 min round-trips", stored_min.get("value") == int64_min, str(stored_min)[:160])
+
+        # Max + 1 is refused without touching value or TTL.
+        pc, _ = c.req("PUT", f"{base}/{max_key}", {"value": int64_max, "ttl_seconds": 3600}, expect=range(200, 599))
+        _, before = c.req("GET", f"{base}/{max_key}", expect=range(200, 599))
+        oc, oerr = c.req("POST", f"{base}/{max_key}/incr", {"delta": 1}, expect=range(200, 599))
+        check("incr above int64 max -> 409", oc == 409, f"status {oc}: {str(oerr)[:160]}")
+        check("overflow error code is KV_INCR_FAILED",
+              isinstance(oerr, dict) and (oerr.get("error") or {}).get("code") == "KV_INCR_FAILED",
+              str(oerr)[:160])
+        _, after = c.req("GET", f"{base}/{max_key}", expect=range(200, 599))
+        check("overflow leaves value and TTL unchanged",
+              after.get("value") == int64_max and after.get("expires_at") == before.get("expires_at"),
+              str(after)[:160])
+
+        # Min - 1 is refused the same way.
+        nc, nerr = c.req("POST", f"{base}/{min_key}/incr", {"delta": -1}, expect=range(200, 599))
+        check("incr below int64 min -> 409", nc == 409, f"status {nc}: {str(nerr)[:160]}")
+        _, min_after = c.req("GET", f"{base}/{min_key}", expect=range(200, 599))
+        check("negative overflow leaves value unchanged", min_after.get("value") == int64_min,
+              str(min_after)[:160])
+
+        # A stored value outside int64 is not a counter, whether bare or quoted.
+        qc, _ = c.req("PUT", f"{base}/{quoted_key}", {"value": str(int64_max + 1)}, expect=range(200, 599))
+        ic, ierr = c.req("POST", f"{base}/{quoted_key}/incr", {"delta": 1}, expect=range(200, 599))
+        check("incr on out-of-range stored value -> 409",
+              qc == 200 and ic == 409 and isinstance(ierr, dict)
+              and (ierr.get("error") or {}).get("code") == "KV_INCR_FAILED",
+              f"status {ic}: {str(ierr)[:160]}")
+        _, quoted_after = c.req("GET", f"{base}/{quoted_key}", expect=range(200, 599))
+        check("out-of-range stored value is unchanged", quoted_after.get("value") == str(int64_max + 1),
+              str(quoted_after)[:160])
+
         section("validation")
         # Missing required `value` field -> 400 VALIDATION.
         vc, _ = c.req("PUT", f"{base}/{KEY}", {"ttl_seconds": 5}, expect=range(200, 599))

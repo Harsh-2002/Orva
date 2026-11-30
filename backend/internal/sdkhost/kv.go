@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
@@ -348,7 +347,7 @@ func (h *Host) kvIncr(ctx context.Context, fn string, args json.RawMessage) (any
 	}
 	next, err := h.DB.KVIncrContext(ctx, fn, a.Key, a.Delta, a.TTLSeconds)
 	if err != nil {
-		if strings.Contains(err.Error(), "not an integer") {
+		if errors.Is(err, database.ErrKVNotInteger) || errors.Is(err, database.ErrKVIncrOverflow) {
 			return nil, fail(409, "KV_INCR_FAILED", err.Error())
 		}
 		return nil, fail(500, "INTERNAL", err.Error())

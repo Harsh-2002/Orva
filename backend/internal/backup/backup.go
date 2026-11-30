@@ -1,7 +1,7 @@
 // Package backup implements consistent point-in-time snapshot + restore
 // of an Orva data directory. The snapshot is the entire operator-visible
 // state: SQLite database, per-function deployed code, encryption keys.
-// One file on disk → one file in the archive; restore is byte-faithful.
+// Regular archived files are copied byte-for-byte; symlinks are omitted.
 //
 // On-disk things that get captured:
 //
@@ -47,6 +47,11 @@
 //	SnapshotDB(srcDB, outPath)        — VACUUM INTO outPath
 //	ArchiveTo(w, dataDir, snapshot)   — gzip-tar to w with manifest
 //	RestoreFrom(r, dataDir)           — extract + verify + install
+//
+// The legacy HTTP restore path additionally stages a candidate without changing
+// live state, records one durable intent, and resolves it at boot under the
+// data-directory lock; see legacy_restore.go, legacy_plan.go, legacy_promotion.go
+// and legacy_finish.go.
 package backup
 
 import (
@@ -65,6 +70,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/version"
 )
 
@@ -109,8 +115,9 @@ type FileDigest struct {
 }
 
 // SnapshotDB writes a consistent point-in-time copy of the live SQLite
-// database to outPath. Uses `VACUUM INTO`, which holds a shared lock for
-// the duration of the copy — writes block briefly, reads continue. The
+// database to outPath. VACUUM INTO holds a read snapshot for the copy.
+// On the singleton writer pool it also occupies the only writer connection.
+// Through a WAL reader, writes can proceed but may grow the pinned WAL. The
 // resulting file is a fully checkpointed single-file SQLite database with
 // no -wal/-shm sidecars; safe to ship as-is.
 //
@@ -386,7 +393,7 @@ func insideVersionDir(rel string) bool {
 // VACUUM INTO — opening it read-only is safe even while the live DB is
 // taking writes.
 func loadLiveFunctionIDs(snapshotPath string) (map[string]struct{}, error) {
-	db, err := sql.Open("sqlite", snapshotPath+"?mode=ro")
+	db, err := database.OpenReadOnly(snapshotPath)
 	if err != nil {
 		return nil, err
 	}
@@ -511,6 +518,11 @@ func restoreFrom(r io.Reader, dataDir string, beforeInstall func(string) error, 
 		if _, err := readAndVerifyManifest(stage, beforeInstall != nil); err != nil {
 			return err
 		}
+		if beforeInstall == nil {
+			if err := validateLegacyLayout(stage, dataDir); err != nil {
+				return err
+			}
+		}
 		if sealed {
 			entries, err := os.ReadDir(stagedFns)
 			if (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
@@ -524,6 +536,11 @@ func restoreFrom(r io.Reader, dataDir string, beforeInstall func(string) error, 
 		}
 		if err := validateStagedDB(stagedDB); err != nil {
 			return fmt.Errorf("%w: validate staged db: %v", ErrBadArchive, err)
+		}
+		if beforeInstall == nil {
+			if err := validateLegacySnapshot(stagedDB, stagedFns, dataDir); err != nil {
+				return err
+			}
 		}
 	}
 	if beforeInstall != nil {
@@ -733,7 +750,8 @@ func readAndVerifyManifest(stage string, guarded bool) (*Manifest, error) {
 	// manifest are tolerated (forward-compat: a future format might
 	// add files the older binary doesn't know about).
 	for archivePath, want := range m.Files {
-		if guarded && !recoveryPathAllowed(archivePath) {
+		if (guarded && !recoveryPathAllowed(archivePath)) ||
+			(!guarded && (!legacyManifestPath(archivePath) || sqliteSidecar(archivePath))) {
 			return nil, fmt.Errorf("%w: reserved or unsafe manifest path", ErrBadArchive)
 		}
 		stagedFile := filepath.Join(stage, filepath.FromSlash(archivePath))
@@ -784,6 +802,9 @@ func extractTarGzChecked(r io.Reader, destDir string, guarded bool) error {
 		}
 		// Reject absolute paths and traversal.
 		clean := filepath.Clean(hdr.Name)
+		if !guarded && sqliteSidecar(clean) {
+			return fmt.Errorf("%w: unexpected SQLite sidecar", ErrBadArchive)
+		}
 		if guarded && (!recoveryPathAllowed(strings.TrimSuffix(hdr.Name, "/")) ||
 			(hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA)) {
 			return fmt.Errorf("%w: unsupported recovery archive entry", ErrBadArchive)
@@ -829,7 +850,7 @@ func extractTarGzChecked(r io.Reader, destDir string, guarded bool) error {
 // Any failure here means the archive is corrupt; we bail before
 // touching live state.
 func validateStagedDB(path string) error {
-	db, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := database.OpenReadOnly(path)
 	if err != nil {
 		return err
 	}
@@ -856,7 +877,7 @@ func validateStagedDB(path string) error {
 // versions/<code_hash>. Functions with empty code_hash (never deployed)
 // are skipped — there's nothing to point at.
 func rebuildCurrentSymlinks(dbPath, dataDir string) error {
-	db, err := sql.Open("sqlite", dbPath+"?mode=ro")
+	db, err := database.OpenReadOnly(dbPath)
 	if err != nil {
 		return err
 	}

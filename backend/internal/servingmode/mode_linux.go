@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Harsh-2002/Orva/backend/internal/legacyrestorestate"
 	"github.com/Harsh-2002/Orva/internal/ids"
 	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
@@ -52,6 +53,8 @@ type Lock struct {
 	root *os.File
 	file *os.File
 }
+
+var errLegacyRestorePending = errors.New("legacy restore pending; recover with legacy serve before changing serving mode")
 
 // Acquire takes the existing recovery lock before resolving any serving mode.
 func Acquire(dataDir string) (*Lock, error) {
@@ -108,11 +111,33 @@ func acquireLayout(dataDir string, create, advisory bool) (*Lock, error) {
 	file, err := flock(fd, true, create)
 	if err != nil {
 		if advisory && errors.Is(err, unix.ENOENT) {
+			if err := checkNoPendingLegacyRestore(abs); err != nil {
+				return fail(err)
+			}
 			return &Lock{root: root}, nil
 		}
 		return fail(err)
 	}
+	if err := checkNoPendingLegacyRestore(abs); err != nil {
+		file.Close()
+		return fail(err)
+	}
 	return &Lock{root: root, file: file}, nil
+}
+
+func checkNoPendingLegacyRestore(dataDir string) error {
+	report, err := legacyrestorestate.Inspect(dataDir)
+	if err != nil {
+		return err
+	}
+	switch report.State {
+	case legacyrestorestate.None, legacyrestorestate.Rejected, legacyrestorestate.Completed:
+		return nil
+	case legacyrestorestate.Active, legacyrestorestate.Ambiguous:
+		return fmt.Errorf("%w: %s", errLegacyRestorePending, report.Reason)
+	default:
+		return fmt.Errorf("%w: unsupported restore state", errLegacyRestorePending)
+	}
 }
 
 // AcquireLegacy follows the configured directory path, as legacy SQLite does.

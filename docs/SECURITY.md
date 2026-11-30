@@ -1,5 +1,10 @@
 # Security model
 
+The application reader pool opens SQLite with `mode=ro` on an encoded
+`file:` URI. Backup and recovery inspection also set `query_only`; a
+missing database is not recreated by inspection. These settings do not
+prevent SQLite from using WAL shared memory for an existing live database.
+
 Managed v2 backups export the database, available keys and authored current
 source only. The writer checks witness placement against backup roots and
 rejects witness aliases among archive inputs. Integrity checks are not
@@ -1241,3 +1246,11 @@ Managed restore removes route and webhook publications in the durable quarantine
 transaction before admission opens; a backed-up grant is not a fresh decision
 to expose a function publicly. Inspection and explicit CAS republication do
 not change SDK policy or target admission.
+
+Legacy restore validates manifest paths and database-supplied function
+identities before promotion. It rejects SQLite sidecars in archives and
+unexpected destination file types. Upload only stages the candidate. The
+boot resolver promotes it under the layout lock before opening SQLite; it
+refuses ambiguous state before serving. That lock does not fence external
+SQLite writers, old binaries, filesystem administrators, or prove power-loss
+durability.

@@ -383,9 +383,8 @@ export const runVacuum = () => apiClient.post('/system/vacuum')
 
 // uploadRestore POSTs the tarball as multipart/form-data with field name
 // `archive`. ?confirm=1 is mandatory — the backend rejects requests
-// without it as a guard against accidental clobber. On success the
-// caller should reload the page; the response body carries the next
-// step ({"status":"restored","next":"reload"}).
+// without it as a guard against accidental clobber. A successful response
+// confirms acceptance, not application ({"status":"restore_pending","next":"restart"}).
 export const uploadRestore = (file) => {
   const fd = new FormData()
   fd.append('archive', file)

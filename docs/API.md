@@ -703,7 +703,7 @@ The function's stderr from this invocation.
   actually existed: it used to count attempts, so 1000 unknown ids reported
   `{deleted: 1000, failed: 0}`.
 - `POST /api/v1/executions/{id}/replay` — replay a captured request.
-- `GET /api/v1/traces` and `GET /api/v1/traces/{id}` — list trace-wide summaries with opaque stable cursors and inspect the complete causal waterfall.
+- `GET /api/v1/traces` and `GET /api/v1/traces/{id}` — list trace-wide summaries with opaque stable cursors and inspect the complete causal waterfall. List cursors follow the earliest execution start and trace ID; the displayed start still belongs to the local root.
 - `GET /api/v1/functions/{id}/baseline` — return the function's trace baseline.
 - `GET /api/v1/activity` — list the operator activity feed. Filters:
   `source`, `q`, `status_min` (≥ n; use `400` for errors), `status_max`
@@ -762,7 +762,10 @@ REST route.
 
 KV keys must be non-empty UTF-8 up to 256 characters and values must be valid
 JSON up to 64 KiB. Internal SDK batches accept at most 100 operations and are
-atomic. For put/increment/CAS, omitted `ttl_seconds` preserves an existing
+atomic. `incr` counters are signed 64-bit integers: a stored value outside that
+range (whether a bare number or a JSON string) and a result that would overflow
+both return `409 KV_INCR_FAILED` and leave the entry's value, TTL and timestamps
+untouched. For put/increment/CAS, omitted `ttl_seconds` preserves an existing
 expiry (new keys remain persistent), zero clears expiry, a positive value sets
 or refreshes it, and a negative value returns `400 VALIDATION`.
 
@@ -778,6 +781,14 @@ The public jobs API below still requires ordinary operator authentication;
 legacy SDK tokens are not accepted.
 
 ## Jobs
+
+### Default-mode cron scheduling
+
+`PUT /api/v1/functions/{fn_id}/cron/{id}` returns the stored `next_run_at`.
+Payload-only edits and disables that leave the timetable unchanged preserve it,
+even if the scheduler advanced it concurrently. Expression or timezone changes
+and re-enables compute a new future occurrence. A create or reschedule that
+cannot produce a future occurrence returns `400 VALIDATION`.
 
 ### Opt-in cron IAM controls (normal router remains unchanged)
 
@@ -811,9 +822,17 @@ Unknown historic schedules quarantine. The dashboard distinguishes Enabled from
 current authority, and disables mutations on stale/failed snapshots. A conflict
 requires an explicit refresh/review; refresh never acknowledges a failed mutation.
 
-- `POST /api/v1/jobs` — enqueue a background job.
+- `POST /api/v1/jobs` — enqueue a background job. With an
+  `idempotency_key`, an enqueue inside the request's
+  `idempotency_window_seconds` (default `86400`) returns the stored job with
+  `"replayed": true` and `X-Idempotency-Replayed: true` instead of inserting.
+  Once the window has passed, the key is released for reuse; the historical
+  job keeps its payload, state and released key metadata.
 - `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` — list or inspect jobs.
-- `POST /api/v1/jobs/{id}/retry` — retry a failed job.
+- `POST /api/v1/jobs/{id}/retry` — reopen a failed job. A pending job is an
+  idempotent `200` no-op; a running or succeeded job returns `409 CONFLICT`.
+  Missing jobs return `404 NOT_FOUND`. Retrying a failed job resets attempts to
+  zero and waits for the next scheduler tick.
 - `DELETE /api/v1/jobs/{id}` — delete a job.
 
 ### Staged IAM jobs fixture (not normal serving API)
@@ -829,6 +848,8 @@ creator/operator provenance, creation revisions, admission revisions and an
 authority generation. Revisions/generation are decimal strings. List responses
 include advisory `async_controls: true` and `can_manage`; the server still
 reauthorizes each mutation. Enqueue rejects unknown origin/authority fields.
+Fixture idempotency is scoped by origin, creator and target; the normal queue's
+per-request window and key release above do not apply to it.
 
 Resume rechecks the original creator UUID/current target rights and only
 reactivates suspended pending work. Terminal/quarantined jobs are not reopened.
@@ -1026,7 +1047,11 @@ gates: a database-healthy instance remains HTTP 200 so a load balancer does not
 flap while the dashboard explains the reduced resource-limit mode.
 
 ### `GET /api/v1/system/metrics`
-Prometheus text format.
+Prometheus text format. Includes the SQLite WAL file length, filesystem
+available bytes, and the counts and elapsed time of explicit vacuum
+checkpoints. These samples do not run a checkpoint or report autocheckpoints.
+Includes attempt, error and elapsed-time counters for explicit SQLite commits
+by KV increment, compare-and-swap, and batch.
 
 ### `GET /api/v1/system/metrics.json`
 Structured metrics used by the dashboard. `latency_ms` contains p50/p95/p99
@@ -1069,6 +1094,18 @@ sample count over the same scrape interval, not by process uptime. Queue wait
 starts when the writer job is submitted for admission, so it can include
 waiting for a channel slot as well as SQL and commit time; it is not a
 SQLite-only execution timer.
+`orva_sqlite_pool_{max_open,open,in_use,idle}_connections` are gauges with
+`pool="read"` or `pool="write"`. For the same pools,
+`orva_sqlite_pool_waits_total` and `orva_sqlite_pool_wait_seconds_total`
+count connection requests that waited (including cancellations and timeouts)
+and cumulative time spent waiting for a Go database connection. They include all callers of the pool, not only
+asynchronous writes; they do not measure waits for locks inside SQLite.
+Collecting these pool metrics runs no SQL or checkpoint.
+`orva_sqlite_wal_bytes` and `orva_sqlite_filesystem_available_bytes` are
+filesystem gauges. `orva_sqlite_vacuum_checkpoint_total` counts issued vacuum
+checkpoints by `result="success"`, `"busy"`, or `"error"`.
+`orva_sqlite_vacuum_checkpoint_seconds_total` sums their elapsed time,
+including SQLite's busy wait. These counters exclude automatic checkpoints.
 The per-function `orva_pool_service_p95_ms` gauge and `service_p95_ms` in
 pool telemetry measure worker occupancy from successful acquire to release,
 including response processing and streaming. They exclude queue wait and
@@ -1089,10 +1126,23 @@ the firewall **reads** (`GET /firewall/rules`, `/firewall/status`,
 - `GET /api/v1/backup` — admin gzip-tar download. Managed mode returns v2
   (SQLite, available keys and current authored source; no host-bound stores
   or witness). Legacy mode keeps the existing archive format.
-- `POST /api/v1/restore` — legacy only. Managed v2 restore is
-  [offline](OPERATIONS.md#managed-mode-portable-recovery).
+- `POST /api/v1/restore` — legacy only. The upload must contain a standalone
+  SQLite snapshot, not a WAL-mode database or SQLite sidecars. Unsafe archive
+  paths and function identities return `400 BAD_ARCHIVE`; an incompatible live
+  layout or a live rollback journal returns `500 RESTORE_FAILED` before
+  promotion. HTTP 200 returns `{"status":"restore_pending","restore_id":"<uuid>","next":"restart"}`
+  after staging, not after application. Another restore in progress returns
+  `409 RESTORE_PENDING`. The daemon restarts and applies the archive before
+  opening the HTTP listener. Managed v2 restore is [offline](OPERATIONS.md#managed-mode-portable-recovery).
 - `GET /api/v1/system/storage` — inspect disk/database usage.
-- `POST /api/v1/system/vacuum` — compact the SQLite database.
+- `POST /api/v1/system/vacuum` — compact the SQLite database: one
+  `PRAGMA wal_checkpoint(TRUNCATE)` and `VACUUM` on the same connection. A
+  checkpoint blocked by an active reader returns `409 CHECKPOINT_BUSY` and
+  does not run `VACUUM`; a pass already running from any surface returns
+  `409 VACUUM_IN_PROGRESS`. Success returns `before_bytes`, `after_bytes`,
+  `freed_bytes` and `duration_ms`. File sizes describe the main database
+  during the pass; a later checkpoint may be needed to reflect compaction.
+  Request cancellation can interrupt the pass.
 - `GET|POST /api/v1/firewall/rules`
 - `PUT|DELETE /api/v1/firewall/rules/{rule_id}`
 - `POST /api/v1/firewall/resolve`

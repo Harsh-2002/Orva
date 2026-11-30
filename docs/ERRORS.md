@@ -71,7 +71,7 @@ session writers.
 | `VALIDATION_ERROR` | 400 | change-password: `old_password`/`new_password` missing, or the new password is under 8 characters | no — fix the request |
 | `BAD_MULTIPART` | 400 | backup restore: the multipart body could not be parsed | no — resend as `multipart/form-data` |
 | `MISSING_ARCHIVE` | 400 | backup restore: no `archive` part in the multipart body | no — attach the archive |
-| `BAD_ARCHIVE` | 400 | backup restore: the upload is not a valid Orva backup (bad gzip, corrupt DB, checksum mismatch) | no — upload an archive produced by `GET /api/v1/backup` |
+| `BAD_ARCHIVE` | 400 | backup restore: invalid archive (bad gzip, corrupt DB, checksum mismatch, unsafe paths or identities, a WAL-mode database or root-level `orva.db` sidecars) | no — upload an archive produced by `GET /api/v1/backup` |
 | `INCOMPATIBLE_FORMAT` | 400 | backup restore: the archive was written by an incompatible backup format version | no — restore it with the Orva version that wrote it |
 | `CONFIRM_REQUIRED` | 400 | backup restore without `?confirm=1`; the live database would be overwritten | no — repeat with `confirm=1` once you intend to replace the data |
 | `TOOL_NAME_COLLISION` | 400 | channel create/update: two bundled functions map to the same MCP tool name (e.g. `stripe-charge` and `stripe_charge`) | no — rename one function |
@@ -92,11 +92,12 @@ session writers.
 | `NOT_ACTIVE` | 409 / 503 | function status is `error` or `inactive` | no — redeploy or activate |
 | `ALREADY_SETUP` | 409 | onboarding after an admin user already exists | no — sign in instead |
 | `CONVERSATION_BUSY` | 409 | AI chat: another turn is already running in this conversation | yes — wait for it to finish, then retry |
-| `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while another VACUUM holds the lock | yes — retry shortly |
-| `KV_INCR_FAILED` | 409 | KV `incr` on a value that is not an integer | no — overwrite the key with a numeric value |
-| `CONFLICT` | 409 | `PUT /functions/{id}` name collision, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
+| `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while a compaction is already running on the instance, from any surface (REST, dashboard, CLI or MCP) | yes — retry shortly |
+| `KV_INCR_FAILED` | 409 | Invalid stored counter or result outside int64; neither changes the entry. REST also uses this code for storage errors. | inspect the message; correct the value or delta for a counter error |
+| `RESTORE_PENDING` | 409 | Another legacy restore is being prepared or is pending application | inspect the server log and wait for application; don't retry blindly |
+| `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
 | `IAM_DENIED` | 403 | Protected operation denied in the explicit IAM fixture, including jobs management without current admin/original-origin rights. Not a normal-serving IAM activation. | no — review current rights |
-| `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` could not checkpoint the WAL because another connection holds a read lock. Previously the checkpoint's busy result was discarded and VACUUM ran against a stale WAL. | yes — retry shortly |
+| `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` (and the MCP `system_vacuum` tool) could not checkpoint the WAL because another connection holds a read lock. It returns without running `VACUUM`; previously the checkpoint's busy result was discarded and `VACUUM` ran against a stale WAL. | yes — retry shortly |
 | `VERSION_GCD` | 410 | rollback or diff source is no longer retained; legacy responses can list surviving hashes in `details.available_hashes` | no — pick a retained deployment |
 | `INACTIVE` | 410 | inbound webhook trigger is disabled | no — enable the trigger |
 | `REQUEST_TRUNCATED` | 410 | replay: the captured request body was truncated at the configured cap, so a replay would not match the original | no |
@@ -116,7 +117,7 @@ session writers.
 | `DB_ERROR` | 500 | AI conversation store read/write failed | no — retry; if it persists, file a bug with `request_id` |
 | `NO_STREAM` | 500 | an AI SSE endpoint could not take over the response writer (a proxy/server that does not support streaming) | no — fix the proxy or use a streaming-capable path |
 | `BACKUP_FAILED` | 500 | creating the backup snapshot or tempfile failed | no — check disk space and the server log |
-| `RESTORE_FAILED` | 500 | restore failed after the archive was accepted (disk I/O, rename); the live database is left in place | no — check the server log and free space |
+| `RESTORE_FAILED` | 500 | restore preparation or acceptance failed; if the intent was published but its sync could not be confirmed, the server restarts to resolve it | no — inspect server logs and recovery state before retrying |
 | `VACUUM_FAILED` | 500 | checkpoint or `VACUUM` failed | yes — retry; if it persists, check free disk and open readers |
 | `BUILD_ERROR` | 500 | the deploy's build failed; the function is left in `error` status | no — check `/api/v1/deployments/<id>/logs` for the npm/pip error, fix, redeploy |
 | `WORKER_CRASHED` | 502 | on `POST /fn/{id}` and custom routes: adapter exited unexpectedly (`process.exit`, OOM-kill, syntax error in handler, or an older/manual nsjail host-policy setup). Replay reports this as `REPLAY_FAILED`; function-to-function and webhook paths as `INVOKE_FAILED` | no — inspect the execution log and sandbox health |

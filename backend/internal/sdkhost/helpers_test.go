@@ -195,7 +195,7 @@ func (d dbDriver) call(op, args string) reply {
 	case "incr":
 		var next int64
 		next, err = d.db.KVIncr(d.fn, a.Key, a.Delta, a.TTLSeconds)
-		if err != nil && strings.Contains(err.Error(), "not an integer") {
+		if errors.Is(err, database.ErrKVNotInteger) || errors.Is(err, database.ErrKVIncrOverflow) {
 			return reject(409, "KV_INCR_FAILED", err.Error())
 		}
 		result = map[string]any{"value": next}

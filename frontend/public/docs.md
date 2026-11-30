@@ -26,6 +26,13 @@
 > keys and current authored source, never the host witness or sealed stores.
 > Restore managed archives with the stopped server binary's `orva managed restore`
 > command; the legacy `POST /api/v1/restore` route is not mounted in managed mode.
+> Legacy restore accepts a standalone backup snapshot, not a WAL-mode database
+> or archived SQLite sidecars. Invalid archive paths or function identities
+> return `400 BAD_ARCHIVE`. An unexpected destination layout or a live rollback
+> journal is refused before promotion. HTTP 200 with `status: "restore_pending"`
+> means the archive was accepted, not applied; `409 RESTORE_PENDING` means
+> another request is in progress. Legacy startup applies the archive under the
+> layout lock before SQLite opens, and retains displaced files for recovery.
 > Use `tools/list` to discover the tools available to your MCP credential.
 > An all-permissions key sees 73 tools on the normal server and 82 on this
 > composition; read-only keys see 28 and 25 respectively. This composition also
@@ -39,6 +46,8 @@
 > `kv_cas`. Tools recheck the operator's current credential and required tier
 > at tool entry. They access stored values by function name or UUID, including
 > for inactive functions, without running code or granting SDK permissions.
+> The `kv_incr` tool treats an omitted or zero delta as `1`; it rejects
+> invalid stored counters and signed 64-bit overflow without writing.
 > Managed outbound webhook REST routes under `/api/v1/webhooks` require `read`
 > for GET and `write` for other methods. See [Webhooks](#webhooks) for delivery limits.
 > Managed runtime and syscall inventory use the same read tier as legacy.
@@ -438,11 +447,11 @@ handler/reply work to 64 calls per channel and disconnects a stalled reader.
 
 Surface, as of v0.7:
 
-- **`kv`** — `get` / `put` / `delete` / `list(cursor)` / `getMany` / `putMany` / `deleteMany` / `incr` / `cas`. Per-function namespace, optional TTL, all-or-nothing batch ops, atomic counter & CAS. Keys are non-empty UTF-8 up to 256 characters; JSON values are capped at 64 KiB; batches are capped at 100 operations.
+- **`kv`** — `get` / `put` / `delete` / `list(cursor)` / `getMany` / `putMany` / `deleteMany` / `incr` / `cas`. Per-function namespace, optional TTL, all-or-nothing batch ops, atomic signed-64-bit counter & CAS; `incr` refuses a stored value outside int64 or a result that would overflow. Keys are non-empty UTF-8 up to 256 characters; JSON values are capped at 64 KiB; batches are capped at 100 operations.
 - **`invoke(name, payload, {timeoutMs})`** — synchronous F2F call with `{statusCode, headers, body}` envelope. 8-deep call cap.
 - **`invokeStream(name, payload, {timeoutMs})`** — same, but yields `Uint8Array` chunks via `for await`.
 - **`jobs.enqueue(name, payload, {idempotencyKey, maxAttempts, scheduledAt})`** — durable background queue with built-in dedup.
-- **`crons.upsert(name, schedule, {payload, timezone, enabled})`** — declare a cron schedule from the function body itself. Must be called from **inside** your handler and awaited; calling it at module scope returns `403 SDK_SCOPE_VIOLATION`. A function may declare at most 25 schedules.
+- **`crons.upsert(name, schedule, {payload, timezone, enabled})`** — declare a cron schedule from the function body itself. Must be called from **inside** your handler and awaited; calling it at module scope returns `403 SDK_SCOPE_VIOLATION`. A function may declare at most 25 schedules. Re-registering the same enabled timetable preserves its current `next_run_at`; changing the schedule/timezone or re-enabling it recomputes a future occurrence.
 - **`trace.span(name, fn, attrs?)`** — wrap a code block as a child span; durations land in the trace waterfall.
 - **`log.{debug,info,warn,error}(msg, fields?)`** — structured logs surfaced in the dashboard Logs lane.
 - **`context`** — frozen view of `functionId`, `executionId`, `traceId`, `spanId`, `callDepth`, `timeoutMs`, `memoryMb`, `sdkVersion`. `timeoutMs` is the function's configured timeout (from `ORVA_TIMEOUT_MS`), also reachable as `getRemainingTimeInMillis()` / `get_remaining_time_in_millis()` on the handler's context argument.
@@ -653,7 +662,9 @@ def handler(event):
     body = json.loads(event["body"] or "{}")
     # Same idempotency_key inside the window returns the existing job
     # id instead of enqueuing again. Useful for webhook handlers that
-    # may be retried by the source.
+    # may be retried by the source. The window is this request's
+    # (default 86400s); once it passes, the key can be reserved again
+    # and the old job stays in history with its payload and status.
     res = jobs.enqueue(
         "send-welcome-email",
         {"to": body["email"]},
@@ -818,7 +829,7 @@ curl -X POST {{ORIGIN}}/api/v1/functions/<function_id>/cron \
 
 ### Cron — Toggle / edit
 
-> PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. next_run_at is recomputed on expr changes.
+> PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. A payload-only edit, or a disable with no expression/timezone change, preserves the stored next_run_at; expression/timezone changes and re-enabling recompute a future time.
 
 ```bash
 # pause
@@ -852,6 +863,23 @@ curl -X DELETE {{ORIGIN}}/api/v1/functions/<function_id>/cron/<019df210-7b00-7e0
 > the function with `x-orva-trigger: cron` and
 > `x-orva-cron-id: <uuid>` on the event headers, so user code can
 > branch on origin.
+>
+> **Scheduling guarantees (default scheduler).** The due occurrence is claimed
+> and `next_run_at` is advanced in one committed write before user code is
+> dispatched. The claim matches the stored occurrence and configuration
+> revision observed by the tick, so an edit that lands before the claim
+> prevents dispatch with stale configuration. A payload-only edit can delay a
+> due occurrence to a later tick, when it runs with the new payload.
+> A payload-only edit, or a disable that leaves the
+> expression/timezone unchanged, preserves the current stored `next_run_at`,
+> and edit responses return the occurrence actually stored;
+> expression/timezone changes and re-enables deliberately recompute a future
+> time. Completion records only the outcome and never rewrites the schedule. A
+> crash after the claim but before or during dispatch can
+> consume the occurrence without producing a run; there is no exactly-once or
+> power-loss guarantee. On startup, a `next_run_at` already in the past is
+> moved to the next future time without replaying the missed occurrence. The
+> opt-in managed/IAM scheduler is separate and unchanged.
 
 ---
 
@@ -1436,7 +1464,7 @@ Secrets are stored encrypted at rest, decrypted only into the worker environment
 Every function has the `orva` module pre-installed — zero install, zero config — but you MUST import it: `import orva` in Python, `const orva = require('orva')` in Node. Without the import the handler dies with NameError / ReferenceError: orva is not defined. Enable the function's `sdk` permission for SDK-dependent code. Current adapters route permitted SDK operations over an inherited per-worker socket channel, which works in `network_mode: "none"`; SDK calls fail closed when the channel is absent; refresh incompatible installed adapters. External network calls made by the function still require `network_mode: "egress"`. Core primitives:
 
 ## orva.kv — per-function key/value store on SQLite
-Per-function namespace enforced by the host-bound worker channel identity; caller identity never comes from an unverified request header. Keys never collide across functions. TTL is optional: omit it to preserve an existing expiry (new keys are persistent), pass 0 to clear expiry, or pass a positive value to set/refresh it; negative values are rejected. Expiry is filtered at read time and swept every 5 minutes. Values must be valid JSON and are capped at 64 KiB; keys must be non-empty UTF-8 and are capped at 256 characters. Batches are all-or-nothing and capped at 100 operations. Use for: caches, idempotency keys, rate-limit counters, light session state, feature flags, last-seen markers. NOT a primary database, NOT a queue, NOT for blob storage.
+Per-function namespace enforced by the host-bound worker channel identity; caller identity never comes from an unverified request header. Keys never collide across functions. TTL is optional: omit it to preserve an existing expiry (new keys are persistent), pass 0 to clear expiry, or pass a positive value to set/refresh it; negative values are rejected. Expiry is filtered at read time and swept every 5 minutes. Values must be valid JSON and are capped at 64 KiB; keys must be non-empty UTF-8 and are capped at 256 characters. Batches are all-or-nothing and capped at 100 operations. Counters are signed 64-bit integers: `kv.incr` rejects a stored value outside int64, or a result that would overflow, with `KV_INCR_FAILED` (status 409, raised as `OrvaError`) and leaves the entry unchanged. Use for: caches, idempotency keys, rate-limit counters, light session state, feature flags, last-seen markers. NOT a primary database, NOT a queue, NOT for blob storage.
 
   Python:
     from orva import kv
@@ -1531,7 +1559,8 @@ enable never substitute for resume.
 
 **Internal IAM jobs fixture only:** normal serving IAM remains off. The opt-in
 fixture records host-only function/operator provenance and scopes idempotency by
-origin, creator and target UUID. Delayed attempts and retries recheck current
+origin, creator and target UUID; the normal queue's per-request window and key
+release do not apply to it. Delayed attempts and retries recheck current
 standing grants/target acceptance, then the actual acquired worker generation.
 Authorization denial suspends without spending an attempt. Regrant alone does
 not resume work. Admin-only `resume_job` / `orva jobs resume <id>` explicitly
@@ -1539,7 +1568,14 @@ revalidates one suspended pending job; terminal/quarantined jobs are not reopene
 Fixture enqueue/retry/delete are also admin-only; reads remain read-only.
 Retry never elevates function work into operator work. These controls are not
 registered in normal serving; cron/adoption/restore are outside this slice.
-Fire-and-forget. Producer returns immediately; worker runs async on the same pool. Backed by SQLite; survives orvad restart. Failed jobs retry with exponential backoff in SECONDS (attempt 1 → 2s, 2 → 4s, 3 → 8s, …), capped at 1h, up to max_attempts, then move to "failed" terminal state (visible on the Jobs page; emits a job.failed webhook).
+Fire-and-forget. The producer does not wait for execution. Jobs run asynchronously on the same pool and persist in SQLite. Failed attempts use exponential backoff (2s, 4s, 8s, …), capped at 1h, until `max_attempts`.
+
+In default mode, Retry reopens failed jobs. Pending jobs return 200 without
+changing their schedule or attempts; running and succeeded jobs return
+409 `CONFLICT`. Only the current claim can complete the job and publish its
+terminal event. Abandoned jobs are eligible for recovery after 30 minutes;
+the scheduler does not reclaim attempts it still owns. A restart can
+repeat a handler's side effects if its outcome was not recorded.
 
   Python:
     from orva import jobs
@@ -1574,7 +1610,7 @@ Cron-fired invocations arrive with these event headers — branch on them for dr
   x-orva-trigger: "cron"
   x-orva-cron-id: "<uuid>"
 
-The scheduler is in-process (no external service), drift < 1s, survives restart, hot-reloads on edit. Failed cron runs emit a cron.failed webhook.
+The default scheduler runs in-process and checks for due occurrences every 30 seconds. It claims the exact occurrence before dispatch and records the outcome afterwards. A concurrent payload edit can delay dispatch until a later tick; a crash after the claim can consume the occurrence without a run. Payload-only edits and timetable-unchanged disables preserve `next_run_at`; expression/timezone changes and re-enables recompute a future time. Failed cron runs emit a `cron.failed` webhook after the outcome is recorded.
 </schedules>
 
 <webhooks>
@@ -1979,8 +2015,9 @@ failures.
 - `GET /api/v1/traces/{id}` — full span tree as JSON. Pair with `list_traces` / `get_trace` MCP tools for AI agents.
 - `GET /api/v1/functions/{id}/baseline` — current P95/P99/mean for a function.
 
-Trace-list pagination uses an opaque `next_cursor` over the stable
-`(started_at, trace_id)` order. Pass it back as `before`; timestamp-only legacy
+Trace-list pagination uses an opaque `next_cursor` over the earliest
+execution start and trace ID, not the displayed local root's start.
+Pass it back as `before`; timestamp-only legacy
 cursors are temporarily accepted. Summaries include `span_count`,
 `error_count`, `cold_start_count`, and (for W3C roots)
 `external_parent_span_id`.
@@ -2148,6 +2185,27 @@ orva webhooks inbound create order-handler --name stripe-orders --format hmac_sh
 
 #### System health, metrics, vacuum
 
+`GET /metrics` includes `orva_sqlite_pool_{max_open,open,in_use,idle}_connections`,
+`orva_sqlite_pool_waits_total`, and `orva_sqlite_pool_wait_seconds_total`
+for `pool="read"` and `pool="write"`. Wait metrics measure connection
+acquisition, including canceled waits, not SQLite lock or commit time.
+The pool samples run no SQL.
+
+`orva_sqlite_wal_bytes` is the WAL file length (zero when absent);
+`orva_sqlite_filesystem_available_bytes` is available space on the database
+directory filesystem. Unavailable readings are omitted.
+`orva_sqlite_vacuum_checkpoint_total{result="success|busy|error"}` and
+`orva_sqlite_vacuum_checkpoint_seconds_total` count and time issued vacuum
+checkpoints, including SQLite's busy wait but excluding pool acquisition and
+compaction. A scrape neither runs nor measures automatic checkpoints.
+
+`orva_kv_commit_attempts_total`, `orva_kv_commit_errors_total`, and
+`orva_kv_commit_seconds_total` cover explicit transaction commit calls for
+`operation="incr"`, `"cas"`, and `"batch"`. These counters exclude pool waits,
+statements, rollbacks before commit, and autocommit KV puts and deletes.
+Elapsed time includes SQLite waits and any driver cleanup during the commit
+call. Treat it separately from whole-operation and async writer timings.
+
 ```bash
 orva system health        # daemon + DB; inspect sandbox.warnings as well
 orva system metrics       # JSON metrics snapshot
@@ -2158,6 +2216,11 @@ orva activity                          # last 50 activity rows
 orva activity --follow                 # live feed (Ctrl-C)
 orva activity --source mcp --limit 200 # MCP-only, last 200
 ```
+
+`system vacuum` checkpoints the WAL and then compacts. If a reader holds the
+WAL busy, it exits with `CHECKPOINT_BUSY` and does not compact; retry shortly.
+Only one pass runs at a time across the CLI, dashboard, REST API and MCP tool
+(`VACUUM_IN_PROGRESS`).
 
 `system health` includes `sandbox.user_namespace` (`enabled` or
 `capability_fallback`), `sandbox.resource_limits` (`cgroup_v2` or

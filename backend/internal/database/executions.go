@@ -381,11 +381,8 @@ func (db *Database) GetExecution(id string) (*Execution, error) {
 // by (started_at, id) so tied timestamps remain deterministic. Backed by
 // idx_executions_trace_started.
 func (db *Database) ListByTraceID(traceID string) ([]*Execution, error) {
-	rows, err := db.read.Query(
-		"SELECT "+executionSelectColumns+` FROM executions WHERE trace_id = ?
-		 ORDER BY julianday(replace(started_at, ' +0000 UTC', 'Z')) ASC, id ASC`,
-		traceID,
-	)
+	q, args := listByTraceIDQuery(traceID)
+	rows, err := db.read.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -400,6 +397,14 @@ func (db *Database) ListByTraceID(traceID string) ([]*Execution, error) {
 		execs = append(execs, exec)
 	}
 	return execs, rows.Err()
+}
+
+// listByTraceIDQuery is the single builder for the trace-detail statement, so
+// the opt-in history benchmark can plan and time the exact query production
+// runs.
+func listByTraceIDQuery(traceID string) (string, []any) {
+	return "SELECT " + executionSelectColumns + ` FROM executions WHERE trace_id = ?
+		 ORDER BY julianday(replace(started_at, ' +0000 UTC', 'Z')) ASC, id ASC`, []any{traceID}
 }
 
 // TraceSummary is one trace-wide row for the trace list. Root* identifies the
@@ -421,6 +426,7 @@ type TraceSummary struct {
 	SpanCount            int
 	ErrorCount           int
 	ColdStartCount       int
+	cursorStartedAt      string
 }
 
 type ListTraceSummariesParams struct {
@@ -437,9 +443,39 @@ type ListTraceSummariesParams struct {
 
 // ListTraceSummaries aggregates status, timing, outliers, and counts across
 // every execution and user span in each trace. The stable sort/cursor is
-// (started_at DESC, trace_id DESC). Function filtering matches any execution
+// (earliest execution start DESC, trace_id DESC). Function filtering matches any execution
 // in the trace by exact immutable id or exact current function name.
 func (db *Database) ListTraceSummaries(p ListTraceSummariesParams) ([]TraceSummary, error) {
+	q, args := traceSummariesQuery(p)
+
+	rows, err := db.read.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var summaries []TraceSummary
+	for rows.Next() {
+		var s TraceSummary
+		var outlier int
+		if err := rows.Scan(
+			&s.TraceID, &s.RootSpanID, &s.RootFunctionID, &s.FunctionName,
+			&s.ExternalParentSpanID, &s.Trigger, &s.StartedAt, &s.DurationMS,
+			&s.Status, &s.StatusCode, &outlier, &s.SpanCount, &s.ErrorCount,
+			&s.ColdStartCount, &s.cursorStartedAt,
+		); err != nil {
+			return nil, err
+		}
+		s.IsOutlier = outlier == 1
+		summaries = append(summaries, s)
+	}
+	return summaries, rows.Err()
+}
+
+// traceSummariesQuery is the single builder for the trace-list statement. It
+// is split out so the opt-in history benchmark can plan and time the exact
+// production SQL against a scratch index.
+func traceSummariesQuery(p ListTraceSummariesParams) (string, []any) {
 	if p.Limit <= 0 || p.Limit > 200 {
 		p.Limit = 50
 	}
@@ -511,7 +547,8 @@ func (db *Database) ListTraceSummaries(p ListTraceSummariesParams) ([]TraceSumma
 		SELECT trace_id, root_span_id, root_function_id, function_name,
 			external_parent_span_id, trigger, started_at, duration_ms,
 			status, status_code, is_outlier, span_count, error_count,
-			cold_start_count
+			cold_start_count,
+			COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', started_jd), '')
 		FROM summaries
 		WHERE 1=1`
 	args := []any{}
@@ -553,29 +590,7 @@ func (db *Database) ListTraceSummaries(p ListTraceSummariesParams) ([]TraceSumma
 	}
 	q += " ORDER BY started_jd DESC, trace_id DESC LIMIT ?"
 	args = append(args, p.Limit)
-
-	rows, err := db.read.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var summaries []TraceSummary
-	for rows.Next() {
-		var s TraceSummary
-		var outlier int
-		if err := rows.Scan(
-			&s.TraceID, &s.RootSpanID, &s.RootFunctionID, &s.FunctionName,
-			&s.ExternalParentSpanID, &s.Trigger, &s.StartedAt, &s.DurationMS,
-			&s.Status, &s.StatusCode, &outlier, &s.SpanCount, &s.ErrorCount,
-			&s.ColdStartCount,
-		); err != nil {
-			return nil, err
-		}
-		s.IsOutlier = outlier == 1
-		summaries = append(summaries, s)
-	}
-	return summaries, rows.Err()
+	return q, args
 }
 
 type traceCursor struct {
@@ -587,8 +602,20 @@ type traceCursor struct {
 // EncodeTraceCursor returns an opaque, URL-safe cursor for the stable trace
 // ordering tuple. It deliberately omits padding so it stays query-string safe.
 func EncodeTraceCursor(startedAt time.Time, traceID string) string {
+	return encodeTraceCursor(startedAt.Format(time.RFC3339Nano), traceID)
+}
+
+// Cursor encodes the SQL ordering timestamp without changing the root timestamp shown to callers.
+func (s TraceSummary) Cursor() string {
+	if s.cursorStartedAt == "" {
+		return EncodeTraceCursor(s.StartedAt, s.TraceID)
+	}
+	return encodeTraceCursor(s.cursorStartedAt, s.TraceID)
+}
+
+func encodeTraceCursor(startedAt, traceID string) string {
 	payload, _ := json.Marshal(traceCursor{
-		Version: 1, StartedAt: startedAt.Format(time.RFC3339Nano), TraceID: traceID,
+		Version: 1, StartedAt: startedAt, TraceID: traceID,
 	})
 	return base64.RawURLEncoding.EncodeToString(payload)
 }

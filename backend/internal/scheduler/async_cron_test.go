@@ -149,11 +149,16 @@ func TestCronOptOutAndExplicitNilDoNotReadStagedSchema(t *testing.T) {
 	if !got.NextRunAt.Equal(*before) || got.LastRunAt != nil {
 		t.Fatal("disabled fixture advanced schedule")
 	}
-	// Legacy error persistence remains active with the option omitted.
+	// Legacy error persistence remains active with the option omitted. Fetch
+	// the row the way the legacy due query does so it carries the exact
+	// observed occurrence and config revision the claim fences on.
 	legacy := New(s.db, nil, t.TempDir(), nil)
-	invalid := c.CronSchedule
+	invalid, err := s.db.GetCronSchedule(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	invalid.CronExpr = "invalid"
-	legacy.fireCron(t.Context(), &invalid)
+	legacy.fireCron(t.Context(), invalid)
 	got, err = s.db.GetAsyncCron(t.Context(), c.ID)
 	if err != nil {
 		t.Fatal(err)

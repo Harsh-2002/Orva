@@ -262,12 +262,30 @@ func TestManagedObservabilitySurfaces(t *testing.T) {
 	}
 	// Probes and scrapers need no credential, matching the legacy router.
 	f.expect(http.MethodGet, "/api/v1/system/health", "", "", http.StatusOK)
-	f.expect(http.MethodGet, "/metrics", "", "", http.StatusOK)
+	scrape := f.expect(http.MethodGet, "/metrics", "", "", http.StatusOK).Body.String()
+	for _, sample := range []string{
+		`orva_sqlite_pool_waits_total{pool="read"} `,
+		`orva_sqlite_pool_max_open_connections{pool="write"} 1` + "\n",
+	} {
+		if !strings.Contains(scrape, sample) {
+			t.Errorf("managed scrape missing %s", sample)
+		}
+	}
 	// Storage and vacuum are admin-only.
 	for _, op := range [][2]string{{http.MethodGet, "/api/v1/system/storage"}, {http.MethodPost, "/api/v1/system/vacuum"}} {
 		f.expect(op[0], op[1], reader, "", http.StatusForbidden)
 		f.expect(op[0], op[1], "", "", http.StatusUnauthorized)
 		f.expect(op[0], op[1], admin, "", http.StatusOK)
+	}
+	scrape = f.expect(http.MethodGet, "/metrics", "", "", http.StatusOK).Body.String()
+	for _, sample := range []string{
+		"orva_sqlite_wal_bytes ",
+		"orva_sqlite_filesystem_available_bytes ",
+		"orva_sqlite_vacuum_checkpoint_total{result=\"success\"} 1\n",
+	} {
+		if !strings.Contains(scrape, "\n"+sample) {
+			t.Errorf("managed scrape missing %s", sample)
+		}
 	}
 	managedMust(t, f.db.DeleteAPIKey(revokedID))
 	for _, path := range reads {

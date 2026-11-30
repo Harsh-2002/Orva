@@ -40,6 +40,11 @@ the restore; do not use the legacy route writer.
 
 Only the managed boot path uses `workloadrecovery` and the managed scheduler.
 The normal migration path and public legacy restore routes remain separate.
+For legacy restore input and destination requirements, see
+[Backup and restore](OPERATIONS.md#backup-and-restore).
+Legacy archive promotion happens before the HTTP listener starts. Allow time
+for it in startup health checks and stop automatic restart loops on exit 78
+before inspecting recovery state.
 See [fresh provisioning and shutdown](OPERATIONS.md#fresh-managed-provisioning).
 See [the opt-in recovery contract](../backend/internal/workloadrecovery/README.md).
 

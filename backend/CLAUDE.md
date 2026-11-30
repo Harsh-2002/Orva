@@ -402,6 +402,10 @@ Auth middleware only runs on paths starting with `/api/`. Everything else (`/fn/
 
 SQLite WAL mode. All migrations in `internal/database/migrations.go` — additive only. `VACUUM INTO` produces consistent backup snapshots without a write lock.
 
+The reader pool uses SQLite `file:` URIs with `mode=ro`; only the writer
+sets journal mode. Backup inspection opens additionally set `query_only`.
+Snapshot creation still uses the writer and is not an inspection open.
+
 `scrubChatCredentials` (`ai_credential_scrub.go`, run from `Migrate()` after the
 orphan reclaim) is the third explicit rewrite carve-out, best effort: one-shot
 behind `chat_credential_scrub_done`, hard-bounded per boot on rows read and

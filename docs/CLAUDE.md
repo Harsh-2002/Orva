@@ -30,6 +30,7 @@ execute it.**
 | `OPERATIONS.md` | Day-2 ops: backup/restore, VACUUM, log rotation, upgrades |
 | `RUNTIMES.md` | Per-runtime handler contract, streaming (generators/async iterables), TypeScript |
 | `SECURITY.md` | Threat model, nsjail sandbox isolation, per-sandbox egress policy (nsjail NSTUN), credentials at the request boundary |
+| `STORAGE_DURABILITY.md` | Acknowledgement points for invocations, SQLite mutations, and restore; WAL sync and recovery limits |
 | `SUPPORT.md` | Support matrix — distros, kernels, container runtimes |
 | `TESTING.md` | End-to-end verification guide — bring-up, the four testing layers, real user journeys with expected output, negative testing, writing a new test, triage, CI reproduction |
 | `TRACING.md` | Causal trace model, propagation, W3C interop, outlier detection |

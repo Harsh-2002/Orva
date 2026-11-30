@@ -66,7 +66,8 @@ var systemVacuumCmd = &cobra.Command{
 	Short: "Compact the SQLite database (VACUUM)",
 	Long: `Run PRAGMA wal_checkpoint(TRUNCATE) followed by VACUUM on orva.db. Holds an
 exclusive lock for the duration; writes are blocked until it returns. Prints
-freed bytes on success.
+freed bytes on success. If an active reader blocks the WAL checkpoint it exits
+with CHECKPOINT_BUSY without compacting; retry shortly.
 
   orva system vacuum`,
 	Args: cobra.NoArgs,

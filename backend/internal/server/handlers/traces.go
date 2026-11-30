@@ -194,7 +194,7 @@ func (h *TracesHandler) ListTraces(w http.ResponseWriter, r *http.Request) {
 	var nextCursor string
 	if len(summaries) == limit && len(summaries) > 0 {
 		last := summaries[len(summaries)-1]
-		nextCursor = database.EncodeTraceCursor(last.StartedAt, last.TraceID)
+		nextCursor = last.Cursor()
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"traces":      out,

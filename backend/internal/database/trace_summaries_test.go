@@ -124,3 +124,35 @@ func TestTraceCursorContinuityWithTiedTimestamps(t *testing.T) {
 		t.Fatal("expected malformed cursor rejection")
 	}
 }
+
+func TestTraceCursorUsesAggregateStartNotDisplayedRoot(t *testing.T) {
+	db := newTestDB(t)
+	insertTraceTestFunction(t, db, "fn_cursor", "cursor")
+	start := time.Date(2026, 8, 11, 11, 0, 0, 0, time.UTC)
+	insertTraceExecution(t, db, "root", "fn_cursor", "trace_b", "root", "external", "success", start.Add(240*time.Millisecond), 10, false, false)
+	insertTraceExecution(t, db, "child", "fn_cursor", "trace_b", "child", "root", "success", start.Add(250*time.Millisecond), 10, false, false)
+	if _, err := db.write.Exec(`UPDATE executions SET started_at='2026-08-11 11:00:00.123' WHERE id='child'`); err != nil {
+		t.Fatal(err)
+	}
+	insertTraceExecution(t, db, "peer", "fn_cursor", "trace_a", "peer", "", "success", start.Add(123*time.Millisecond), 10, false, false)
+
+	first, err := db.ListTraceSummaries(ListTraceSummariesParams{Limit: 1})
+	if err != nil || len(first) != 1 || first[0].TraceID != "trace_b" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	if !first[0].StartedAt.Equal(start.Add(240 * time.Millisecond)) {
+		t.Fatal("displayed start no longer describes the local root")
+	}
+	cursor := first[0].Cursor()
+	before, id, legacy, err := DecodeTraceCursor(cursor)
+	if err != nil || legacy {
+		t.Fatalf("decode next cursor: %v (legacy=%v)", err, legacy)
+	}
+	if before != "2026-08-11T11:00:00.123Z" || id != "trace_b" {
+		t.Fatalf("cursor = (%q, %q), want earliest execution start and trace_b", before, id)
+	}
+	second, err := db.ListTraceSummaries(ListTraceSummariesParams{Limit: 1, BeforeStartedAt: before, BeforeTraceID: id})
+	if err != nil || len(second) != 1 || second[0].TraceID != "trace_a" {
+		t.Fatalf("second page = %+v, %v", second, err)
+	}
+}

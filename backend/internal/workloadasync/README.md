@@ -63,6 +63,15 @@ the row or original creator/target UUID is gone. Same-name recreation cannot
 authorize the old identity. Changing target-deletion retention requires separate
 design/verification, not a destructive migration hidden here.
 
+**Separate review item: managed completion is still unfenced.** The legacy
+scheduler slice now mints an opaque per-claim token and CAS-fences legacy
+completion, requeue, and retry. The opt-in managed path deliberately keeps its
+existing behavior in this slice: `ClaimAsyncJob` does not mint a legacy token,
+and managed finalization still calls the by-id `MarkJobSuccess` /
+`MarkJobFailure` helpers. Extending claim-generation fencing to managed work
+(and deciding how it composes with authority generation) remains a separate
+review item rather than being inferred here.
+
 Payload is capped at 1 MiB, idempotency keys at 256 UTF-8 bytes, retry budget at
 100 and the idempotency window at seven days. Reasons use a closed bounded set.
 Waiting/admitted operations share the Authority's bounded registration budget.

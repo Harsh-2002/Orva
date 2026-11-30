@@ -597,6 +597,12 @@ PRAGMA foreign_keys = ON;
 		// orvad process timezone. UTC default keeps legacy rows behaving
 		// identically to before this migration.
 		"ALTER TABLE cron_schedules ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'",
+		// Default-scheduler claim fence, independent of the managed
+		// config_revision/authority columns. Every legacy config writer
+		// increments the revision; claim and boot fixup match it plus the exact
+		// stored next_run_at. The token fences stale completions.
+		"ALTER TABLE cron_schedules ADD COLUMN legacy_config_revision INTEGER NOT NULL DEFAULT 1 CHECK(legacy_config_revision > 0)",
+		"ALTER TABLE cron_schedules ADD COLUMN legacy_claim_token TEXT NOT NULL DEFAULT ''",
 		// v0.4 A3: pointer back to the original execution when this row
 		// was created via POST /api/v1/executions/{id}/replay. NULL on
 		// the first-class invocation; non-NULL on every replay.
@@ -755,6 +761,21 @@ PRAGMA foreign_keys = ON;
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_idempotency
 			ON jobs(function_id, idempotency_key)
 			WHERE idempotency_key IS NOT NULL`,
+
+		// A legacy idempotency reservation that falls outside a later
+		// request's window is released by moving its key here and clearing
+		// idempotency_key, so the unique index above admits a new row
+		// without discarding the historical job's key metadata.
+		"ALTER TABLE jobs ADD COLUMN released_idempotency_key TEXT",
+
+		// Legacy job executions are fenced by an opaque token minted when the
+		// row is claimed. It is cleared on every transition back to pending and
+		// on terminal completion, so a stale attempt cannot report the outcome
+		// of a retry or a reclaimed claim. Managed jobs leave it NULL.
+		"ALTER TABLE jobs ADD COLUMN claim_token TEXT",
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_claim_token
+			ON jobs(claim_token)
+			WHERE claim_token IS NOT NULL`,
 
 		// v0.6 SDK upgrade: user-defined spans. The existing invariant
 		// "one execution = one row in executions" stays — user_spans is

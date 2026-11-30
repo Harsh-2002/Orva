@@ -412,6 +412,9 @@
             <code class="doc-chip">put / get / delete / list</code>
             <p class="mt-1.5 text-foreground-muted">
               Per-function namespace on SQLite, optional TTL.
+              <code class="doc-chip">incr</code> rejects invalid stored counters
+              and signed 64-bit overflow without changing the entry. For exact results in Node and
+              TypeScript, stay within JavaScript's safe integer range.
             </p>
           </div>
         </div>
@@ -433,7 +436,8 @@
           <div class="doc-card-body">
             <code class="doc-chip">jobs.enqueue(name, payload)</code>
             <p class="mt-1.5 text-foreground-muted">
-              Fire-and-forget; persisted; retried with exp backoff.
+              Fire-and-forget; persisted; retried with exp backoff. Retry reopens
+              only a failed job; pending is a no-op.
             </p>
           </div>
         </div>
@@ -561,6 +565,25 @@
         and
         <code class="doc-chip">x-orva-cron-id: &lt;uuid&gt;</code>
         on the event headers, so user code can branch on origin.
+      </Callout>
+
+      <Callout
+        :icon="CalendarClock"
+        title="Scheduling guarantees"
+      >
+        The default scheduler claims the exact due occurrence and advances
+        <code class="doc-chip">next_run_at</code>
+        before running user code. An edit that lands before the claim
+        prevents dispatch with stale configuration. A payload-only edit can
+        delay a due occurrence to a later tick, when it uses the new payload.
+        Payload-only edits, and disables that leave the timetable unchanged,
+        preserve the stored
+        <code class="doc-chip">next_run_at</code>; expression/timezone changes
+        and re-enables recompute a future time, and edit responses return the
+        occurrence actually stored. Completion records only the outcome and
+        never rewrites the schedule. A crash after the claim can consume the
+        occurrence without a run; there is no exactly-once guarantee. The
+        opt-in managed/IAM scheduler is separate.
       </Callout>
     </section>
 
@@ -1100,9 +1123,9 @@
       <p class="doc-prose">
         Trace-list status, duration, outlier state, and span/error/cold-start
         counts cover the complete trace. Pagination uses an opaque
-        <code class="doc-chip">next_cursor</code> over the stable
-        <code class="doc-chip">(started_at, trace_id)</code> order; pass it back
-        as <code class="doc-chip">before</code>.
+        <code class="doc-chip">next_cursor</code> ordered by the earliest
+        execution start and trace ID. The displayed start is still the local
+        root's start. Pass the cursor back as <code class="doc-chip">before</code>.
       </p>
     </section>
 
@@ -1187,6 +1210,11 @@
             to rebuild it into a fresh local Owner. The destination needs
             access to any npm or pip registries used by the source. Review
             restored permissions before re-enabling protected work.
+          </p>
+          <p class="doc-lede">
+            For legacy restore, use an Orva backup archive, not a raw SQLite
+            database or WAL files. The upload stages the archive; Orva applies
+            it on restart before serving requests. Keep a separate recovery copy.
           </p>
         </div>
       </div>
@@ -1767,7 +1795,7 @@ const cronTabs = computed(() => [
   {
     label: 'Toggle / edit',
     lang: 'bash',
-    note: 'PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. next_run_at is recomputed on expr changes.',
+    note: 'PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. A payload-only edit, or a disable with no expression/timezone change, preserves the stored next_run_at; expression/timezone changes and re-enabling recompute a future time.',
     code: `# pause
 curl -X PUT ${origin.value}/api/v1/functions/<function_id>/cron/<cron_id> \\
   -H 'X-Orva-API-Key: <YOUR_KEY>' \\

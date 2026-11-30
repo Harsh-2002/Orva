@@ -43,6 +43,8 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Fixed
 
+- Default-mode jobs can reuse an idempotency key after the enqueue request's
+  window expires, without deleting the historical job.
 - Dashboard setup lets API-first operators enter an existing admin API key
   when the server requires proof of control. Fresh installs still need no key.
 - Default serving reports its mode to the dashboard without an expected 404.
@@ -59,6 +61,40 @@ unreleased range, and the sections below as the record for everything before it.
   the same command without approving permissions.
 - Compare deployments in managed mode now reads retained sealed source in the
   dashboard and `orva diff`, without installing or approving either version.
+- The Chat/MCP `system_vacuum` tool now reads the WAL checkpoint's busy result
+  and stops before `VACUUM` when an active reader blocks it; previously it
+  discarded the result and compacted a stale WAL while reporting success. A
+  compaction pass is now exclusive per instance across REST, the dashboard, the
+  CLI and MCP, so concurrent callers are refused rather than queued.
+  The checkpoint and `VACUUM` share one connection.
+
+- Background job retries are now conditional: only a failed job is reopened.
+  A pending job is an idempotent no-op; running and succeeded jobs return
+  `409 CONFLICT` (MCP reports a clear error). A persisted per-claim token stops
+  a late attempt from overwriting a retried or reclaimed job, and terminal job
+  events fire only after the outcome commits. Legitimate work that outlives the
+  30-minute lease is protected while this process owns it; rows left by a
+  restart still wait for that lease rather than replaying immediately.
+
+- Default cron runs now claim the exact due occurrence and its configuration
+  revision before dispatch, then advance `next_run_at` in that committed write.
+  An edit that lands before the claim invalidates the tick's stale snapshot.
+  A payload-only edit leaves a due occurrence eligible on a later tick.
+  Payload-only edits, and disables
+  that do not change the timetable, preserve the stored `next_run_at` instead of
+  writing a stale value back; expression/timezone changes and re-enables still
+  recompute a future time, and REST/MCP edit responses return the occurrence
+  actually stored. SDK `crons.upsert` preserves the occurrence when it
+  re-registers the same enabled timetable. Completion records only the run
+  outcome; it never rewrites the schedule. Managed cron scheduling is unchanged.
+
+- KV `incr` counters are bounded to signed 64-bit integers. A stored value
+  outside that range (bare or JSON-string form) and an increment that would
+  overflow on either side now return `409 KV_INCR_FAILED` and leave the value,
+  TTL and timestamps untouched; `MinInt64` is stored correctly. Those cases
+  previously wrapped silently, and the minimum value was persisted as invalid
+  JSON (`-`). Overwrite affected keys with the intended integer; they are not
+  repaired automatically.
 
 - Managed mode now applies the egress policy to function workers; egress
   functions previously could not start. Policy changes rotate warm egress
@@ -134,6 +170,22 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Legacy restore still returns HTTP 200, but now reports `restore_pending`.
+  The next server start applies it. Do not downgrade with a pending restore.
+  The previous files are retained in a private displaced-state directory,
+  not as `orva.db.before-restore-*`; see the recovery runbook.
+
+- Legacy restore now refuses WAL-mode archives, archived SQLite sidecars,
+  unsafe function paths and a live rollback journal. Use an Orva backup
+  archive rather than a raw SQLite copy; recover a hot journal before retrying.
+
+- In default mode, `next_run_at` advances before dispatch, not at completion.
+  A crash after the claim can consume an occurrence without a run. Downtime
+  still folds missed occurrences into the next future time without replay;
+  there is no exactly-once or power-loss guarantee.
+- Default-mode `retry_job` and `POST /api/v1/jobs/{id}/retry` no longer reopen
+  running or succeeded jobs. To run completed work again, enqueue a new job.
+  Retrying an already-pending job no longer changes when it will run.
 - Fresh managed startup seals each installed Node or Python rootfs and records
   it before moving to the next. Existing selections are preserved and checked
   in the sealed store. Startup refuses if no runtime is available or a selected

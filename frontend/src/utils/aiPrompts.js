@@ -69,6 +69,8 @@ Every function has the \`orva\` module pre-installed — zero install, zero conf
 ## orva.kv — per-function key/value store on SQLite
 Per-function namespace enforced by the host-bound worker channel identity; caller identity never comes from an unverified request header. Keys never collide across functions. TTL is optional: omit it to preserve an existing expiry (new keys are persistent), pass 0 to clear expiry, or pass a positive value to set/refresh it; negative values are rejected. Expiry is filtered at read time and swept every 5 minutes. Values must be valid JSON and are capped at 64 KiB; keys must be non-empty UTF-8 and are capped at 256 characters. Batches are all-or-nothing and capped at 100 operations. Use for: caches, idempotency keys, rate-limit counters, light session state, feature flags, last-seen markers. NOT a primary database, NOT a queue, NOT for blob storage.
 
+Counters use signed 64-bit integers on the host. kv.incr rejects invalid counters or overflow without changing the entry. Keep Node and TypeScript deltas and results within JavaScript's safe integer range for exact round trips.
+
   Python:
     from orva import kv
 
@@ -137,7 +139,7 @@ Requires the caller's SDK permission and dispatches through the warm pool. The p
 Origin, creator and authority are host-owned. Never put operator identity or authority fields into jobs.enqueue requests. In an explicitly IAM-managed environment, later attempts can suspend when current grants deny; regrant alone is not resume, and retry never adopts function work as operator work. Normal serving IAM remains inactive until coordinated cut-over.
 
 In an explicitly enabled cron-controls fixture only, durable schedule management requires live admin and inspected decimal configuration/authority revisions. Resume revalidates the original function/operator source and selects the next future firing, never catch-up or adoption. Inspection requires read; an identified mutation does not additionally require read. Destructive confirmation remains separate from AI approval. Normal-serving cron IAM controls are not enabled; never fabricate source or approval fields.
-Fire-and-forget. Producer returns immediately; worker runs async on the same pool. Backed by SQLite; survives orvad restart. Failed jobs retry with exponential backoff in SECONDS (attempt 1 → 2s, 2 → 4s, 3 → 8s, …), capped at 1h, up to max_attempts, then move to "failed" terminal state (visible on the Jobs page; emits a job.failed webhook).
+Fire-and-forget. Jobs run asynchronously on the same pool and persist in SQLite. Failed attempts use exponential backoff (2s, 4s, 8s, …), capped at 1h, until max_attempts. In default mode, operator Retry reopens failed jobs, leaves pending jobs unchanged, and returns 409 CONFLICT for running and succeeded jobs. A restart can repeat a handler's side effects if its outcome was not recorded.
 
   Python:
     from orva import jobs
@@ -172,7 +174,7 @@ Cron-fired invocations arrive with these event headers — branch on them for dr
   x-orva-trigger: "cron"
   x-orva-cron-id: "<uuid>"
 
-The scheduler is in-process (no external service), drift < 1s, survives restart, hot-reloads on edit. Failed cron runs emit a cron.failed webhook.
+The default scheduler checks for due occurrences every 30 seconds. It claims the exact occurrence before dispatch and records only the outcome afterwards. A payload edit can delay a due run to a later tick; a crash after claim can consume the occurrence without a run. Payload-only edits and timetable-unchanged disables preserve next_run_at; expression/timezone changes and re-enables recompute a future time. Failed cron runs emit a cron.failed webhook after the outcome is recorded.
 </schedules>
 
 <webhooks>

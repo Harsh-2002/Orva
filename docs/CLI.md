@@ -397,7 +397,9 @@ orva kv cas  <fn> <key> --expected '{"n":1}' --new '{"n":2}' --ttl 3600
 ```
 
 `cas` takes JSON for both `--expected` and `--new`; pass `null` to `--expected`
-to insert only if the key is absent.
+to insert only if the key is absent. `incr` counters are signed 64-bit
+integers: a stored non-integer or out-of-range value, or a result that would
+overflow, fails with `409 KV_INCR_FAILED` and leaves the entry unchanged.
 
 ### Per-function secrets
 
@@ -503,6 +505,8 @@ orva cron create --fn greeter --expr "0 9 * * *" --tz Asia/Kolkata \
     --payload '{"task":"daily-roundup"}'
 
 # Enqueue a job with idempotency (safe for retries).
+# --idempotency-window defaults to 86400s; after it expires the key can be
+# reused and the earlier job stays in history.
 orva jobs enqueue --fn send-welcome \
     --data '{"to":"ada@example.com"}' \
     --idempotency-key welcome:ada@example.com \
@@ -511,6 +515,10 @@ orva jobs enqueue --fn send-welcome \
 orva jobs list --status failed
 orva jobs retry <job-uuid>
 ```
+
+`orva jobs retry` reopens only a failed job. A pending job is left unchanged
+(idempotent 200); running and succeeded jobs return `409 CONFLICT`. Reopening
+a failed job resets attempts and waits for the next scheduler tick.
 
 ### Backup + restore
 
@@ -535,10 +543,10 @@ only. With the **server binary** on a stopped destination, run
 replaying on the original instance with its sealed stores intact. See the
 [managed backup and restore runbook](OPERATIONS.md#managed-mode-portable-recovery).
 
-After a successful restore the server exits with status **70** so its supervisor
-(systemd / OpenRC / `docker restart: unless-stopped`) reopens
-the new files. The CLI sees a connection reset — that's the expected happy-path
-signal. Reconnect in ~5 seconds.
+After accepting a pending restore, the server exits with status **70** so its supervisor
+(systemd / OpenRC / Docker with `restart: unless-stopped`) starts it again.
+The HTTP response confirms acceptance, not application. If the connection is
+lost before a response, check the server log before retrying.
 
 > ⚠️ **Non-zero on purpose.** It used to exit 0, and systemd's
 > `Restart=on-failure` reads 0 as "the job finished" and leaves the service

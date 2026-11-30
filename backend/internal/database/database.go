@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	_ "modernc.org/sqlite"
-	"time"
 )
 
 type Database struct {
@@ -24,6 +24,11 @@ type Database struct {
 	// (so tests that create a Database without migrating still work).
 	writer *asyncWriter
 	kv     kvMetrics
+	// vacuumMu is the per-instance compaction exclusion. Every surface that
+	// can VACUUM goes through Database.Vacuum, so this is the one lock.
+	vacuumMu   sync.Mutex
+	checkpoint checkpointMetrics
+
 	// lifecycleMu serializes function deletion with the async writer's
 	// commit pass, not with request enqueues. liveFunctions caches only
 	// existing ids, so deleting functions does not grow a tombstone map.
@@ -53,59 +58,39 @@ func New(path string) (*Database, error) {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
 
-	// Per-connection pragmas via DSN. modernc.org/sqlite recognizes only the
-	// `_pragma=name(value)` form (other `_journal_mode=`/`_busy_timeout=`
-	// names are silently dropped). Listing them here ensures every newly
-	// opened pool connection runs them on connect — without this, only the
-	// one connection that hosted the post-Open Exec call gets busy_timeout
-	// and concurrent readers race writers into SQLITE_BUSY.
-	// foreign_keys is per-CONNECTION, not per-database. It used to be set
-	// once at the end of the schema string, so it lived only on whichever
-	// pooled connection happened to serve that Exec -- if the driver ever
-	// recycled it, the replacement had FKs off and DeleteFunction, which
-	// relies entirely on ON DELETE CASCADE to clean up secrets, routes, kv
-	// and crons, silently left them behind. It also made the async writer's
-	// FK failures nondeterministic. PurgeOldExecutions already refuses to
-	// trust it; nothing else should have to.
-	const dsnPragmas = "_pragma=foreign_keys(ON)" +
+	// The DSN applies these settings to replacement connections too; foreign
+	// keys and busy_timeout set by a one-off Exec would not survive recycling.
+	const commonPragmas = "_pragma=foreign_keys(ON)" +
 		"&_pragma=busy_timeout(10000)" +
-		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(NORMAL)" +
 		"&_pragma=cache_size(-64000)" +
 		"&_pragma=mmap_size(268435456)" +
 		"&_pragma=temp_store(MEMORY)"
 
-	writeDB, err := sql.Open("sqlite", path+"?"+dsnPragmas)
+	// Keep the automatic checkpoint threshold and post-reset WAL size target
+	// on every writer connection. Neither is a hard cap on a pinned WAL.
+	const writerPragmas = commonPragmas + "&_pragma=journal_mode(WAL)" +
+		"&_pragma=wal_autocheckpoint(10000)&_pragma=journal_size_limit(67108864)"
+	writeDB, err := sql.Open("sqlite", sqliteFileDSN(path, writerPragmas))
 	if err != nil {
 		return nil, fmt.Errorf("open write db: %w", err)
 	}
 	writeDB.SetMaxOpenConns(1)
 	writeDB.SetMaxIdleConns(1)
+	// Surface writer pragma failures during startup, not on first use.
+	if err := writeDB.Ping(); err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("initialize write db: %w", err)
+	}
 
-	readDB, err := sql.Open("sqlite", path+"?"+dsnPragmas+"&mode=ro")
+	// Only the writer selects WAL; readers must not try to change persistent journal mode.
+	readDB, err := sql.Open("sqlite", sqliteFileDSN(path, "mode=ro&"+commonPragmas))
 	if err != nil {
 		writeDB.Close()
 		return nil, fmt.Errorf("open read db: %w", err)
 	}
 	readDB.SetMaxOpenConns(runtime.NumCPU())
 	readDB.SetMaxIdleConns(runtime.NumCPU())
-
-	// Database-level (file-scope) pragmas — set once on the writer. These
-	// persist across connections so they don't belong in the per-conn DSN.
-	dbScoped := []string{
-		// Checkpoint the WAL less aggressively so short bursts don't pause
-		// writers to compact the file. Default is 1000 pages (~4MB); 10000
-		// lets us amortize over more writes at ~40MB of WAL growth.
-		"PRAGMA wal_autocheckpoint = 10000",
-		// Cap WAL growth at 64MB to bound on-disk footprint under sustained
-		// writes. The checkpoint will truncate back to this size.
-		"PRAGMA journal_size_limit = 67108864",
-	}
-	for _, p := range dbScoped {
-		if _, err := writeDB.Exec(p); err != nil {
-			return nil, fmt.Errorf("pragma %s: %w", p, err)
-		}
-	}
 
 	return &Database{write: writeDB, read: readDB, path: path}, nil
 }

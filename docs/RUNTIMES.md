@@ -229,6 +229,11 @@ paginate at about 2 MiB; batches are capped at 100 operations and return
 requires outbound networking on current adapters. Function-authored outbound
 HTTP requests still require `network_mode: egress`.
 
+`kv.incr` uses signed 64-bit integers on the host. An invalid stored counter
+or an overflowing result fails with status 409 and leaves the entry unchanged.
+In Node and TypeScript, keep deltas and results in JavaScript's safe integer
+range for exact round trips; the SDK still uses `Number` for both.
+
 A dispatch whose cancellation is observed before lease publication/submission
 does not send a request or invalidate its healthy worker. Cancellation after
 submission begins still retires the worker; the pre-submission check is not

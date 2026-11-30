@@ -2,12 +2,13 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
@@ -19,6 +20,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
 	"github.com/Harsh-2002/Orva/backend/internal/server/handlers/respond"
 	"github.com/Harsh-2002/Orva/backend/internal/version"
+	"golang.org/x/sys/unix"
 )
 
 // SystemHandler handles system-level endpoints.
@@ -231,6 +233,27 @@ func (h *SystemHandler) Health(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, httpStatus, resp)
 }
 
+func writeSQLitePoolMetrics(w http.ResponseWriter, read, write sql.DBStats) {
+	for _, sample := range []struct {
+		name, kind, help string
+		read, write      int
+	}{
+		{"max_open_connections", "gauge", "Configured SQLite connection limit.", read.MaxOpenConnections, write.MaxOpenConnections},
+		{"open_connections", "gauge", "Open SQLite connections, in use or idle.", read.OpenConnections, write.OpenConnections},
+		{"in_use_connections", "gauge", "SQLite connections currently in use.", read.InUse, write.InUse},
+		{"idle_connections", "gauge", "Idle SQLite connections.", read.Idle, write.Idle},
+	} {
+		name := "orva_sqlite_pool_" + sample.name
+		promHeader(w, name, sample.kind, sample.help)
+		fmt.Fprintf(w, "%s{pool=\"read\"} %d\n%s{pool=\"write\"} %d\n", name, sample.read, name, sample.write)
+	}
+	promHeader(w, "orva_sqlite_pool_waits_total", "counter", "SQLite connection requests that waited, including canceled requests.")
+	fmt.Fprintf(w, "orva_sqlite_pool_waits_total{pool=\"read\"} %d\norva_sqlite_pool_waits_total{pool=\"write\"} %d\n", read.WaitCount, write.WaitCount)
+	promHeader(w, "orva_sqlite_pool_wait_seconds_total", "counter", "Time blocked waiting for a pooled connection, excluding the waiting request's own SQL execution.")
+	fmt.Fprintf(w, "orva_sqlite_pool_wait_seconds_total{pool=\"read\"} %.9f\norva_sqlite_pool_wait_seconds_total{pool=\"write\"} %.9f\n",
+		read.WaitDuration.Seconds(), write.WaitDuration.Seconds())
+}
+
 // promHeader emits the Prometheus `# HELP`/`# TYPE` preamble for a metric
 // family. Every family must carry exactly one TYPE line for strict
 // OpenMetrics/Prometheus parsers to accept the exposition.
@@ -252,8 +275,29 @@ func writeHistogram(w http.ResponseWriter, name, help string, h metrics.Histogra
 	fmt.Fprintf(w, "%s_sum %d\n", name, h.SumMS)
 }
 
-// GetMetrics handles GET /api/v1/system/metrics. Also wired at /metrics
-// at the root so Prometheus scrapers can use the convention path.
+func writeSQLiteStorageMetrics(w http.ResponseWriter, db *database.Database) {
+	if st, err := os.Stat(db.Path() + "-wal"); err == nil || errors.Is(err, os.ErrNotExist) {
+		var size int64
+		if err == nil {
+			size = st.Size()
+		}
+		promHeader(w, "orva_sqlite_wal_bytes", "gauge", "Current SQLite WAL file length in bytes.")
+		fmt.Fprintf(w, "orva_sqlite_wal_bytes %d\n", size)
+	}
+	var fs unix.Statfs_t
+	if err := unix.Statfs(filepath.Dir(db.Path()), &fs); err == nil {
+		promHeader(w, "orva_sqlite_filesystem_available_bytes", "gauge", "Available bytes for unprivileged users on the database directory filesystem.")
+		fmt.Fprintf(w, "orva_sqlite_filesystem_available_bytes %d\n", fs.Bavail*uint64(fs.Bsize))
+	}
+	stats := db.CheckpointStats()
+	promHeader(w, "orva_sqlite_vacuum_checkpoint_total", "counter", "Explicit VACUUM checkpoint attempts by result.")
+	fmt.Fprintf(w, "orva_sqlite_vacuum_checkpoint_total{result=\"success\"} %d\norva_sqlite_vacuum_checkpoint_total{result=\"busy\"} %d\norva_sqlite_vacuum_checkpoint_total{result=\"error\"} %d\n",
+		stats.Success, stats.Busy, stats.Failed)
+	promHeader(w, "orva_sqlite_vacuum_checkpoint_seconds_total", "counter", "Elapsed time in explicit VACUUM checkpoint attempts, excluding connection acquisition and compaction.")
+	fmt.Fprintf(w, "orva_sqlite_vacuum_checkpoint_seconds_total %.9f\n", stats.Elapsed.Seconds())
+}
+
+// GetMetrics handles GET /api/v1/system/metrics and /metrics.
 func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 	snap := h.Metrics.Snapshot()
 
@@ -297,6 +341,8 @@ func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 	// path. Returns 0 cleanly when there are no pending jobs (or when
 	// the DB handle is missing in tests).
 	if h.DB != nil {
+		writeSQLitePoolMetrics(w, h.DB.ReadDB().Stats(), h.DB.WriteDB().Stats())
+		writeSQLiteStorageMetrics(w, h.DB)
 		writer := h.DB.WriterStats()
 		promHeader(w, "orva_writer_queue_depth", "gauge", "Pending asynchronous database writes by priority.")
 		fmt.Fprintf(w, "orva_writer_queue_depth{priority=\"critical\"} %d\n", writer.CriticalDepth)
@@ -343,6 +389,14 @@ func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		promHeader(w, "orva_kv_batch_rollbacks_total", "counter", "Atomic KV batches rolled back after database or deadline failure.")
 		fmt.Fprintf(w, "orva_kv_batch_rollbacks_total %d\n", kv.Rollbacks)
+		promHeader(w, "orva_kv_commit_attempts_total", "counter", "Explicit SQLite transaction commit calls by KV operation.")
+		promHeader(w, "orva_kv_commit_errors_total", "counter", "Failed explicit SQLite transaction commit calls by KV operation.")
+		promHeader(w, "orva_kv_commit_seconds_total", "counter", "Cumulative time in explicit SQLite transaction commit calls by KV operation.")
+		for _, commit := range kv.Commits {
+			fmt.Fprintf(w, "orva_kv_commit_attempts_total{operation=%q} %d\n", commit.Operation, commit.Attempts)
+			fmt.Fprintf(w, "orva_kv_commit_errors_total{operation=%q} %d\n", commit.Operation, commit.Errors)
+			fmt.Fprintf(w, "orva_kv_commit_seconds_total{operation=%q} %.9f\n", commit.Operation, float64(commit.ElapsedNS)/float64(time.Second))
+		}
 		var depth int64
 		if rdb := h.DB.ReadDB(); rdb != nil {
 			_ = rdb.QueryRow(`SELECT COUNT(*) FROM jobs WHERE status='pending'`).Scan(&depth)
@@ -510,19 +564,14 @@ func (h *SystemHandler) BuildMetricsSnapshot() MetricsJSONShape {
 // duration — every other writer is blocked until it returns. On a
 // healthy single-node Orva this is typically sub-second, but a stuffed
 // activity_log + executions table can push it into multi-second
-// territory. We serialize requests behind vacuumMu so two operators
-// hammering the button don't queue up a stampede; the second caller
-// sees a 409.
+// territory. Compaction is serialized per instance by database.Vacuum,
+// shared with the MCP tool, so a second caller sees a 409 instead of
+// queueing behind a pass that could already be 30 s deep.
 //
 // Both endpoints are admin-gated by middleware_auth.go::requiredPermission.
 type SystemStorageHandler struct {
 	DB  *database.Database
 	Cfg *config.Config
-
-	// vacuumMu is held for the duration of a VACUUM. The TryLock pattern
-	// surfaces a friendly 409 instead of stacking callers behind a
-	// blocking write that could already be 30 s deep.
-	vacuumMu sync.Mutex
 }
 
 // StorageInfo is the response shape for GET /api/v1/system/storage.
@@ -585,79 +634,49 @@ func (h *SystemStorageHandler) GetStorage(w http.ResponseWriter, r *http.Request
 // surface "freed N MB".
 //
 // VACUUM holds an exclusive lock and rewrites the database — every
-// writer blocks until it returns. The handler serializes requests
-// through vacuumMu and returns 409 if another VACUUM is already in
-// flight, so a stuck button-mash doesn't queue.
+// writer blocks until it returns. A busy checkpoint is reported as 409
+// CHECKPOINT_BUSY and stops before VACUUM; another in-flight compaction
+// is 409 VACUUM_IN_PROGRESS.
 func (h *SystemStorageHandler) Vacuum(w http.ResponseWriter, r *http.Request) {
 	if h.DB == nil || h.Cfg == nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "storage handler not wired", "")
 		return
 	}
 
-	if !h.vacuumMu.TryLock() {
-		respond.Error(w, http.StatusConflict, "VACUUM_IN_PROGRESS", "another VACUUM is already running; retry shortly", "")
+	res, err := h.DB.Vacuum(r.Context())
+	if err != nil {
+		writeVacuumError(w, err, "")
 		return
-	}
-	defer h.vacuumMu.Unlock()
-
-	dbPath := h.DB.Path()
-	var before int64
-	if st, err := os.Stat(dbPath); err == nil {
-		before = st.Size()
-	}
-
-	started := time.Now()
-
-	// Step 1: checkpoint the WAL into the main DB. Without this any
-	// committed-but-uncheckpointed pages live in orva.db-wal, and the
-	// shrink we're about to do isn't visible to operators looking at
-	// `ls -la orva.db`. TRUNCATE truncates the WAL afterwards.
-	// wal_checkpoint returns a ROW -- (busy, log_pages, checkpointed_pages) --
-	// and reports contention through busy=1, not through an error. Exec
-	// discards the row, so a checkpoint that was blocked by a reader read as
-	// complete success and the VACUUM below then ran against an
-	// uncheckpointed WAL.
-	var busy, logPages, checkpointed int
-	if err := h.DB.WriteDB().QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).
-		Scan(&busy, &logPages, &checkpointed); err != nil {
-		respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", "wal_checkpoint: "+err.Error(), "")
-		return
-	}
-	if busy != 0 {
-		respond.Error(w, http.StatusConflict, "CHECKPOINT_BUSY",
-			"could not checkpoint the WAL: another connection is holding a read lock; retry shortly", "")
-		return
-	}
-
-	// Step 2: VACUUM. Rewrites every page sequentially, drops the
-	// freelist, and shrinks the file. Blocks every other writer for the
-	// duration — see handler comment.
-	if _, err := h.DB.WriteDB().Exec(`VACUUM`); err != nil {
-		respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", err.Error(), "")
-		return
-	}
-
-	duration := time.Since(started)
-
-	var after int64
-	if st, err := os.Stat(dbPath); err == nil {
-		after = st.Size()
-	}
-	freed := before - after
-	if freed < 0 {
-		// VACUUM occasionally grows the file slightly when an operator
-		// vacuums a database that was already tightly packed (page
-		// metadata fluctuations). Surface 0 instead of a confusing
-		// negative number.
-		freed = 0
 	}
 
 	respond.JSON(w, http.StatusOK, VacuumResult{
-		BeforeBytes: before,
-		AfterBytes:  after,
-		FreedBytes:  freed,
-		DurationMS:  duration.Milliseconds(),
+		BeforeBytes: res.BeforeBytes,
+		AfterBytes:  res.AfterBytes,
+		FreedBytes:  res.FreedBytes,
+		DurationMS:  res.DurationMS,
 	})
+}
+
+// writeVacuumError keeps the REST status/code/message contract while
+// database.Vacuum owns the shared lock and checkpoint result.
+func writeVacuumError(w http.ResponseWriter, err error, requestID string) {
+	switch {
+	case errors.Is(err, database.ErrVacuumInProgress):
+		respond.Error(w, http.StatusConflict, "VACUUM_IN_PROGRESS", "another VACUUM is already running; retry shortly", requestID)
+		return
+	case errors.Is(err, database.ErrCheckpointBusy):
+		respond.Error(w, http.StatusConflict, "CHECKPOINT_BUSY",
+			"could not checkpoint the WAL: another connection is holding a read lock; retry shortly", requestID)
+		return
+	}
+	// Checkpoint failures name the step; VACUUM failures report the driver
+	// error alone, as they always have.
+	var ve *database.VacuumError
+	if errors.As(err, &ve) && ve.Step == database.VacuumStepVacuum {
+		respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", ve.Err.Error(), requestID)
+		return
+	}
+	respond.Error(w, http.StatusInternalServerError, "VACUUM_FAILED", err.Error(), requestID)
 }
 
 // storageDirSize returns the cumulative size of every regular file

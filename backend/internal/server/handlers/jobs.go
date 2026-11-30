@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -90,8 +92,9 @@ func (h *JobsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, job)
 }
 
-// Retry handles POST /api/v1/jobs/{id}/retry. Resets a terminal job back
-// to pending so the next scheduler tick picks it up.
+// Retry handles POST /api/v1/jobs/{id}/retry. Only a failed job is reopened.
+// A pending job is an idempotent 200 no-op; running and succeeded jobs are
+// refused because reopening them would race a live attempt or rewrite history.
 func (h *JobsHandler) Retry(w http.ResponseWriter, r *http.Request) {
 	if h.AsyncEnabled {
 		h.asyncMutate(w, r, "retry")
@@ -99,12 +102,18 @@ func (h *JobsHandler) Retry(w http.ResponseWriter, r *http.Request) {
 	}
 	reqID := r.Header.Get("X-Request-ID")
 	id := r.PathValue("id")
-	if _, err := h.DB.GetJob(id); err != nil {
+	status, _, err := h.DB.RetryJob(id)
+	if errors.Is(err, sql.ErrNoRows) {
 		respond.Error(w, http.StatusNotFound, "NOT_FOUND", "job not found", reqID)
 		return
 	}
-	if err := h.DB.RetryJob(id); err != nil {
+	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "retry failed: "+err.Error(), reqID)
+		return
+	}
+	if status != "pending" {
+		msg := "job is " + status + "; only a failed job can be retried"
+		respond.Error(w, http.StatusConflict, "CONFLICT", msg, reqID)
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]string{"status": "pending", "id": id})

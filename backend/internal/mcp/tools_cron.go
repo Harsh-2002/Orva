@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -164,8 +165,7 @@ func registerCronTools(rc *regCtx) {
 			if expr == "" {
 				return nil, CronView{}, errors.New("cron_expr is required")
 			}
-			sched, err := scheduler.ParseCronExpr(expr)
-			if err != nil {
+			if _, err := scheduler.ParseCronExpr(expr); err != nil {
 				return nil, CronView{}, errors.New("invalid cron_expr: " + err.Error())
 			}
 			fn, err := resolveFunction(deps, in.FunctionID)
@@ -190,7 +190,10 @@ func registerCronTools(rc *regCtx) {
 				Enabled:    enabled,
 				Payload:    payload,
 			}
-			next := sched.Next(time.Now().UTC())
+			next, err := scheduler.NextCronRun(expr, time.UTC, time.Now())
+			if err != nil {
+				return nil, CronView{}, errors.New("cron_expr has no future occurrence: " + err.Error())
+			}
 			row.NextRunAt = &next
 			if err := deps.DB.InsertCronSchedule(row); err != nil {
 				return nil, CronView{}, err
@@ -203,7 +206,7 @@ func registerCronTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "update_cron_schedule",
 			Title:       "Update Cron Schedule",
-			Description: "Edit an existing cron schedule. Any of cron_expr / enabled / payload may be supplied; omitted fields keep their previous values. next_run_at is recomputed when the expression changes.",
+			Description: "Edit an existing cron schedule. Any of cron_expr / enabled / payload may be supplied; omitted fields keep their previous values. A payload-only edit or disable preserves the stored next_run_at; an expression change and re-enabling recompute a future time.",
 			Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: true, OpenWorldHint: ptrFalse()},
 		},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, in UpdateCronInput) (*mcpsdk.CallToolResult, CronView, error) {
@@ -211,30 +214,11 @@ func registerCronTools(rc *regCtx) {
 			if err != nil {
 				return nil, CronView{}, errors.New("schedule not found")
 			}
-			exprChanged := false
-			if expr := strings.TrimSpace(in.CronExpr); expr != "" && expr != row.CronExpr {
-				if _, err := scheduler.ParseCronExpr(expr); err != nil {
-					return nil, CronView{}, errors.New("invalid cron_expr: " + err.Error())
+			row, err = applyCronUpdate(deps.DB, row, in)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, CronView{}, errors.New("schedule not found")
 				}
-				row.CronExpr = expr
-				exprChanged = true
-			}
-			if in.Enabled != nil {
-				row.Enabled = *in.Enabled
-			}
-			if in.Payload != nil {
-				b, err := json.Marshal(in.Payload)
-				if err != nil {
-					return nil, CronView{}, errors.New("payload must be JSON-serializable")
-				}
-				row.Payload = string(b)
-			}
-			if exprChanged || row.Enabled {
-				sched, _ := scheduler.ParseCronExpr(row.CronExpr)
-				next := sched.Next(time.Now().UTC())
-				row.NextRunAt = &next
-			}
-			if err := deps.DB.UpdateCronSchedule(row); err != nil {
 				return nil, CronView{}, err
 			}
 			fnName := ""
@@ -265,4 +249,49 @@ func registerCronTools(rc *regCtx) {
 			return nil, CronOpOutput{ID: in.ID}, nil
 		},
 	)
+}
+
+// applyCronUpdate applies an edit to an already-loaded row. A payload-only edit
+// or disable preserves the database's current next_run_at; expression changes
+// and re-enables deliberately recompute a future occurrence.
+func applyCronUpdate(db *database.Database, row *database.CronSchedule, in UpdateCronInput) (*database.CronSchedule, error) {
+	exprChanged := false
+	if expr := strings.TrimSpace(in.CronExpr); expr != "" && expr != row.CronExpr {
+		if _, err := scheduler.ParseCronExpr(expr); err != nil {
+			return nil, errors.New("invalid cron_expr: " + err.Error())
+		}
+		row.CronExpr = expr
+		exprChanged = true
+	}
+	wasEnabled := row.Enabled
+	if in.Enabled != nil {
+		row.Enabled = *in.Enabled
+	}
+	if in.Payload != nil {
+		b, err := json.Marshal(in.Payload)
+		if err != nil {
+			return nil, errors.New("payload must be JSON-serializable")
+		}
+		row.Payload = string(b)
+	}
+	reschedule := exprChanged || (row.Enabled && !wasEnabled)
+	if reschedule {
+		next, err := scheduler.NextCronRun(row.CronExpr, time.UTC, time.Now())
+		if err != nil {
+			return nil, errors.New("cron_expr has no future occurrence: " + err.Error())
+		}
+		row.NextRunAt = &next
+	}
+	var stored *time.Time
+	var err error
+	if reschedule {
+		stored, err = db.UpdateCronSchedule(row)
+	} else {
+		stored, err = db.UpdateCronSchedulePreservingNext(row)
+	}
+	if err != nil {
+		return nil, err
+	}
+	row.NextRunAt = stored
+	return row, nil
 }
