@@ -211,7 +211,8 @@ def main():
             owners, old_bodies = {}, {}
             for lang, entry, code in (("node", "handler.js", NODE), ("python", "handler.py", PYTHON)):
                 fn = api("POST", "/api/v1/functions", {"name": f"enroll-{lang}", "runtime": lang,
-                         "entrypoint": entry, "sdk": lang == "node", "network_mode": "none",
+                         "entrypoint": entry, "sdk": lang == "node",
+                         "network_mode": "egress" if lang == "python" else "none",
                          "auth_mode": "none", "memory_mb": 256})["id"]
                 owners[lang] = fn
                 if lang == "node":
