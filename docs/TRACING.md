@@ -104,8 +104,10 @@ List semantics are trace-wide: any failed system or user span makes `status`
 `is_outlier` is true when any execution is an outlier; and `span_count`,
 `error_count`, and `cold_start_count` cover the complete trace. The
 `function_id` filter matches any execution by exact function ID or exact current
-name. `next_cursor` is opaque and encodes the stable `(started_at, trace_id)`
-ordering tuple. Older timestamp-only cursors remain accepted temporarily.
+name. The opaque `next_cursor` uses the earliest execution start and trace
+ID, matching the list order even when the displayed local root starts later.
+Older timestamp-only cursors remain accepted temporarily. If a saved cursor
+from an older server repeats a trace, restart pagination from the first page.
 
 ## MCP tools
 

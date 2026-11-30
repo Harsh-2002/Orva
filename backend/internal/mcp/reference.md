@@ -2015,8 +2015,9 @@ failures.
 - `GET /api/v1/traces/{id}` — full span tree as JSON. Pair with `list_traces` / `get_trace` MCP tools for AI agents.
 - `GET /api/v1/functions/{id}/baseline` — current P95/P99/mean for a function.
 
-Trace-list pagination uses an opaque `next_cursor` over the stable
-`(started_at, trace_id)` order. Pass it back as `before`; timestamp-only legacy
+Trace-list pagination uses an opaque `next_cursor` over the earliest
+execution start and trace ID, not the displayed local root's start.
+Pass it back as `before`; timestamp-only legacy
 cursors are temporarily accepted. Summaries include `span_count`,
 `error_count`, `cold_start_count`, and (for W3C roots)
 `external_parent_span_id`.

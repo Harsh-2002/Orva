@@ -264,7 +264,7 @@ func registerTraceTools(rc *regCtx) {
 			var nextCursor string
 			if len(summaries) == params.Limit && len(summaries) > 0 {
 				last := summaries[len(summaries)-1]
-				nextCursor = database.EncodeTraceCursor(last.StartedAt, last.TraceID)
+				nextCursor = last.Cursor()
 			}
 			return nil, ListTracesOutput{Traces: rows, Count: len(rows), NextCursor: nextCursor}, nil
 		},

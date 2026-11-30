@@ -1123,9 +1123,9 @@
       <p class="doc-prose">
         Trace-list status, duration, outlier state, and span/error/cold-start
         counts cover the complete trace. Pagination uses an opaque
-        <code class="doc-chip">next_cursor</code> over the stable
-        <code class="doc-chip">(started_at, trace_id)</code> order; pass it back
-        as <code class="doc-chip">before</code>.
+        <code class="doc-chip">next_cursor</code> ordered by the earliest
+        execution start and trace ID. The displayed start is still the local
+        root's start. Pass the cursor back as <code class="doc-chip">before</code>.
       </p>
     </section>
 

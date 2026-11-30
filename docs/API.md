@@ -703,7 +703,7 @@ The function's stderr from this invocation.
   actually existed: it used to count attempts, so 1000 unknown ids reported
   `{deleted: 1000, failed: 0}`.
 - `POST /api/v1/executions/{id}/replay` — replay a captured request.
-- `GET /api/v1/traces` and `GET /api/v1/traces/{id}` — list trace-wide summaries with opaque stable cursors and inspect the complete causal waterfall.
+- `GET /api/v1/traces` and `GET /api/v1/traces/{id}` — list trace-wide summaries with opaque stable cursors and inspect the complete causal waterfall. List cursors follow the earliest execution start and trace ID; the displayed start still belongs to the local root.
 - `GET /api/v1/functions/{id}/baseline` — return the function's trace baseline.
 - `GET /api/v1/activity` — list the operator activity feed. Filters:
   `source`, `q`, `status_min` (≥ n; use `400` for errors), `status_max`

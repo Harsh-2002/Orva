@@ -414,7 +414,7 @@ func traceBenchCases(b testing.TB, db *Database, fx *traceBenchFixture) []traceB
 		b.Fatalf("first trace page has %d rows, need a cursor", len(first))
 	}
 	last := first[len(first)-1]
-	before, beforeTrace, legacy, err := DecodeTraceCursor(EncodeTraceCursor(last.StartedAt, last.TraceID))
+	before, beforeTrace, legacy, err := DecodeTraceCursor(last.Cursor())
 	if err != nil || legacy || beforeTrace == "" {
 		b.Fatalf("cursor round-trip failed: %q %q %v %v", before, beforeTrace, legacy, err)
 	}
@@ -461,10 +461,9 @@ func traceBenchRunDetail(b testing.TB, db *Database, traceID string, want int) {
 }
 
 // TestTraceHistoryCursorContinuity is a diagnostic for the mixed-precision
-// history the benchmark seeds. Production orders by MIN(timestamp) over all
-// executions but hands the ROOT row's timestamp to the cursor; when a legacy
-// second-precision child parses earlier than the root, consecutive pages can
-// repeat or skip a trace. Run it with ORVA_BENCH_TRACE_HISTORY=1; set
+// history the benchmark seeds. It detects repeats or omissions if the cursor
+// diverges from the earliest execution start used for ordering.
+// Run it with ORVA_BENCH_TRACE_HISTORY=1; set
 // ORVA_BENCH_TRACE_CURSOR_STRICT=1 to make the finding a test failure.
 func TestTraceHistoryCursorContinuity(t *testing.T) {
 	if os.Getenv("ORVA_BENCH_TRACE_HISTORY") != "1" {
@@ -504,7 +503,7 @@ func TestTraceHistoryCursorContinuity(t *testing.T) {
 			break
 		}
 		last := page[len(page)-1]
-		before, beforeTrace, legacy, err := DecodeTraceCursor(EncodeTraceCursor(last.StartedAt, last.TraceID))
+		before, beforeTrace, legacy, err := DecodeTraceCursor(last.Cursor())
 		if err != nil || legacy || beforeTrace == "" {
 			t.Fatalf("cursor round-trip failed: %q %q %v %v", before, beforeTrace, legacy, err)
 		}
