@@ -30,7 +30,9 @@ auto-detects the entrypoint:
     .ts file (e.g. handler.ts) so the validator passes before tsc runs.
   - Otherwise the server's runtime default is used (handler.js / handler.py).
 
-For an existing function, --runtime must match its current runtime.
+For an existing function, --runtime and any explicit --entrypoint must match
+the function. After the build succeeds, run orva deployments install with the
+deployment ID to make it active.
 
 Examples:
   orva deploy ./src --name greeter --runtime node
@@ -149,6 +151,9 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 	}
 
 	okf(cmd, "Deploy submitted (deployment %s)", depID)
+	if depID != "" {
+		infof(cmd, "After the build succeeds, install it with: orva deployments install %s", depID)
+	}
 	return emitRaw(raw)
 }
 
@@ -215,9 +220,10 @@ func resolveOrCreateFunction(cmd *cobra.Command, client *cli.Client, name, runti
 	if err == nil && resp.StatusCode == http.StatusOK {
 		var result struct {
 			Functions []struct {
-				ID      string `json:"id"`
-				Name    string `json:"name"`
-				Runtime string `json:"runtime"`
+				ID         string `json:"id"`
+				Name       string `json:"name"`
+				Runtime    string `json:"runtime"`
+				Entrypoint string `json:"entrypoint"`
 			} `json:"functions"`
 		}
 		if decodeJSON(resp, &result) == nil {
@@ -228,8 +234,8 @@ func resolveOrCreateFunction(cmd *cobra.Command, client *cli.Client, name, runti
 				if fn.Runtime != runtime {
 					return "", fmt.Errorf("function %q uses runtime %q, not %q; use a new function name to change runtimes", name, fn.Runtime, runtime)
 				}
-				if err := applyDeployEntrypoint(cmd, client, fn.ID, entrypoint); err != nil {
-					return "", err
+				if cmd.Flags().Changed("entrypoint") && entrypoint != "" && entrypoint != fn.Entrypoint {
+					return "", fmt.Errorf("function %q uses entrypoint %q, not %q; create a new function to use a different entrypoint", name, fn.Entrypoint, entrypoint)
 				}
 				return fn.ID, nil
 			}
@@ -441,20 +447,4 @@ func uploadDeploy(client *cli.Client, fnID, archivePath string) (*http.Response,
 	}()
 
 	return sendLong(context.Background(), client, http.MethodPost, "/api/v1/functions/"+fnID+"/deploy", pr, writer.FormDataContentType())
-}
-
-func applyDeployEntrypoint(cmd *cobra.Command, client *cli.Client, fnID, entrypoint string) error {
-	if !cmd.Flags().Changed("entrypoint") || entrypoint == "" {
-		return nil
-	}
-	resp, err := client.Put("/api/v1/functions/"+fnID, map[string]string{"entrypoint": entrypoint})
-	if err != nil {
-		return fmt.Errorf("update deploy entrypoint: %w", err)
-	}
-	defer resp.Body.Close()
-	if err := checkResponse(resp); err != nil {
-		return fmt.Errorf("update deploy entrypoint: %w", err)
-	}
-	infof(cmd, "Updated entrypoint on the existing function.")
-	return nil
 }
