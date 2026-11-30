@@ -27,15 +27,8 @@ REQUIRE_SANDBOX = os.environ.get("ORVA_REQUIRE_SANDBOX", "") in ("1", "true", "y
 
 NODE_CODE = r"""
 const orva = require('orva');
-// Module-scope SDK use: runs at spawn with no execution bound (documented pattern).
-let moduleResult = null;
-const moduleReady = (async () => {
-  try { await orva.kv.put('module-scope', { n: 1 }); moduleResult = await orva.kv.get('module-scope'); }
-  catch (e) { moduleResult = { error: String(e) }; }
-})();
 const ok = (o) => ({ statusCode: 200, body: JSON.stringify(o) });
 exports.handler = async (event) => {
-  await moduleReady;
   const q = JSON.parse(event.body || '{}');
   try {
     switch (q.op) {
@@ -54,7 +47,7 @@ exports.handler = async (event) => {
         const delN = await orva.kv.deleteMany(['lst-1', 'lst-2']);
         await orva.kv.delete('a');
         const gone = await orva.kv.get('a', 'DEFAULT');
-        return ok({ moduleResult, got, many, listed, inc, casOk, casMismatch, delN, gone });
+        return ok({ got, many, listed, inc, casOk, casMismatch, delN, gone });
       }
       case 'concurrent': {
         await orva.kv.delete('ctr2');
@@ -68,7 +61,7 @@ exports.handler = async (event) => {
       case 'put': await orva.kv.put(q.key, q.value); return ok({ done: true });
       case 'get': return ok({ value: await orva.kv.get(q.key, null) });
       case 'late': {
-        // Outlives the request: its lease is revoked when this dispatch ends; kv still works.
+        // After dispatch there is no execution grant and the worker is already ready.
         setTimeout(() => { orva.kv.put('late', 'after-response').catch(() => {}); }, 400);
         return ok({ scheduled: true });
       }
@@ -93,11 +86,20 @@ PY_CODE = r"""
 import json, os, subprocess, sys, threading
 import orva
 
+module_value = orva.kv.get("module-scope")
+module_write_denied = False
+try:
+    orva.kv.put("module-scope", {"n": 2})
+except Exception as exc:
+    module_write_denied = "SDK operation denied" in str(exc)
+
 def handler(event):
     q = json.loads(event.get("body") or "{}")
     op = q.get("op")
     out = {}
     if op == "basic":
+        out["module_value"] = module_value
+        out["module_write_denied"] = module_write_denied
         orva.kv.delete("py-cas"); orva.kv.delete("py-ctr")
         orva.kv.put("py-a", {"x": 1})
         out["got"] = orva.kv.get("py-a")
@@ -159,23 +161,24 @@ def cleanup(c):
             c.req("DELETE", f"/api/v1/functions/{f['id']}", expect=(200, 204, 404))
 
 
-def deploy(c, name, runtime, code, fname, net="none", timeout_ms=30000):
+def kv_grant(*actions, key=None, prefix=None, context="execution"):
+    selector = {"key": key} if prefix is None else {"prefix": prefix}
+    return {"actions": list(actions), "resource": {"own_kv": selector}, "context": context}
+
+
+def deploy(c, name, runtime, code, fname, allow, net="none", timeout_ms=30000):
     code_, fn = c.req("POST", "/api/v1/functions", {
-        "name": name, "runtime": runtime, "entrypoint": fname, "memory_mb": 128, "cpus": 1,
-        "timeout_ms": timeout_ms, "network_mode": net, "sdk": True,
-        "auth_mode": "none"}, expect=range(200, 599))
+        "name": name, "runtime": runtime, "entrypoint": fname}, expect=range(200, 599))
     if code_ >= 300:
         return None
     fid = fn["id"]
-    c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {"code": code, "filename": fname}, expect=range(200, 599))
-    for _ in range(240):
-        st = (c.get(f"/api/v1/functions/{fid}") or {}).get("status")
-        if st == "active":
-            return fid
-        if st == "error":
-            return None
-        time.sleep(0.5)
-    return None
+    _, build = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline",
+                     {"code": code, "filename": fname}, expect=(202,))
+    if c.install_build(fid, build, timeout=120) != "active":
+        return None
+    c.configure_function(fid, memory_mb=128, cpus=1, timeout_ms=timeout_ms, network_mode=net)
+    c.review_permissions(fid, allow=allow)
+    return fid
 
 
 def call(c, fid, body):
@@ -196,21 +199,39 @@ def main():
     cleanup(c)
     try:
         section("deploy (network_mode: none)")
-        fn = deploy(c, NODE, "node", NODE_CODE, "handler.js")
+        node_grants = [
+            kv_grant("kv.get", "kv.put", "kv.delete", key="a"),
+            kv_grant("kv.get", "kv.put", "kv.delete", "kv.list", prefix="lst-"),
+            kv_grant("kv.get", key="nope"),
+            kv_grant("kv.delete", "kv.incr", key="ctr"),
+            kv_grant("kv.get", "kv.delete", "kv.incr", key="ctr2"),
+            kv_grant("kv.delete", "kv.cas", key="cas"),
+            *[kv_grant("kv.get", "kv.put", key=key) for key in ("big", "iso-key", "late")],
+        ]
+        fn = deploy(c, NODE, "node", NODE_CODE, "handler.js", node_grants)
         if not fn:
             if REQUIRE_SANDBOX:
                 check("sandbox available", False, "node function never became active")
                 return summary()
             return skip("function never became active (no nested sandboxing here)")
-        fn2 = deploy(c, NODE2, "node", NODE_CODE, "handler.js")
-        py = deploy(c, PY, "python", PY_CODE, "handler.py")
+        fn2 = deploy(c, NODE2, "node", NODE_CODE, "handler.js",
+                     [kv_grant("kv.get", key="iso-key")])
+        py = deploy(c, PY, "python", PY_CODE, "handler.py", [
+            kv_grant("kv.get", key="module-scope", context="bootstrap"),
+            kv_grant("kv.get", "kv.put", "kv.delete", key="py-a"),
+            kv_grant("kv.delete", "kv.cas", key="py-cas"),
+            kv_grant("kv.delete", "kv.incr", key="py-ctr"),
+            kv_grant("kv.get", "kv.delete", "kv.incr", key="py-ctr2"),
+            *[kv_grant("kv.get", "kv.put", "kv.delete", key=key) for key in ("p1", "p2")],
+            *[kv_grant("kv.get", key=key) for key in ("none", "anything")],
+        ])
         check("node + node2 + python functions active under network_mode none", bool(fn and fn2 and py))
+        c.put(f"/api/v1/functions/{py}/kv/module-scope", {"value": {"n": 1}})
 
         section("no network, no token needed: every kv op over the channel (node)")
         code, r = call(c, fn, {"op": "basic"})
         check("basic flow -> 200", code == 200, f"{code} {str(r)[:200]}")
         if isinstance(r, dict) and code == 200:
-            check("module-scope kv worked at spawn", r.get("moduleResult") == {"n": 1}, str(r.get("moduleResult")))
             check("get returns the stored value", r.get("got") == {"x": 1})
             many = r.get("many") or {}
             check("getMany returns the present keys", many.get("lst-1") == 1 and many.get("lst-2") == 2, str(many))
@@ -229,6 +250,8 @@ def main():
         code, r = call(c, py, {"op": "basic"})
         check("python basic -> 200", code == 200, f"{code} {str(r)[:200]}")
         if isinstance(r, dict) and code == 200:
+            check("bootstrap read worked and bootstrap write was denied",
+                  r.get("module_value") == {"n": 1} and r.get("module_write_denied") is True, str(r))
             check("python get/incr/cas/many/delete",
                   r.get("got") == {"x": 1} and r.get("inc") == 3 and r.get("cas_ok") is True
                   and r.get("cas_mismatch") == "OrvaCASMismatch" and r.get("deleted") == 2
@@ -261,19 +284,18 @@ def main():
         code, r = call(c, fn, {"op": "basic"})
         check("the worker is still healthy after the refusal", code == 200)
 
-        section("a call that outlives its request keeps kv access (module-scope semantics)")
+        section("a call that outlives its request loses execution authority")
         call(c, fn, {"op": "put", "key": "late", "value": "before"})
         code, r = call(c, fn, {"op": "late"})
         check("request returns immediately", code == 200)
         time.sleep(1.5)
         code, r = call(c, fn, {"op": "get", "key": "late"})
-        # kv needs no live execution, so a timer firing after the response is served
-        # as module scope rather than refused. Ops that do need one (invoke, jobs,
-        # crons, spans) are refused with a stale lease; unit tests cover that.
-        check("the background write after the response landed", isinstance(r, dict) and r.get("value") == "after-response", str(r))
+        check("the late write did not change KV", isinstance(r, dict) and r.get("value") == "before", str(r))
 
         section("a worker killed mid-call is replaced")
-        slow = deploy(c, NODE_SLOW, "node", SLOW_CODE, "handler.js", timeout_ms=1500)
+        slow = deploy(c, NODE_SLOW, "node", SLOW_CODE, "handler.js", [
+            kv_grant("kv.get", key="spin"), kv_grant("kv.put", key="alive"),
+        ], timeout_ms=1500)
         check("slow function active", bool(slow))
         if slow:
             code, r = call(c, slow, {"op": "spin"})
@@ -307,8 +329,13 @@ def main():
         check("no protocol violations during the run", viol == ["orva_sdk_protocol_violations_total 0"], str(viol))
 
         section("egress functions also use only the SDK channel")
-        eg = deploy(c, NODE_EGRESS, "node", EGRESS_CODE, "handler.js", net="egress")
+        eg = deploy(c, NODE_EGRESS, "node", EGRESS_CODE, "handler.js", [
+            kv_grant("kv.get", "kv.put", key="channel-kv"),
+            {"actions": ["functions.invoke"], "resource": {"function": {"id": fn}},
+             "context": "execution"},
+        ], net="egress")
         if eg:
+            c.review_permissions(fn, allow=node_grants, inbound=[{"caller_id": eg, "triggers": ["f2f"]}])
             code, r = call(c, eg, {})
             check("egress function: channel kv and function-to-function invoke",
                   code == 200 and isinstance(r, dict) and r.get("viaKv") == 1 and r.get("f2f") == 200,
