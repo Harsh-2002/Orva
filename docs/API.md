@@ -814,34 +814,28 @@ Unknown historic schedules quarantine. The dashboard distinguishes Enabled from
 current authority, and disables mutations on stale/failed snapshots. A conflict
 requires an explicit refresh/review; refresh never acknowledges a failed mutation.
 
-- `POST /api/v1/jobs` — enqueue a background job. With an
-  `idempotency_key`, an enqueue inside the request's
-  `idempotency_window_seconds` (default `86400`) returns the stored job with
-  `"replayed": true` and `X-Idempotency-Replayed: true` instead of inserting.
-  Once the window has passed, the key is released for reuse; the historical
-  job keeps its payload, state and released key metadata.
+- `POST /api/v1/jobs` — enqueue a background job. An idempotent replay in the
+  same provenance scope returns the stored job with `"replayed": true` and
+  `X-Idempotency-Replayed: true`.
 - `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` — list or inspect jobs.
-- `POST /api/v1/jobs/{id}/retry` — reopen a failed job. A pending job is an
-  idempotent `200` no-op; a running or succeeded job returns `409 CONFLICT`.
-  Missing jobs return `404 NOT_FOUND`. Retrying a failed job resets attempts to
-  zero and waits for the next scheduler tick.
+- `POST /api/v1/jobs/{id}/retry` — reopen a failed job with active authority.
+  Pending, running and succeeded jobs return `409 CONFLICT`. A successful
+  retry resets attempts to zero and waits for the next scheduler tick.
 - `DELETE /api/v1/jobs/{id}` — delete a job.
 
-### Staged IAM jobs fixture (not normal serving API)
+### Managed job authority
 
-The internal, explicitly initialized jobs fixture additionally binds
-`POST /api/v1/jobs/{id}/resume`. It requires live `admin`, as do enqueue, retry
-and delete in that fixture; reads retain `read`. Normal routes and their
-permission gates are unchanged until coordinated cut-over.
+`POST /api/v1/jobs/{id}/resume` requires live `admin`, as do enqueue, retry
+and delete; reads require `read`.
 
-Fixture job responses add `authority_state` (`active`, `suspended`,
+Job responses include `authority_state` (`active`, `suspended`,
 `quarantined`), bounded `authority_reason`, host-set `origin_kind`, immutable
 creator/operator provenance, creation revisions, admission revisions and an
 authority generation. Revisions/generation are decimal strings. List responses
 include advisory `async_controls: true` and `can_manage`; the server still
 reauthorizes each mutation. Enqueue rejects unknown origin/authority fields.
-Fixture idempotency is scoped by origin, creator and target; the normal queue's
-per-request window and key release above do not apply to it.
+Idempotency is scoped by origin, creator and target. Managed idempotency does
+not use the old queue's per-request window or key release.
 
 Resume rechecks the original creator UUID/current target rights and only
 reactivates suspended pending work. Terminal/quarantined jobs are not reopened.
