@@ -48,25 +48,6 @@ def cleanup(c):
             c.req("DELETE", f"/api/v1/functions/{f['id']}", expect=(200, 204, 404))
 
 
-def install_build(c, fid, build, timeout=60):
-    """Wait for the queued build and install its exact deployment."""
-    dep_id = build.get("deployment_id") if isinstance(build, dict) else None
-    if not dep_id:
-        return "missing deployment"
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        deployment = c.get(f"/api/v1/deployments/{dep_id}")
-        last = deployment.get("status")
-        if last == "failed":
-            break
-        if last == "succeeded":
-            c.req("POST", f"/api/v1/deployments/{dep_id}/install", expect=(200,))
-            return c.get(f"/api/v1/functions/{fid}").get("status")
-        time.sleep(0.2)
-    return last
-
-
 def deployment_error(c, deploy_response):
     deployment_id = (deploy_response or {}).get("deployment_id") if isinstance(deploy_response, dict) else None
     if not deployment_id:
@@ -112,7 +93,7 @@ def main():
         deployment_id = (dep or {}).get("deployment_id") if isinstance(dep, dict) else None
 
         section("wait for build to reach active")
-        status = install_build(c, fid, dep)
+        status = c.install_build(fid, dep)
         if status != "active":
             # Build never went active. Most likely no nsjail/nested sandbox in
             # this environment — skip the whole module per the suite contract.
@@ -234,7 +215,7 @@ def handler(event):
                 {"code": py_code, "filename": "handler.py"}, expect=range(200, 599),
             )
             check("python deploy accepted", pdc in (200, 202), f"status {pdc}: {str(pdep)[:160]}")
-            py_status = install_build(c, pyfid, pdep)
+            py_status = c.install_build(pyfid, pdep)
             check("python status == active", py_status == "active", str(py_status))
             if py_status == "active":
                 pic, pib = c.req("POST", f"/fn/{pyfid}", {"name": "Orva"}, expect=range(200, 599))
@@ -306,7 +287,7 @@ def handler(event):
                                     b'"dependencies":{"semver":"7.6.3"}}',
                 }, expect=range(200, 599))
                 check("deps deploy accepted", ddc in (200, 202), f"status {ddc}: {str(ddep)[:200]}")
-                dstat = install_build(c, dep_fid, ddep, timeout=180)
+                dstat = c.install_build(dep_fid, ddep, timeout=180)
                 check("jailed npm install succeeded", dstat == "active",
                       f"final status={dstat!r}; {deployment_error(c, ddep) if dstat != 'active' else ''}")
                 if dstat == "active":
@@ -343,7 +324,7 @@ def handler(event):
                     "requirements.txt": b"urllib3==2.2.3\n",
                 }, expect=range(200, 599))
                 check("python deps deploy accepted", pdc2 in (200, 202), f"status {pdc2}: {str(pdep2)[:200]}")
-                pstat2 = install_build(c, pdep_fid, pdep2, timeout=180)
+                pstat2 = c.install_build(pdep_fid, pdep2, timeout=180)
                 check("jailed pip install succeeded", pstat2 == "active",
                       f"final status={pstat2!r}; {deployment_error(c, pdep2) if pstat2 != 'active' else ''}")
                 if pstat2 == "active":

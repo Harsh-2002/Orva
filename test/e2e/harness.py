@@ -132,6 +132,23 @@ class OrvaClient:
         headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
         return self._request("POST", f"/api/v1/functions/{fid}/deploy", body, headers, expect)
 
+    def install_build(self, fid, build, timeout=60):
+        """Wait for the queued build and install its exact deployment."""
+        dep_id = build.get("deployment_id") if isinstance(build, dict) else None
+        if not dep_id:
+            return "missing deployment"
+        deadline = time.monotonic() + timeout
+        status = None
+        while time.monotonic() < deadline:
+            status = self.get(f"/api/v1/deployments/{dep_id}").get("status")
+            if status == "failed":
+                break
+            if status == "succeeded":
+                self.req("POST", f"/api/v1/deployments/{dep_id}/install", expect=(200,))
+                return self.get(f"/api/v1/functions/{fid}").get("status")
+            time.sleep(0.2)
+        return status
+
     def get(self, path):
         return self.req("GET", path)[1]
 

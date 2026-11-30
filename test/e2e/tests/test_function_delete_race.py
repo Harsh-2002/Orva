@@ -44,18 +44,16 @@ def main():
         section("deploy slow handler")
         status, fn = c.req("POST", "/api/v1/functions", {
             "name": NAME, "runtime": "node", "entrypoint": "handler.js",
-            "timeout_ms": 5000, "memory_mb": 64, "cpus": 0.25,
-            "network_mode": "none", "auth_mode": "none",
         }, expect=range(200, 599))
         fid = fn.get("id") if isinstance(fn, dict) else None
         check("function created", 200 <= status < 300 and bool(fid))
         if not fid:
             return summary()
-        status, _ = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
+        status, dep = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
             "code": HANDLER, "filename": "handler.js",
         }, expect=range(200, 599))
         check("deployment accepted", status in (200, 202))
-        ready = wait_until(lambda: c.get(f"/api/v1/functions/{fid}").get("status") == "active", 60)
+        ready = c.install_build(fid, dep) == "active"
         if not ready:
             if REQUIRE_SANDBOX:
                 check("sandbox deployment required", False)
