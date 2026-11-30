@@ -203,9 +203,9 @@ def main():
             kv_grant("kv.get", "kv.put", "kv.delete", key="a"),
             kv_grant("kv.get", "kv.put", "kv.delete", "kv.list", prefix="lst-"),
             kv_grant("kv.get", key="nope"),
-            kv_grant("kv.delete", "kv.incr", key="ctr"),
+            kv_grant("kv.get", "kv.delete", "kv.incr", key="ctr"),
             kv_grant("kv.get", "kv.delete", "kv.incr", key="ctr2"),
-            kv_grant("kv.delete", "kv.cas", key="cas"),
+            kv_grant("kv.get", "kv.delete", "kv.cas", key="cas"),
             *[kv_grant("kv.get", "kv.put", key=key) for key in ("big", "iso-key", "late")],
         ]
         fn = deploy(c, NODE, "node", NODE_CODE, "handler.js", node_grants)
@@ -219,8 +219,8 @@ def main():
         py = deploy(c, PY, "python", PY_CODE, "handler.py", [
             kv_grant("kv.get", key="module-scope", context="bootstrap"),
             kv_grant("kv.get", "kv.put", "kv.delete", key="py-a"),
-            kv_grant("kv.delete", "kv.cas", key="py-cas"),
-            kv_grant("kv.delete", "kv.incr", key="py-ctr"),
+            kv_grant("kv.get", "kv.delete", "kv.cas", key="py-cas"),
+            kv_grant("kv.get", "kv.delete", "kv.incr", key="py-ctr"),
             kv_grant("kv.get", "kv.delete", "kv.incr", key="py-ctr2"),
             *[kv_grant("kv.get", "kv.put", "kv.delete", key=key) for key in ("p1", "p2")],
             *[kv_grant("kv.get", key=key) for key in ("none", "anything")],

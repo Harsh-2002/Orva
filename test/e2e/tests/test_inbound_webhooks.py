@@ -70,13 +70,15 @@ def main():
             gc, got = c.req("GET", f"/api/v1/functions/{fid}/inbound-webhooks/{wid}",
                             expect=range(200, 599))
             check("get by id -> 200", gc == 200, f"status {gc}")
-            check("get returns same id", isinstance(got, dict) and got.get("id") == wid)
+            fetched = (got or {}).get("inbound_webhook") or {}
+            check("get returns same id and publication state",
+                  fetched.get("id") == wid and got.get("published") is True)
             # Domain-specific: plaintext secret must NEVER come back after create;
             # only the preview is exposed.
             check("get hides plaintext secret",
-                  isinstance(got, dict) and not got.get("secret"))
+                  not fetched.get("secret") and not (got or {}).get("secret"))
             check("get exposes secret_preview",
-                  isinstance(got, dict) and bool(got.get("secret_preview")))
+                  bool(fetched.get("secret_preview")))
         lc, lst = c.req("GET", f"/api/v1/functions/{fid}/inbound-webhooks",
                         expect=range(200, 599))
         check("list -> 200", lc == 200, f"status {lc}")
@@ -113,8 +115,11 @@ def main():
                           {"confirm": True, **c.exposure_revision("inbound", fid, wid)},
                           expect=range(200, 599))
             check("delete -> 2xx", dc in (200, 204), f"status {dc}")
-            check("gone after delete (404)",
-                  c.status("GET", f"/api/v1/functions/{fid}/inbound-webhooks/{wid}") == 404)
+            read_status, after = c.req("GET", f"{base}/{wid}", expect=range(200, 599))
+            check("deleted trigger inspection is unavailable",
+                  read_status == 503 and (after or {}).get("error", {}).get("code") == "IAM_UNAVAILABLE")
+            check("deleted trigger is absent from the collection", not any(
+                row.get("id") == wid for row in c.get(base).get("inbound_webhooks") or []))
             wid = None
     finally:
         cleanup(c)

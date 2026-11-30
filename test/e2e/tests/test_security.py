@@ -9,6 +9,8 @@ correct function-scoped, process-signed credential, which a test can't know,
 is accepted.
 
 Mostly read-only; the M4 section creates one function and cleans it up."""
+import base64
+import random
 import sys
 import urllib.error
 import urllib.request
@@ -52,19 +54,17 @@ def main():
         code = probe(c.base, "/api/v1/functions", {"X-Orva-API-Key": c.key})
         check("valid API key -> 200", code == 200, f"status {code}")
 
-        section("deploy accepts payloads over the 6MB JSON body cap (M4)")
+        section("multipart deploy accepts an archive over the 6 MiB JSON body cap (M4)")
         fn = c.post("/api/v1/functions", {"name": "e2e-sec-bigdeploy", "runtime": "node"})
         created_id = fn.get("id") if isinstance(fn, dict) else None
         check("created function for big-deploy probe", bool(created_id), str(fn)[:160])
         if created_id:
-            # ~7MB of source — comfortably over the 6MB default JSON body cap.
-            big_code = "// pad\n" + ("x" * (7 * 1024 * 1024)) + "\nmodule.exports=async()=>({statusCode:200,body:'ok'})\n"
-            code = c.status("POST", f"/api/v1/functions/{created_id}/deploy-inline",
-                            {"code": big_code, "filename": "handler.js"})
-            # The point is the body-cap exemption: it must NOT be 413. A queued
-            # build (202) or any non-413 handler response proves the reader was
-            # not capped at 6MB. (The build itself may skip without a sandbox.)
-            check("7MB deploy-inline is not 413 PAYLOAD_TOO_LARGE", code != 413, f"status {code}")
+            # The archive is already larger than the JSON cap after compression.
+            padding = base64.b64encode(random.Random(42).randbytes(7 * 1024 * 1024))
+            source = b"// " + padding + b"\nexports.handler = () => ({statusCode: 200, body: 'ok'});\n"
+            code, payload = c.deploy_archive(created_id, {"handler.js": source}, expect=range(200, 600))
+            check("large multipart deployment was queued",
+                  code == 202 and bool((payload or {}).get("deployment_id")), f"status {code}")
     finally:
         if created_id:
             try:

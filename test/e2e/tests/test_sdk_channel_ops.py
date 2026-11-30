@@ -283,7 +283,7 @@ def review_fixtures(c, functions, suffix):
         other_marker = 'python' if runtime == 'node' else 'node'
         job_marker = suffix + '-' + other_marker
         c.review_permissions(target, allow=[
-            grant(['kv.incr'], {'own_kv': {'key': 'runs-' + job_marker}}),
+            grant(['kv.get', 'kv.incr'], {'own_kv': {'key': 'runs-' + job_marker}}),
             grant(['kv.put'], {'own_kv': {'key': 'effect-' + job_marker}}),
         ], inbound=[
             {'caller_id': caller, 'triggers': ['f2f']},
