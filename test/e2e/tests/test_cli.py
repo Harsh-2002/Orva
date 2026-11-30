@@ -216,12 +216,16 @@ def _try_deploy_invoke(client, cli):
         dep = json.loads(out)
         deployment_id = dep.get("deployment_id") or dep.get("id")
         built_fn = client.get(f"/api/v1/functions/{dep_name}")
-        uninstalled = client.status("POST", f"/fn/{built_fn['id']}", {})
+        blocked_status, blocked = client.req("POST", f"/fn/{built_fn['id']}", {},
+                                             expect=range(200, 600))
         install_rc, _, install_err = cli.run("deployments", "install", deployment_id, "--yes")
         if install_rc != 0:
             return {"failed": True, "detail": f"install rc={install_rc}: {install_err.strip()[-200:]}"}
         result = {"detail": blob.strip()[-200:],
-                  "requires_install": uninstalled == 409 and not built_fn.get("active_deployment_id")}
+                  "requires_install": blocked_status == 409
+                  and isinstance(blocked, dict) and blocked.get("error", {}).get("code") == "NOT_ACTIVE"
+                  and built_fn.get("status") == "inactive"
+                  and built_fn.get("active_deployment_id") == deployment_id}
         irc, iout, ierr = cli.run("invoke", dep_name, "--body", "{}", timeout=60)
         try:
             invoke_body = json.loads(iout)

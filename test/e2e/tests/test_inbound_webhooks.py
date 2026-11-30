@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Inbound webhook triggers (v0.4): per-function signed external POST endpoints.
-
-CRUD lives under /api/v1/functions/{fn_id}/inbound-webhooks (auth'd). The public
-POST /webhook/{id} that external services hit is owned by a separate handler and
-is NOT exercised here (no sandbox/invoke needed for this CRUD module).
-
-Lifecycle: create function → create inbound trigger → get/list → update →
-validation error → delete → confirm gone. Pure REST, no nsjail required.
-"""
+"""Managed inbound webhook publication and revision-checked CRUD."""
 import sys
 
 from harness import OrvaClient, section, check, summary
@@ -20,15 +12,7 @@ def cleanup(c):
     lst = c.get("/api/v1/functions") or {}
     for f in (lst.get("functions") or []):
         if f.get("name") == FN_NAME:
-            fid = f.get("id")
-            # Delete any inbound webhooks we left behind, then the function.
-            ic, iwhs = c.req("GET", f"/api/v1/functions/{fid}/inbound-webhooks",
-                             expect=range(200, 599))
-            if ic == 200 and isinstance(iwhs, dict):
-                for w in (iwhs.get("inbound_webhooks") or []):
-                    c.req("DELETE", f"/api/v1/functions/{fid}/inbound-webhooks/{w['id']}",
-                          expect=(200, 204, 404))
-            c.req("DELETE", f"/api/v1/functions/{fid}", expect=(200, 204, 404))
+            c.req("DELETE", f"/api/v1/functions/{f['id']}", expect=(200, 204, 404))
 
 
 def main():
@@ -41,22 +25,30 @@ def main():
     wid = None
     try:
         section("setup function")
-        fbody = {"name": FN_NAME, "description": "inbound webhook host",
-                 "runtime": "node", "entrypoint": "handler.js",
-                 "timeout_ms": 30000, "memory_mb": 128, "cpus": 1,
-                 "network_mode": "none", "auth_mode": "none"}
+        fbody = {"name": FN_NAME, "runtime": "node", "entrypoint": "handler.js"}
         fc, fn = c.req("POST", "/api/v1/functions", fbody, expect=range(200, 599))
         check("create function -> 2xx", 200 <= fc < 300, f"status {fc}: {str(fn)[:160]}")
         fid = (fn or {}).get("id") if isinstance(fn, dict) else None
         check("function has id", bool(fid))
         if not fid:
             return summary()
+        _, build = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
+            "filename": "handler.js",
+            "code": "exports.handler = () => ({statusCode: 200, body: 'managed webhook'});",
+        }, expect=(202,))
+        active = c.install_build(fid, build) == "active"
+        check("webhook owner installed", active)
+        if not active:
+            return summary()
+        c.review_permissions(fid)
 
         section("create inbound trigger")
-        cbody = {"name": WH_NAME, "signature_format": "hmac_sha256_hex"}
+        base = f"/api/v1/functions/{fid}/inbound-webhooks"
+        cbody = {"name": WH_NAME, "signature_format": "hmac_sha256_hex",
+                 **c.exposure_revision("inbound", fid)}
         cc, created = c.req("POST", f"/api/v1/functions/{fid}/inbound-webhooks",
                             cbody, expect=range(200, 599))
-        check("create -> 201", cc == 201, f"status {cc}: {str(created)[:160]}")
+        check("create -> 201", cc == 201, f"status {cc}")
         wh = (created or {}).get("inbound_webhook") if isinstance(created, dict) else None
         wid = (wh or {}).get("id")
         check("response has inbound_webhook with id", bool(wid))
@@ -95,7 +87,8 @@ def main():
         section("update")
         if wid:
             uc, upd = c.req("PUT", f"/api/v1/functions/{fid}/inbound-webhooks/{wid}",
-                            {"name": WH_NAME + "-renamed", "active": False},
+                            {"name": WH_NAME + "-renamed", "active": False,
+                             **c.exposure_revision("inbound", fid, wid)},
                             expect=range(200, 599))
             check("update -> 200", uc == 200, f"status {uc}")
             check("name updated", isinstance(upd, dict)
@@ -104,18 +97,20 @@ def main():
 
         section("validation")
         # Unknown signature_format is rejected (closed enum).
-        bc, _ = c.req("POST", f"/api/v1/functions/{fid}/inbound-webhooks",
-                      {"name": "e2e-iwh-bad", "signature_format": "not-a-format"},
+        revision = c.exposure_revision("inbound", fid)
+        bc, _ = c.req("POST", base,
+                      {"name": "e2e-iwh-bad", "signature_format": "not-a-format", **revision},
                       expect=range(200, 599))
         check("bad signature_format rejected (4xx)", 400 <= bc < 500, f"status {bc}")
         # Missing name is rejected.
-        nc, _ = c.req("POST", f"/api/v1/functions/{fid}/inbound-webhooks",
-                      {"signature_format": "hmac_sha256_hex"}, expect=range(200, 599))
+        nc, _ = c.req("POST", base, {"signature_format": "hmac_sha256_hex", **revision},
+                      expect=range(200, 599))
         check("missing name rejected (4xx)", 400 <= nc < 500, f"status {nc}")
 
         section("delete")
         if wid:
             dc, _ = c.req("DELETE", f"/api/v1/functions/{fid}/inbound-webhooks/{wid}",
+                          {"confirm": True, **c.exposure_revision("inbound", fid, wid)},
                           expect=range(200, 599))
             check("delete -> 2xx", dc in (200, 204), f"status {dc}")
             check("gone after delete (404)",

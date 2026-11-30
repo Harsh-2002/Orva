@@ -18,9 +18,7 @@ nor enables routes.
   `review_required:true`. Installation does not review or grant authority.
 - Function permissions, named policies, configuration, and pause/resume
   use the managed contracts below. The MCP catalog excludes the legacy
-  mutation and invoke tools; Managed Chat uses that same tool registry. Operator
-  surfaces shared with the normal server are listed under "Managed operator
-  surfaces" below.
+  mutation and invoke tools. Dashboard Chat uses that same tool registry.
 - Use MCP `tools/list` to see the tools available to the current credential.
   A key with all four permissions sees 83 tools; a read-only key sees 26.
   Both can call `get_orva_docs`. Channel credentials are accepted at `/mcp` and expose
@@ -46,10 +44,8 @@ nor enables routes.
 
 ## Managed operator surfaces
 
-The managed composition is intended to become the only serving mode, so it
-mounts the operator surfaces of the normal server. Every route requires exactly
-the permission the normal server's `requiredPermission` assigns it: `read` for
-GET, `write` for other methods, `admin` for keys, channels, firewall, `/ai/*`,
+Operator routes generally require `read` for GET, `write` for other methods,
+and `admin` for keys, channels, firewall, `/ai/*`,
 backup, storage, vacuum and pool tuning writes. A key holding a different permission gets `403`; no
 credential gets `401`; keys are reread on every request, so a revoked or
 expired key stops at once. Services that require stricter authority at commit
@@ -788,13 +784,11 @@ even if the scheduler advanced it concurrently. Expression or timezone changes
 and re-enables compute a new future occurrence. A create or reschedule that
 cannot produce a future occurrence returns `400 VALIDATION`.
 
-### Opt-in cron IAM controls (normal router remains unchanged)
+### Managed cron controls
 
-Explicit `CronHandler{CronEnabled: true, CronIAM: service}` uses the existing
-`GET /cron`, `GET|POST /functions/{fn_id}/cron` and
-`PUT|DELETE /functions/{fn_id}/cron/{id}` shapes under `/api/v1`. A scratch
-constructor additionally binds `POST /functions/{fn_id}/cron/{id}/resume`.
-These controls are not enabled by normal boot, router or schema construction.
+The server exposes `GET /cron`, `GET|POST /functions/{fn_id}/cron`,
+`PUT|DELETE /functions/{fn_id}/cron/{id}`, and
+`POST /functions/{fn_id}/cron/{id}/resume` under `/api/v1`.
 
 Inspection still requires `read`; create/update/enable/disable/delete/resume
 require live `admin`, not `read` plus `admin`. Trusted authentication supplies
@@ -1338,21 +1332,14 @@ OAuth-capable MCP clients discover and authorize through:
 - `GET|POST /oauth/authorize`
 - `POST /oauth/token`
 - `POST /oauth/revoke`
-# Staged named Function IAM management
+# Named Function IAM management
 
-The source-aware REST adapter is **scratch-only and unregistered in normal
-serving**. Its explicit DTOs, routes, authorization, errors and version/source
-semantics are documented in [IAM_MANAGEMENT.md](IAM_MANAGEMENT.md).
-Do not interpret client command availability as production route activation.
-# Staged opt-in exposure mutation contract
+See [IAM_MANAGEMENT.md](IAM_MANAGEMENT.md) for request and response shapes,
+authorization, errors, and version and source semantics.
 
-`workloadtrigger` is an internal candidate, not normal serving behavior. No
-normal router, boot schema or default MCP dependency enables it. Existing
-nil-dependency route/webhook APIs remain unchanged. Inspection/list/sign
-permissions remain unchanged.
+# Managed exposure mutations
 
-Explicit fixtures may supply `Triggers` to `RouteHandler`,
-`InboundWebhookHandler` and MCP dependencies, and register the inspection adapter:
+Inspect a custom route or inbound webhook before writing it:
 
 `GET /api/v1/exposures?kind=route|inbound&key=<path-or-trigger-UUID>&function_id=<literal-owner-UUID>`
 
@@ -1363,7 +1350,7 @@ for route rebind supply the intended new owner so inspection includes both
 existing and intended owners. Inspection returns no signature secret and does
 not authorize a subsequent write.
 
-All staged mutation bodies include `version` and `expected` from inspection:
+All mutation bodies include `version` and `expected` from inspection:
 
 - `POST /api/v1/routes`: add `path`, literal `function_id`, optional `methods`.
 - `DELETE /api/v1/routes?path=...`: add `confirm:true`.

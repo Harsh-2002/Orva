@@ -1,8 +1,7 @@
 # Named Function IAM management
 
-These interfaces are available in the opt-in Linux managed server and in the
-scratch fixtures. Default serving does not mount the IAM routes, initialize the
-IAM schema, or expose the IAM tools. See [the managed API](API.md#managed-server)
+The Linux server mounts these IAM routes and tools at startup. Data from a
+previous release must be enrolled offline first. See [the managed API](API.md#managed-server)
 and [the enrollment runbook](OPERATIONS.md) for the serving boundary and limits.
 
 The authoritative publication service is `workloadpolicy.Service`. All HTTP,

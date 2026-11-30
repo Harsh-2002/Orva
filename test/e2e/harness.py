@@ -28,6 +28,7 @@ import sys
 import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -179,6 +180,13 @@ class OrvaClient:
                 "schema_version": 1, "allow": allow or [], "inbound": inbound or [],
             }})
         return self.post(path + "/review", {"expected": expected()})
+
+    def exposure_revision(self, kind, fid, key=None):
+        query = {"kind": kind, "function_id": fid}
+        if key is not None:
+            query["key"] = key
+        state = self.get("/api/v1/exposures?" + urllib.parse.urlencode(query))
+        return {field: state[field] for field in ("version", "expected")}
 
     def get(self, path):
         return self.req("GET", path)[1]

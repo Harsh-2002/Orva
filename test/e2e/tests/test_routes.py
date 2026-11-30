@@ -14,12 +14,6 @@ def _routes(c):
     lst = c.get("/api/v1/routes") or {}
     return lst.get("routes") or []
 
-def inspection(c, path, fid):
-    query = urlencode({"kind": "route", "key": path, "function_id": fid})
-    state = c.get("/api/v1/exposures?" + query)
-    return {key: state[key] for key in ("version", "expected")}
-
-
 def cleanup(c):
     # Remove the mapping-target function (resolve id by name).
     lst = c.get("/api/v1/functions") or {}
@@ -52,13 +46,10 @@ def main():
         check("route target installed", active)
         if not active:
             return summary()
-        permissions = f"/api/v1/functions/{fid}/permissions"
-        host = c.get(permissions)["host"]
-        expected = {k: host[k] for k in ("revision", "current_artifact", "approved_artifact")}
-        c.post(permissions + "/review", {"expected": expected})
+        c.review_permissions(fid)
 
         section("create route (upsert)")
-        first = inspection(c, ROUTE_PATH, fid)
+        first = c.exposure_revision("route", fid, ROUTE_PATH)
         rc, rbody = c.req("POST", "/api/v1/routes",
                           {"path": ROUTE_PATH, "function_id": fid, "methods": "GET,POST", **first},
                           expect=range(200, 599))
@@ -84,7 +75,7 @@ def main():
         check("stale route version rejected", stale == 409, f"status {stale}")
         uc, _ = c.req("POST", "/api/v1/routes",
                       {"path": ROUTE_PATH, "function_id": fid, "methods": "PUT",
-                       **inspection(c, ROUTE_PATH, fid)},
+                       **c.exposure_revision("route", fid, ROUTE_PATH)},
                       expect=range(200, 599))
         check("re-upsert same path -> 201", uc == 201, f"status {uc}")
         mine2 = next((r for r in _routes(c) if r.get("path") == ROUTE_PATH), None)
@@ -95,14 +86,15 @@ def main():
 
         section("prefix wildcard route")
         pc, _ = c.req("POST", "/api/v1/routes",
-                      {"path": ROUTE_PREFIX, "function_id": fid, **inspection(c, ROUTE_PREFIX, fid)},
+                      {"path": ROUTE_PREFIX, "function_id": fid,
+                       **c.exposure_revision("route", fid, ROUTE_PREFIX)},
                       expect=range(200, 599))
         check("wildcard prefix route -> 201", pc == 201, f"status {pc}")
         check("wildcard route appears",
               any(r.get("path") == ROUTE_PREFIX for r in _routes(c)))
 
         section("validation")
-        valid_cas = inspection(c, ROUTE_PATH, fid)
+        valid_cas = c.exposure_revision("route", fid, ROUTE_PATH)
         # Path missing leading slash.
         bc1, _ = c.req("POST", "/api/v1/routes",
                        {"path": "no-leading-slash", "function_id": fid, **valid_cas}, expect=range(200, 599))
@@ -132,7 +124,8 @@ def main():
 
         section("delete route")
         dc, dbody = c.req("DELETE", "/api/v1/routes?" + urlencode({"path": ROUTE_PATH}),
-                          {"confirm": True, **inspection(c, ROUTE_PATH, fid)}, expect=range(200, 599))
+                          {"confirm": True, **c.exposure_revision("route", fid, ROUTE_PATH)},
+                          expect=range(200, 599))
         check("delete route -> 200", dc == 200, f"status {dc}")
         check("delete echoes status deleted",
               isinstance(dbody, dict) and dbody.get("status") == "deleted", str(dbody)[:160])
@@ -141,7 +134,8 @@ def main():
 
         section("delete wildcard route")
         wc, _ = c.req("DELETE", "/api/v1/routes?" + urlencode({"path": ROUTE_PREFIX}),
-                      {"confirm": True, **inspection(c, ROUTE_PREFIX, fid)}, expect=range(200, 599))
+                      {"confirm": True, **c.exposure_revision("route", fid, ROUTE_PREFIX)},
+                      expect=range(200, 599))
         check("delete wildcard route -> 200", wc == 200, f"status {wc}")
         check("wildcard route gone from list",
               not any(r.get("path") == ROUTE_PREFIX for r in _routes(c)))
