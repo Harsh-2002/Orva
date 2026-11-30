@@ -29,10 +29,8 @@ python3 run.py --keep             # leave the container up afterward (debugging)
 python3 run.py --filter ai        # only modules whose filename contains "ai"
 
 # Against an already-running instance (no Docker) — e.g. the host dev service:
-# The bootstrap key is only written to <data-dir>/.admin-key on a first boot that
-# had no user; an instance you onboarded through the dashboard has no such file.
-# Use a key from `orva keys create` (or ~/.orva/config.yaml) if it is absent.
-python3 run.py --url http://127.0.0.1:8443 --api-key "$(sudo cat /var/lib/orva/.admin-key)"
+# Supply a key created for the scratch instance.
+python3 run.py --url http://127.0.0.1:8443 --api-key "$ORVA_API_KEY"
 
 # When the instance is in a VM, point its mock-provider calls back to the
 # host gateway; run.py preserves an explicitly supplied MOCK_HOST.
@@ -49,7 +47,8 @@ MOCK_HOST=<guest-reachable-host-ip> python3 run.py --url http://127.0.0.1:<forwa
 |---|---|
 | `harness.py` | `OrvaClient` (full `/api/v1` REST + SSE), `CLIRunner` (runs `orva … --endpoint --api-key`), `check/section/summary` report helpers, mock-LLM helpers. Tests import from here. |
 | `mock_llm.py` | A deterministic OpenAI-compatible streaming server. Lets the AI agentic loop be tested with **no real key**. |
-| `env.py` | Builds `orva:e2e` from source and runs an **isolated** container (nsjail caps, `host.docker.internal` for the mock, fresh volume), with health-wait + admin-key + teardown. |
+| `env.py` | Builds `orva:e2e` from source and runs an **isolated** container with separate data and witness volumes, health check, onboarding and teardown. |
+| `bootstrap.py` | Onboards a fresh loopback instance, creates a test API key from its browser session and logs out. Refuses an already onboarded instance. |
 | `run.py` | Orchestrator: spin env → run each `tests/test_*.py` as an isolated subprocess → aggregate → write `CHECKLIST.md` → tear down. |
 | `tests/test_*.py` | One module per domain. Auto-discovered by `run.py`. |
 | `CHECKLIST.md` | Local, gitignored result record — regenerated every run; CI publishes it in the job summary. |

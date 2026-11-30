@@ -16,6 +16,7 @@ set -euo pipefail
 NETWORK=${ORVA_E2E_NETWORK:-orva-e2e-net}
 NAME=${ORVA_E2E_NAME:-orva-e2e}
 VOLUME=${ORVA_E2E_VOLUME:-orva-e2e-data}
+WITNESS="$VOLUME-witness"
 PORT=${ORVA_E2E_PORT:-18600}
 IMAGE=${ORVA_E2E_IMAGE:-orva:e2e-local}
 KEEP=${ORVA_E2E_KEEP:-0}
@@ -41,7 +42,7 @@ dk() { "${DOCKER[@]}" "$@"; }
 cleanup() {
   [ "$KEEP" = "1" ] && { echo "keeping $NAME (ORVA_E2E_KEEP=1)"; return; }
   dk rm -f "$NAME" >/dev/null 2>&1 || true
-  dk volume rm "$VOLUME" >/dev/null 2>&1 || true
+  dk volume rm "$VOLUME" "$WITNESS" >/dev/null 2>&1 || true
   dk network rm "$NETWORK" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -61,7 +62,7 @@ dk build --network=host -t "$IMAGE" \
 # silently failing and leaving `network create` to error out.
 echo "==> clearing any previous run"
 dk rm -f "$NAME" >/dev/null 2>&1 || true
-dk volume rm "$VOLUME" >/dev/null 2>&1 || true
+dk volume rm "$VOLUME" "$WITNESS" >/dev/null 2>&1 || true
 dk network rm "$NETWORK" >/dev/null 2>&1 || true
 
 echo "==> creating network $NETWORK"
@@ -79,6 +80,7 @@ dk run -d --name "$NAME" --network "$NETWORK" \
   --cgroupns=host --pid=host \
   -p "127.0.0.1:$PORT:8443" \
   -v "$VOLUME:/var/lib/orva" \
+  -v "$WITNESS:/var/lib/orva-host" \
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
   --cap-add SYS_ADMIN \
   --security-opt seccomp=unconfined \
@@ -97,7 +99,7 @@ done
 echo
 curl -fsS -m 5 "$BASE/api/v1/system/health" >/dev/null ||  { dk logs "$NAME" | tail -30; exit 1; }
 
-KEY=$(dk exec "$NAME" cat /var/lib/orva/.admin-key)
+KEY=$(python3 test/e2e/bootstrap.py "$BASE")
 echo "==> admin key resolved, sandbox check"
 if dk exec "$NAME" /usr/local/bin/nsjail -Mo --chroot / -- /bin/true >/dev/null 2>&1; then
   echo "    nsjail can create namespaces"
