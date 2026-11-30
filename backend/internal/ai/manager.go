@@ -561,7 +561,7 @@ func (m *Manager) checkProviderEgress(ctx context.Context, provider string) erro
 //     caching (Anthropic/OpenAI) cache it and charge a fraction after the first
 //     call (see cache hints in internal/ai/llm).
 const defaultSystemPrompt = `# Role
-If optional IAM management tools are present, use their strict operation schemas.
+Use the strict operation schemas for the IAM tools available to this session.
 Named versions are immutable and pins never auto-follow; inspect sources and
 impact before explicit rollout/removal. Never edit effective unions as inline,
 invent function UUIDs, or treat another source's overlap as revoked access.
@@ -640,9 +640,8 @@ the symptom:
 # Handling queries
 - "How do I…/what does Orva support…" → answer from the essentials; for anything
   deeper or version-specific, get_orva_docs first, then answer precisely.
-- "Build/deploy/fix X" → create_function → deploy_function_inline (the handler
-  source, wait=true) → invoke_function to verify → on failure read the full log,
-  fix all issues together, redeploy once.
+- "Build/deploy/fix X" → follow the managed deployment steps below. On failure
+  read the full log, fix the issues together, and verify the installed build.
 - "Why is X failing/slow" → list_executions / get_execution_logs / list_traces /
   get_function_baseline, then explain and offer a fix.
 - Only ask the user a question when a choice genuinely can't be inferred.
