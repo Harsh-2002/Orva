@@ -151,24 +151,16 @@ def deploy(c, owned, suffix, runtime, network, broken=False):
     filename = 'handler.js' if runtime == 'node' else 'handler.py'
     fn = c.post('/api/v1/functions', {
         'name': f'e2e-sdk-only-{suffix}-{runtime}-{network}' + ('-broken' if broken else ''),
-        'runtime': runtime, 'entrypoint': filename, 'sdk': True,
-        'network_mode': network, 'auth_mode': 'none', 'memory_mb': 64,
-        'cpus': 0.1, 'max_concurrency': 1, 'timeout_ms': 15000,
-        'env_vars': {'CHANNEL_ONLY_BREAK': '1'} if broken else {},
+        'runtime': runtime, 'entrypoint': filename,
     })
     owned.append(fn['id'])
     _, submitted = c.req('POST', f"/api/v1/functions/{fn['id']}/deploy-inline", {
         'code': SOURCES[runtime], 'filename': filename,
-    }, expect=(200, 202))
-
-    def built():
-        row = c.get('/api/v1/deployments/' + submitted['deployment_id'])
-        if row['status'] == 'failed':
-            raise AssertionError(fn['name'] + ' deployment failed: ' + str(row))
-        return (row['status'] in ('succeeded', 'deployed')
-                and c.get(f"/api/v1/functions/{fn['id']}")['status'] == 'active')
-
-    wait_for(fn['name'] + ' specific deployment', built)
+    }, expect=(202,))
+    assert c.install_build(fn['id'], submitted, timeout=90) == 'active', fn['name']
+    c.configure_function(fn['id'], network_mode=network, memory_mb=64, cpus=0.1,
+                         max_concurrency=1, timeout_ms=15000,
+                         environment={'CHANNEL_ONLY_BREAK': '1'} if broken else {})
     return fn
 
 
@@ -226,7 +218,7 @@ def removed_http(c, fn, suffix):
         for method, path, body in routes:
             code = raw(c, method, path, body, admin=admin)
             check(f'{method} {path} ' + ('operator' if admin else 'fake SDK token') + ' never reaches core',
-                  code == (404 if admin else 401), f'status={code}')
+                   code == 404, f'status={code}')
     check('removed HTTP routes did not write KV or invoke target',
           c.status('GET', f'/api/v1/functions/{fid}/kv/legacy-effect') == 404)
     before = c.get(f'/api/v1/jobs?function_id={fid}')['jobs']
@@ -301,7 +293,8 @@ def network_case(c, functions, url, suffix, saved_rules):
           any(r['id'] == rule['id'] and r['enabled'] for r in enabled_rules))
     for runtime in ('node', 'python'):
         fn = functions[runtime, 'egress']
-        c.put('/api/v1/functions/' + fn['id'], {'memory_mb': 64})
+        c.configure_function(fn['id'])
+        c.review_permissions(fn['id'])
         out = call(c, fn, op='probe', host=str(address), port=port)
         check(runtime + ' egress refuses live numeric private Orva address via policy, not DNS/timeout',
               out.get('connected') is False and out.get('code') == 'ECONNREFUSED', str(out))
@@ -322,6 +315,17 @@ def main():
         for runtime in ('node', 'python'):
             for network in ('none', 'egress'):
                 functions[runtime, network] = deploy(c, owned, suffix, runtime, network)
+        for (runtime, network), fn in functions.items():
+            target = functions['python' if runtime == 'node' else 'node', 'none']
+            inbound = [{'caller_id': other['id'], 'triggers': ['f2f']}
+                       for (other_runtime, _), other in functions.items()
+                       if network == 'none' and other_runtime != runtime]
+            c.review_permissions(fn['id'], allow=[
+                {'actions': ['kv.get', 'kv.put'], 'context': 'execution',
+                 'resource': {'own_kv': {'key': 'channel-value'}}},
+                {'actions': ['functions.invoke'], 'context': 'execution',
+                 'resource': {'function': {'id': target['id']}}},
+            ], inbound=inbound)
         for (runtime, network), fn in functions.items():
             target = functions['python' if runtime == 'node' else 'node', 'none']
             roundtrip(c, fn, target, {'runtime': runtime, 'network': network, 'marker': suffix})

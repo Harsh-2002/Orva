@@ -148,21 +148,6 @@ def write_checklist(results, target_desc):
     return n_fail
 
 
-def resolve_admin_key():
-    key = os.environ.get("ORVA_API_KEY", "")
-    if key:
-        return key
-    # Bare-metal host install location (read via sudo if needed).
-    for cmd in (["cat", "/var/lib/orva/.admin-key"], ["sudo", "cat", "/var/lib/orva/.admin-key"]):
-        try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-            if p.returncode == 0 and p.stdout.strip():
-                return p.stdout.strip()
-        except Exception:
-            pass
-    return ""
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rebuild", action="store_true")
@@ -186,7 +171,9 @@ def main():
     if args.url:
         target = args.url.rstrip("/")
         env["ORVA_URL"] = target
-        env["ORVA_API_KEY"] = args.api_key or env.get("ORVA_API_KEY") or resolve_admin_key()
+        env["ORVA_API_KEY"] = args.api_key or env.get("ORVA_API_KEY", "")
+        if not env["ORVA_API_KEY"]:
+            ap.error("--url requires --api-key or ORVA_API_KEY")
         if args.control_plane_url:
             env["ORVA_E2E_CONTROL_PLANE_URL"] = args.control_plane_url
         env.setdefault("MOCK_HOST", "127.0.0.1")
@@ -202,6 +189,7 @@ def main():
             inst.wait_healthy()
             env["ORVA_URL"] = inst.base_url
             env["ORVA_API_KEY"] = inst.admin_key()
+            env["ORVA_E2E_CONTAINER"] = inst.name
             env["ORVA_E2E_CONTROL_PLANE_URL"] = inst.control_plane_url()
             env.setdefault("MOCK_HOST", "host.docker.internal")
             target_desc = f"isolated Docker image `{envmod.IMAGE}` ({inst.base_url})"

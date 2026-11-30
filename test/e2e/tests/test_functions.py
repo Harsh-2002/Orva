@@ -23,9 +23,7 @@ def main():
     fid = None
     try:
         section("create function")
-        body = {"name": NAME, "description": "crud", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": NAME, "runtime": "node", "entrypoint": "handler.js"}
         code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("create -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None
@@ -41,20 +39,14 @@ def main():
         check("appears in list", any(f.get("name") == NAME for f in (lst.get("functions") or [])))
 
         section("validation")
-        # REST create fills sensible defaults, so a minimal body is accepted;
-        # validate with a genuinely invalid runtime, which must be rejected (4xx).
-        bad = {"name": "e2e-bad-fn", "description": "x", "runtime": "not-a-real-runtime",
-               "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-               "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        bad = {"name": "e2e-bad-fn", "runtime": "not-a-real-runtime", "entrypoint": "handler.js"}
         bc, _ = c.req("POST", "/api/v1/functions", bad, expect=range(200, 599))
         check("invalid runtime rejected (4xx)", 400 <= bc < 500, f"status {bc}")
 
         # Strict cutover: the legacy versioned ids are no longer valid runtimes —
         # only the generic `node` / `python` are accepted.
         for legacy in ("node24", "node22", "python314", "python313"):
-            lb = {"name": f"e2e-legacy-{legacy}", "description": "x", "runtime": legacy,
-                  "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                  "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+            lb = {"name": f"e2e-legacy-{legacy}", "runtime": legacy, "entrypoint": "handler.js"}
             lc, _ = c.req("POST", "/api/v1/functions", lb, expect=range(200, 599))
             check(f"legacy runtime {legacy} rejected (4xx)", 400 <= lc < 500, f"status {lc}")
 

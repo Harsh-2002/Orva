@@ -20,13 +20,17 @@ Config via env (run.py sets these for the isolated container):
                                                     mock; host.docker.internal in
                                                     a container)
 """
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 
 import mock_llm
 
@@ -96,7 +100,10 @@ class OrvaClient:
         """Returns (status_code, parsed_json_or_text). Raises if status not in
         expect (pass expect=range(200,599) to inspect any status)."""
         data = json.dumps(body).encode() if body is not None else None
-        r = urllib.request.Request(self.base + path, data=data, method=method, headers=self._headers())
+        return self._request(method, path, data, self._headers(), expect)
+
+    def _request(self, method, path, data, headers, expect):
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(r, timeout=60) as resp:
                 raw, code = resp.read(), resp.status
@@ -110,6 +117,77 @@ class OrvaClient:
             return code, json.loads(raw)
         except Exception:
             return code, raw.decode(errors="replace")
+
+    def deploy_archive(self, fid, files, expect=(202,)):
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+            for path, data in sorted(files.items()):
+                entry = tarfile.TarInfo(path)
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+        boundary = "orva-e2e-" + uuid.uuid4().hex
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"code\"; "
+                'filename="code.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n').encode()
+        body += archive.getvalue() + f"\r\n--{boundary}--\r\n".encode()
+        headers = self._headers()
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        return self._request("POST", f"/api/v1/functions/{fid}/deploy", body, headers, expect)
+
+    def install_build(self, fid, build, timeout=60):
+        """Wait for the queued build and install its exact deployment."""
+        dep_id = build.get("deployment_id") if isinstance(build, dict) else None
+        if not dep_id:
+            return "missing deployment"
+        deadline = time.monotonic() + timeout
+        status = None
+        while time.monotonic() < deadline:
+            status = self.get(f"/api/v1/deployments/{dep_id}").get("status")
+            if status == "failed":
+                break
+            if status == "succeeded":
+                self.req("POST", f"/api/v1/deployments/{dep_id}/install", expect=(200,))
+                return self.get(f"/api/v1/functions/{fid}").get("status")
+            time.sleep(0.2)
+        return status
+
+    def configure_function(self, fid, *, environment=None, **changes):
+        """Publish execution settings and explicitly install the successor."""
+        base = f"/api/v1/functions/{fid}"
+        fn = self.get(base)
+        settings = {key: fn[key] for key in (
+            "timeout_ms", "memory_mb", "cpus", "network_mode", "sdk", "max_concurrency",
+            "concurrency_policy", "auth_mode", "rate_limit_per_min",
+        )}
+        settings.update(changes)
+        config = base + "/configuration"
+        state = self.get(config)
+        self.req("PUT", config + "/settings", {
+            "expected": state["expected"], "current_artifact": state["current_artifact"],
+            "settings": settings, "environment": (fn.get("env_vars") or {})
+            if environment is None else environment,
+        })
+        self.post(config + "/install", {"expected": self.get(config)["expected"]})
+
+    def review_permissions(self, fid, *, allow=None, inbound=None):
+        """Explicitly review the current Factory, optionally replacing inline policy first."""
+        path = f"/api/v1/functions/{fid}/permissions"
+
+        def expected():
+            host = self.get(path)["host"]
+            return {key: host[key] for key in ("revision", "current_artifact", "approved_artifact")}
+
+        if allow is not None or inbound is not None:
+            self.req("PUT", path, {"expected": expected(), "policy": {
+                "schema_version": 1, "allow": allow or [], "inbound": inbound or [],
+            }})
+        return self.post(path + "/review", {"expected": expected()})
+
+    def exposure_revision(self, kind, fid, key=None):
+        query = {"kind": kind, "function_id": fid}
+        if key is not None:
+            query["key"] = key
+        state = self.get("/api/v1/exposures?" + urllib.parse.urlencode(query))
+        return {field: state[field] for field in ("version", "expected")}
 
     def get(self, path):
         return self.req("GET", path)[1]

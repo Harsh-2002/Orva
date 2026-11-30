@@ -115,7 +115,6 @@ func TestRelocationProcessExit(t *testing.T) {
 		}))
 		os.Exit(91)
 	}
-	t.Setenv(Env, Legacy)
 	for _, step := range []string{"staged", "exchanged", "tombstone", "relocated", "complete"} {
 		t.Run(step, func(t *testing.T) {
 			dir := t.TempDir()
@@ -178,7 +177,6 @@ func TestRelocationProcessExit(t *testing.T) {
 				}
 				return
 			}
-			t.Setenv(Env, Managed)
 			got, f, err := l.OpenData()
 			must(t, err)
 			defer f.Close()
@@ -190,7 +188,6 @@ func TestRelocationProcessExit(t *testing.T) {
 }
 
 func TestLegacyLockRechecksAfterRelocation(t *testing.T) {
-	t.Setenv(Env, Legacy)
 	dir := t.TempDir()
 	fd, err := unix.Open(dir, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	must(t, err)
@@ -210,7 +207,6 @@ func TestLegacyLockRechecksAfterRelocation(t *testing.T) {
 }
 
 func TestLegacyAndManagedShareFlock(t *testing.T) {
-	t.Setenv(Env, Legacy)
 	dir := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "alias")
 	must(t, os.Symlink(dir, alias))

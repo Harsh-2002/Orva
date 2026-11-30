@@ -14,14 +14,19 @@ python3 run.py --rebuild       # rebuild the image first (after code changes)
 python3 run.py --keep          # leave the container running for debugging
 python3 run.py --filter ai     # run only matching modules
 
-# Against an existing instance (skip Docker):
-python3 run.py --url http://127.0.0.1:8443 --api-key "$(sudo cat /var/lib/orva/.admin-key)"
+# Against a separately started, unclaimed scratch instance (skip Docker):
+ORVA_API_KEY=$(python3 bootstrap.py http://127.0.0.1:8443)
+export ORVA_API_KEY
+python3 run.py --url http://127.0.0.1:8443
 
 # Make real nsjail deploy/invoke mandatory (used by GitHub Actions):
-ORVA_REQUIRE_SANDBOX=1 python3 run.py --url http://127.0.0.1:8443 --api-key "$(sudo cat /var/lib/orva/.admin-key)"
+ORVA_REQUIRE_SANDBOX=1 python3 run.py --url http://127.0.0.1:8443
 ```
 
 Requirements: `docker`, `python3`, and `build/orva` (`make build`) for CLI tests.
+The Docker runner onboards automatically. For an already claimed scratch
+instance, supply its test key via `ORVA_API_KEY`; the bootstrap helper will
+not onboard it again.
 
 Results land in the local, gitignored **`CHECKLIST.md`** (regenerated every run;
 CI publishes the result in its job summary). Adding a scenario:

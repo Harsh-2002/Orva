@@ -69,10 +69,10 @@ RUN --mount=type=bind,source=scripts/rootfs-package-links.sh,target=/tmp/rootfs-
     sh /tmp/rootfs-package-links.sh /
 # The SDK's own package.json is canonical (main ./orva.js, types ./orva.d.ts),
 # so every file must keep its real name — a rename here breaks `main`.
-COPY backend/runtimes/node/adapter.js   /opt/orva/adapter.js
-COPY backend/runtimes/node/orva.js      /opt/orva/node_modules/orva/orva.js
-COPY backend/runtimes/node/orva.d.ts    /opt/orva/node_modules/orva/orva.d.ts
-COPY backend/runtimes/node/package.json /opt/orva/node_modules/orva/package.json
+COPY --chmod=0644 backend/runtimes/node/adapter.js   /opt/orva/adapter.js
+COPY --chmod=0644 backend/runtimes/node/orva.js      /opt/orva/node_modules/orva/orva.js
+COPY --chmod=0644 backend/runtimes/node/orva.d.ts    /opt/orva/node_modules/orva/orva.d.ts
+COPY --chmod=0644 backend/runtimes/node/package.json /opt/orva/node_modules/orva/package.json
 
 FROM python:3.15-slim AS rootfs-python
 COPY scripts/rootfs-revisions/python /.orva-rootfs-revision
@@ -85,9 +85,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && echo "python $(python3 --version | cut -d' ' -f2)" > /.orva-runtime
 RUN --mount=type=bind,source=scripts/rootfs-package-links.sh,target=/tmp/rootfs-package-links.sh \
     sh /tmp/rootfs-package-links.sh /
-COPY backend/runtimes/python/adapter.py /opt/orva/adapter.py
-COPY backend/runtimes/python/orva.py    /opt/orva/orva.py
-COPY backend/runtimes/python/py.typed   /opt/orva/py.typed
+COPY --chmod=0644 backend/runtimes/python/adapter.py /opt/orva/adapter.py
+COPY --chmod=0644 backend/runtimes/python/orva.py    /opt/orva/orva.py
+COPY --chmod=0644 backend/runtimes/python/py.typed   /opt/orva/py.typed
 
 FROM debian:bookworm-slim
 ARG VERSION
@@ -107,18 +107,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates tini curl libprotobuf32 libnl-route-3-200 libcap2-bin \
       iproute2 \
     && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/locale \
-    && mkdir -p /var/lib/orva/functions
+    && mkdir -p /var/lib/orva/functions \
+    && install -d -m 0700 /var/lib/orva-host
 
 COPY --from=nsjail /nsjail/nsjail /usr/local/bin/nsjail
-# /usr/local/bin/orva is dual-purpose: `orva serve` is the daemon (CMD below),
-# every other subcommand is the standalone CLI. `docker exec orva orva …`
-# uses the same binary; the entrypoint pre-writes ~/.orva/config.yaml so
-# common commands work without re-passing --endpoint / --api-key.
+# The binary serves both the daemon and its CLI.
 COPY --from=go /out/orva /usr/local/bin/orva
-COPY --from=rootfs-node   / /opt/orva/rootfs/node/
+COPY --chown=0:0 --from=rootfs-node / /opt/orva/rootfs/node/
 # Overwrite the unstripped copy with the stripped one from the throwaway stage.
 COPY --from=node-strip    /usr/local/bin/node /opt/orva/rootfs/node/usr/local/bin/node
-COPY --from=rootfs-python / /opt/orva/rootfs/python/
+COPY --chown=0:0 --from=rootfs-python / /opt/orva/rootfs/python/
 COPY scripts/entrypoint.sh /usr/local/bin/orva-entrypoint
 COPY scripts/rootfs-sync.sh /usr/local/bin/orva-rootfs-sync
 RUN chmod +x /usr/local/bin/orva-entrypoint && chmod 0644 /usr/local/bin/orva-rootfs-sync
@@ -127,6 +125,7 @@ WORKDIR /var/lib/orva
 EXPOSE 8443
 
 ENV ORVA_DATA_DIR=/var/lib/orva
+VOLUME ["/var/lib/orva-host"]
 # Only the publishing pipeline knows the reference this image is pushed under;
 # unset (any local build) makes /system/health report no image, not a wrong one.
 ENV ORVA_IMAGE=${IMAGE_REF}

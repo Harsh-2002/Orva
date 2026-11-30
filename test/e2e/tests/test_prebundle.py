@@ -4,14 +4,9 @@
 Uses only committed bundles; never installs or executes a bundler on the server.
 Sandbox failure is a failure (including ORVA_REQUIRE_SANDBOX=1), never a skip.
 """
-import io
-import json
 from pathlib import Path
 import sys
-import tarfile
 import time
-import urllib.error
-import urllib.request
 import uuid
 
 from harness import OrvaClient, check, section, summary
@@ -21,34 +16,14 @@ UNBUNDLED = b"exports.handler = async () => ({statusCode: 202, body: 'unbundled-
 
 
 def upload(c, fid, files):
-    archive = io.BytesIO()
-    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
-        for path, data in sorted(files.items()):
-            entry = tarfile.TarInfo(path)
-            entry.size = len(data)
-            tar.addfile(entry, io.BytesIO(data))
-    boundary = "prebundle-" + uuid.uuid4().hex
-    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"code\"; "
-            'filename="code.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n').encode()
-    body += archive.getvalue() + f"\r\n--{boundary}--\r\n".encode()
-    headers = c._headers()
-    headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
-    request = urllib.request.Request(c.base + f"/api/v1/functions/{fid}/deploy",
-                                     data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(request, timeout=60) as response:
-        assert response.status == 202, response.status
-        submitted = json.load(response)
-    dep_id = submitted.get("deployment_id") or submitted.get("id")
-    assert dep_id, submitted
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
-        deployment = c.get(f"/api/v1/deployments/{dep_id}")
-        if deployment.get("status") in ("succeeded", "failed"):
-            assert deployment["status"] == "succeeded", deployment
-            check("specific deployment succeeded", deployment["id"] == dep_id)
-            return deployment
-        time.sleep(0.2)
-    raise AssertionError(f"deployment {dep_id} never reached terminal status")
+    _, submitted = c.deploy_archive(fid, files)
+    dep_id = submitted["deployment_id"]
+    status = c.install_build(fid, submitted, timeout=90)
+    assert status == "active", f"deployment {dep_id} did not activate: {status}"
+    deployment = c.get(f"/api/v1/deployments/{dep_id}")
+    check("specific deployment succeeded", deployment["id"] == dep_id
+          and deployment["status"] == "succeeded")
+    return deployment
 
 
 def source_matches(c, fid, code):
@@ -95,8 +70,7 @@ def main():
         section("prebundled static JS and TS, no runtime dependency manifest")
         fn = c.post("/api/v1/functions", {
             "name": "e2e-prebundle-" + uuid.uuid4().hex[:12], "runtime": "node",
-            "entrypoint": "dist/handler.js", "memory_mb": 128, "timeout_ms": 10000,
-            "network_mode": "egress", "sdk": True, "auth_mode": "none",
+            "entrypoint": "dist/handler.js",
         })
         fid = fn["id"]
         owned.append(fid)
@@ -109,6 +83,14 @@ def main():
             assert set(files) == {"dist/handler.js", "dist/handler.js.map"}, files.keys()
             bundles[language] = files["dist/handler.js"]
             deployments[language] = upload(c, fid, files)
+            if language == "js":
+                c.configure_function(fid, sdk=True, network_mode="egress", memory_mb=128, timeout_ms=10000)
+                c.review_permissions(fid, allow=[{
+                    "actions": ["kv.get", "kv.put"], "context": "execution",
+                    "resource": {"own_kv": {"key": "prebundle:last"}},
+                }])
+            else:
+                c.review_permissions(fid)
             source_matches(c, fid, bundles[language])
             invoke_bundle(c, fid, language, "authors/Ada")
             invoke_bundle(c, fid, language, "authors/Grace")
@@ -135,11 +117,15 @@ def main():
         for label, deployment, code in (("A", deployments["ts"], bundles["ts"]),
                                          ("B", b, UNBUNDLED)):
             c.post(f"/api/v1/functions/{fid}/rollback", {"deployment_id": deployment["id"]})
+            check(f"rollback {label} requires explicit installation",
+                  c.status("GET", f"/fn/{fid}") == 409)
+            c.req("POST", f"/api/v1/deployments/{deployment['id']}/install", expect=(200,))
             source_matches(c, fid, code)
             live = c.get(f"/api/v1/functions/{fid}")
             check(f"rollback {label} selects original code hash",
                   live.get("code_hash") == deployment["code_hash"])
             if label == "A":
+                c.review_permissions(fid)
                 invoke_bundle(c, fid, "ts", "authors/Linus")
             else:
                 status, body = c.req("GET", f"/fn/{fid}", expect=range(100, 600))

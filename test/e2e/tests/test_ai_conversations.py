@@ -77,16 +77,16 @@ def main():
               str(seqs))
 
         # ── 5. tool chat persists a succeeded tool_call row ───────────────
-        section("tool chat persists a tool_call (list_functions)")
-        tframes, _ = c.chat("CALL list_functions {}", conversation_id=conv_id)
+        section("tool chat persists a tool_call (list_iam_policies)")
+        tframes, _ = c.chat('CALL list_iam_policies {"request":{}}', conversation_id=conv_id)
         check("tool chat reached done", has_event(tframes, "done"))
         # no approval pause under auto policy
         check("auto policy did not pause", not has_event(tframes, "awaiting_approval"))
         detail = c.get(f"/api/v1/ai/conversations/{conv_id}") or {}
         tcs = detail.get("tool_calls") or []
-        lf = [t for t in tcs if t.get("tool_name") == "list_functions"]
-        check("detail.tool_calls has a list_functions row", bool(lf), str([t.get("tool_name") for t in tcs]))
-        check("list_functions tool_call status is succeeded",
+        lf = [t for t in tcs if t.get("tool_name") == "list_iam_policies"]
+        check("detail.tool_calls has a list_iam_policies row", bool(lf), str([t.get("tool_name") for t in tcs]))
+        check("list_iam_policies tool_call status is succeeded",
               any(t.get("status") == "succeeded" for t in lf), str(lf)[:240])
 
         # ── 6. rename via PATCH ───────────────────────────────────────────

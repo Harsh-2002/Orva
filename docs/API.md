@@ -2,12 +2,11 @@
 
 ## Managed server
 
-On Linux, `orva serve` selects this composition from the durable managed mode
-record. It mounts managed handlers without falling back to legacy mutation routes.
+On Linux, `orva serve` always mounts this composition. Convert data from a
+previous release using the offline enrollment command before serving it.
 `GET /api/v1/iam/capabilities` requires `read`. It returns `{"managed":true}` on
-this composition and `{"managed":false}` in default serving, with
-`Cache-Control: no-store`. Older default servers may return 404. The mode
-response neither grants IAM permissions nor enables managed routes.
+this server, with `Cache-Control: no-store`. It neither grants IAM permissions
+nor enables routes.
 
 - `POST /api/v1/functions` (also `/api/v1/iam/functions`) accepts `name`,
   `runtime` (`node` or `python`) and optional `entrypoint`. The route requires `write`; creation also
@@ -18,14 +17,11 @@ response neither grants IAM permissions nor enables managed routes.
   and `admin`. It returns `200` with `artifact` and
   `review_required:true`. Installation does not review or grant authority.
 - Function permissions, named policies, configuration, and pause/resume
-  use the managed contracts below. The opt-in MCP catalog excludes the legacy
-  mutation and invoke tools; Managed Chat uses that same tool registry. Operator
-  surfaces shared with the normal server are listed under "Managed operator
-  surfaces" below.
+  use the managed contracts below. The MCP catalog excludes the legacy
+  mutation and invoke tools. Dashboard Chat uses that same tool registry.
 - Use MCP `tools/list` to see the tools available to the current credential.
-  The normal server exposes 73 tools to a key with all four permissions and
-  28 to a read-only key. With the managed composition above, those counts are
-  82 and 25 respectively. Channel credentials are accepted at `/mcp` and expose
+  A key with all four permissions sees 83 tools; a read-only key sees 26.
+  Both can call `get_orva_docs`. Channel credentials are accepted at `/mcp` and expose
   only their bundled functions as invoke-only tools, dispatched through the
   managed pool (see "Managed channels").
 - A configuration write atomically records the same sealed pair against the
@@ -48,10 +44,8 @@ response neither grants IAM permissions nor enables managed routes.
 
 ## Managed operator surfaces
 
-The managed composition is intended to become the only serving mode, so it
-mounts the operator surfaces of the normal server. Every route requires exactly
-the permission the normal server's `requiredPermission` assigns it: `read` for
-GET, `write` for other methods, `admin` for keys, channels, firewall, `/ai/*`,
+Operator routes generally require `read` for GET, `write` for other methods,
+and `admin` for keys, channels, firewall, `/ai/*`,
 backup, storage, vacuum and pool tuning writes. A key holding a different permission gets `403`; no
 credential gets `401`; keys are reread on every request, so a revoked or
 expired key stops at once. Services that require stricter authority at commit
@@ -790,13 +784,11 @@ even if the scheduler advanced it concurrently. Expression or timezone changes
 and re-enables compute a new future occurrence. A create or reschedule that
 cannot produce a future occurrence returns `400 VALIDATION`.
 
-### Opt-in cron IAM controls (normal router remains unchanged)
+### Managed cron controls
 
-Explicit `CronHandler{CronEnabled: true, CronIAM: service}` uses the existing
-`GET /cron`, `GET|POST /functions/{fn_id}/cron` and
-`PUT|DELETE /functions/{fn_id}/cron/{id}` shapes under `/api/v1`. A scratch
-constructor additionally binds `POST /functions/{fn_id}/cron/{id}/resume`.
-These controls are not enabled by normal boot, router or schema construction.
+The server exposes `GET /cron`, `GET|POST /functions/{fn_id}/cron`,
+`PUT|DELETE /functions/{fn_id}/cron/{id}`, and
+`POST /functions/{fn_id}/cron/{id}/resume` under `/api/v1`.
 
 Inspection still requires `read`; create/update/enable/disable/delete/resume
 require live `admin`, not `read` plus `admin`. Trusted authentication supplies
@@ -822,34 +814,28 @@ Unknown historic schedules quarantine. The dashboard distinguishes Enabled from
 current authority, and disables mutations on stale/failed snapshots. A conflict
 requires an explicit refresh/review; refresh never acknowledges a failed mutation.
 
-- `POST /api/v1/jobs` — enqueue a background job. With an
-  `idempotency_key`, an enqueue inside the request's
-  `idempotency_window_seconds` (default `86400`) returns the stored job with
-  `"replayed": true` and `X-Idempotency-Replayed: true` instead of inserting.
-  Once the window has passed, the key is released for reuse; the historical
-  job keeps its payload, state and released key metadata.
+- `POST /api/v1/jobs` — enqueue a background job. An idempotent replay in the
+  same provenance scope returns the stored job with `"replayed": true` and
+  `X-Idempotency-Replayed: true`.
 - `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` — list or inspect jobs.
-- `POST /api/v1/jobs/{id}/retry` — reopen a failed job. A pending job is an
-  idempotent `200` no-op; a running or succeeded job returns `409 CONFLICT`.
-  Missing jobs return `404 NOT_FOUND`. Retrying a failed job resets attempts to
-  zero and waits for the next scheduler tick.
+- `POST /api/v1/jobs/{id}/retry` — reopen a failed job with active authority.
+  Pending, running and succeeded jobs return `409 CONFLICT`. A successful
+  retry resets attempts to zero and waits for the next scheduler tick.
 - `DELETE /api/v1/jobs/{id}` — delete a job.
 
-### Staged IAM jobs fixture (not normal serving API)
+### Managed job authority
 
-The internal, explicitly initialized jobs fixture additionally binds
-`POST /api/v1/jobs/{id}/resume`. It requires live `admin`, as do enqueue, retry
-and delete in that fixture; reads retain `read`. Normal routes and their
-permission gates are unchanged until coordinated cut-over.
+`POST /api/v1/jobs/{id}/resume` requires live `admin`, as do enqueue, retry
+and delete; reads require `read`.
 
-Fixture job responses add `authority_state` (`active`, `suspended`,
+Job responses include `authority_state` (`active`, `suspended`,
 `quarantined`), bounded `authority_reason`, host-set `origin_kind`, immutable
 creator/operator provenance, creation revisions, admission revisions and an
 authority generation. Revisions/generation are decimal strings. List responses
 include advisory `async_controls: true` and `can_manage`; the server still
 reauthorizes each mutation. Enqueue rejects unknown origin/authority fields.
-Fixture idempotency is scoped by origin, creator and target; the normal queue's
-per-request window and key release above do not apply to it.
+Idempotency is scoped by origin, creator and target. Managed idempotency does
+not use the old queue's per-request window or key release.
 
 Resume rechecks the original creator UUID/current target rights and only
 reactivates suspended pending work. Terminal/quarantined jobs are not reopened.
@@ -1041,7 +1027,8 @@ image and reports it empty. Returns **503** with
 HEALTHCHECK and load balancers — match on `healthy`, not `ok`.
 
 `sandbox.user_namespace` is `enabled` or `capability_fallback` and
-`sandbox.resource_limits` is `cgroup_v2` or `rlimit_only`. `sandbox.warnings`
+Managed startup requires a verified cgroup v2 delegation and reports
+`sandbox.resource_limits: "cgroup_v2"`. `sandbox.warnings`
 contains operator-visible caveats. These are readiness diagnostics, not liveness
 gates: a database-healthy instance remains HTTP 200 so a load balancer does not
 flap while the dashboard explains the reduced resource-limit mode.
@@ -1339,21 +1326,14 @@ OAuth-capable MCP clients discover and authorize through:
 - `GET|POST /oauth/authorize`
 - `POST /oauth/token`
 - `POST /oauth/revoke`
-# Staged named Function IAM management
+# Named Function IAM management
 
-The source-aware REST adapter is **scratch-only and unregistered in normal
-serving**. Its explicit DTOs, routes, authorization, errors and version/source
-semantics are documented in [IAM_MANAGEMENT.md](IAM_MANAGEMENT.md).
-Do not interpret client command availability as production route activation.
-# Staged opt-in exposure mutation contract
+See [IAM_MANAGEMENT.md](IAM_MANAGEMENT.md) for request and response shapes,
+authorization, errors, and version and source semantics.
 
-`workloadtrigger` is an internal candidate, not normal serving behavior. No
-normal router, boot schema or default MCP dependency enables it. Existing
-nil-dependency route/webhook APIs remain unchanged. Inspection/list/sign
-permissions remain unchanged.
+# Managed exposure mutations
 
-Explicit fixtures may supply `Triggers` to `RouteHandler`,
-`InboundWebhookHandler` and MCP dependencies, and register the inspection adapter:
+Inspect a custom route or inbound webhook before writing it:
 
 `GET /api/v1/exposures?kind=route|inbound&key=<path-or-trigger-UUID>&function_id=<literal-owner-UUID>`
 
@@ -1364,7 +1344,7 @@ for route rebind supply the intended new owner so inspection includes both
 existing and intended owners. Inspection returns no signature secret and does
 not authorize a subsequent write.
 
-All staged mutation bodies include `version` and `expected` from inspection:
+All mutation bodies include `version` and `expected` from inspection:
 
 - `POST /api/v1/routes`: add `path`, literal `function_id`, optional `methods`.
 - `DELETE /api/v1/routes?path=...`: add `confirm:true`.

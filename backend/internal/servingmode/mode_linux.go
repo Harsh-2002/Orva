@@ -21,7 +21,6 @@ const (
 	MarkerName     = ".orva-serving-mode"
 	enrollIntent   = ".orva-enrollment-intent"
 	portableIntent = ".orva-portable-restore-intent"
-	Env            = "ORVA_SERVING_MODE"
 	Legacy         = "legacy"
 	Provisioning   = "provisioning"
 	Managed        = "managed"
@@ -192,7 +191,7 @@ func checkLegacyStart(fd int) error {
 			return errors.New("legacy SQLite path orva.db is a directory; leaving the tombstone intact")
 		}
 	}
-	return (Record{Mode: Legacy}).CheckEnvironment()
+	return nil
 }
 
 func flock(fd int, strict, create bool) (*os.File, error) {
@@ -294,13 +293,6 @@ func (l *Lock) readMode() (Record, error) {
 	return Record{}, errors.New("invalid or noncanonical .orva-serving-mode")
 }
 
-func (r Record) CheckEnvironment() error {
-	if v, set := os.LookupEnv(Env); set && v != r.Mode {
-		return fmt.Errorf("%s must match durable mode %q (it cannot change the mode)", Env, r.Mode)
-	}
-	return nil
-}
-
 func (l *Lock) checkLegacyDB() error {
 	st, err := statAt(int(l.root.Fd()), dbName)
 	if err != nil {
@@ -319,9 +311,6 @@ func (l *Lock) checkLegacyDB() error {
 func (l *Lock) OpenData() (Record, *os.File, error) {
 	r, err := l.Read()
 	if err != nil {
-		return Record{}, nil, err
-	}
-	if err := r.CheckEnvironment(); err != nil {
 		return Record{}, nil, err
 	}
 	fd, name := int(l.root.Fd()), "."

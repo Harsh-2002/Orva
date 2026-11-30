@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 
+from bootstrap import SCRATCH_KEY_DIGEST, key_digest
 from harness import OrvaClient, check, latest_execution_stderr, section, skip, summary
 
 # Unique, domain-prefixed values so this module never collides with others.
@@ -72,6 +73,7 @@ REQUIRE_SANDBOX = os.environ.get("ORVA_REQUIRE_SANDBOX", "") in ("1", "true", "y
 # mode=kv exercises the internal SDK; mode=noop just warms the pool.
 HANDLER_JS = """const net = require('net')
 const { kv } = require('orva')
+const worker = require('crypto').randomUUID()
 
 function probe(host, port, timeoutMs) {
   return new Promise((resolve) => {
@@ -96,7 +98,7 @@ exports.handler = async (event) => {
     ? JSON.parse(event.body || '{}')
     : event.body || {}
   const mode = body.mode || 'noop'
-  let out = { mode }
+  let out = { mode, worker }
   if (mode === 'probe') {
     const host = body.host || '8.8.8.8'
     const port = Number(body.port || 443)
@@ -157,34 +159,26 @@ def sandbox_unavailable(reason):
     return skip(reason)
 
 
-def wait_active(c, fid, timeout=90):
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        code, fn = c.req("GET", f"/api/v1/functions/{fid}", expect=range(200, 599))
-        if code == 200 and isinstance(fn, dict):
-            last = fn.get("status")
-            if last in ("active", "error"):
-                return last
-        time.sleep(1.0)
-    return last
-
-
 def deploy(c, name, network_mode):
     """Create + deploy the shared handler. Returns (fid, terminal_status)."""
-    body = {"name": name, "description": "egress policy e2e", "runtime": "node",
-            "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-            "cpus": 1, "network_mode": network_mode, "auth_mode": "none",
-            "sdk": network_mode == "egress"}
+    body = {"name": name, "runtime": "node", "entrypoint": "handler.js"}
     code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
     if not (200 <= code < 300) or not isinstance(created, dict):
         return None, f"create -> {code}: {str(created)[:160]}"
     fid = created.get("id")
     if not fid:
         return None, f"create returned no id: {str(created)[:160]}"
-    c.req("POST", f"/api/v1/functions/{fid}/deploy-inline",
-          {"code": HANDLER_JS, "filename": "handler.js"}, expect=range(200, 599))
-    return fid, wait_active(c, fid)
+    _, build = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline",
+                     {"code": HANDLER_JS, "filename": "handler.js"}, expect=(202,))
+    status = c.install_build(fid, build, timeout=90)
+    if status == "active":
+        c.configure_function(fid, network_mode=network_mode, max_concurrency=1)
+    if status == "active" and network_mode == "egress":
+        c.review_permissions(fid, allow=[{
+            "actions": ["kv.put", "kv.get", "kv.delete"], "context": "execution",
+            "resource": {"own_kv": {"key": "e2e-fw-kv-probe"}},
+        }])
+    return fid, status
 
 
 def force_cold_start(c, fid):
@@ -193,11 +187,11 @@ def force_cold_start(c, fid):
 
     A policy change retires egress pools by itself, but that recycle is
     rate-limited to one per 60s (a flapping DNS answer must not become a
-    cold-start machine gun). A PUT that touches the spawn config drains the
-    pool immediately, so the assertions below don't have to sit through the
-    coalescing window.
+    cold-start machine gun). Installing a fresh configuration generation
+    drains the pool without waiting for the coalescing window.
     """
-    c.req("PUT", f"/api/v1/functions/{fid}", {"memory_mb": 128}, expect=range(200, 599))
+    c.configure_function(fid)
+    c.review_permissions(fid)
 
 
 def invoke(c, fid, body):
@@ -207,14 +201,6 @@ def invoke(c, fid, body):
 
 def probe(c, fid, host, port=443):
     return invoke(c, fid, {"mode": "probe", "host": host, "port": port, "timeout_ms": 4000})
-
-
-def pool_entry(c, fid):
-    data = c.get("/api/v1/system/metrics.json") or {}
-    for p in (data.get("pools") or []):
-        if p.get("function_id") == fid:
-            return p
-    return None
 
 
 # ── reaching the instance's data dir (fail-closed case only) ─────────────────
@@ -337,15 +323,14 @@ def instance_files(c):
     candidates.append(DockerFiles("orva-e2e"))
 
     for fs in candidates:
-        key = fs.read(".admin-key").strip()
-        if not key:
-            tried.append(f"{fs.where}: no readable .admin-key")
+        digest = fs.read(SCRATCH_KEY_DIGEST).strip()
+        if not digest:
+            tried.append(f"{fs.where}: no readable scratch key digest")
             continue
-        if key != (c.key or "").strip():
-            # A real Orva, but not the one under test. Never touch it.
-            tried.append(f"{fs.where}: admin key belongs to a different instance")
+        if digest != key_digest(c.key):
+            tried.append(f"{fs.where}: scratch key digest belongs to a different instance")
             continue
-        if not fs.writable("firewall/policy"):
+        if not fs.writable("managed/firewall/policy"):
             tried.append(f"{fs.where}: policy dir is not writable by this user")
             continue
         return fs, ""
@@ -634,17 +619,8 @@ def main():
             # so the enforcement assertions cannot mean anything here.
             reason = f"sandbox has no outbound TCP; egress enforcement is untestable (probe said {str(before)[:200]})"
             if before.get("code") == "EPERM":
-                # EPERM is the seccomp allowlist's DEFAULT ERRNO(1), not a
-                # network problem: `connect` is absent from the default policy
-                # (sandbox/seccomp.go — it only lands via networkSyscalls, which
-                # `permissive` adds). With ORVA_SECCOMP_POLICY=default an egress
-                # function cannot reach ANY destination, including orvad's own
-                # internal SDK endpoints.
                 reason = ("outbound connect() returned EPERM — the seccomp policy denied it. "
-                          "The default policy omits `connect` (backend/internal/sandbox/seccomp.go: "
-                          "networkSyscalls is only merged into `permissive`), so network_mode=egress "
-                          "cannot connect anywhere and the egress policy has nothing to enforce. "
-                          "Fix the policy or run with ORVA_SECCOMP_POLICY=permissive.")
+                          "A worker with network_mode=egress must receive the socket syscall allowances.")
             return sandbox_unavailable(reason)
 
         section("a rule actually blocks the destination")
@@ -713,40 +689,31 @@ def main():
         # retired. NSTUN loads its rules once per worker, so an egress worker
         # MUST be recycled; a network_mode=none worker has no policy to reload
         # and must be left alone.
-        for _ in range(2):
-            invoke(c, egress_fid, {"mode": "noop"})
-            invoke(c, iso_fid, {"mode": "noop"})
-        eg_before = pool_entry(c, egress_fid)
-        iso_before = pool_entry(c, iso_fid)
-        check("egress pool is warm", bool(eg_before) and (eg_before.get("spawned") or 0) >= 1,
-              str(eg_before)[:200])
-        check("isolated pool is warm", bool(iso_before) and (iso_before.get("spawned") or 0) >= 1,
-              str(iso_before)[:200])
-        iso_spawned = (iso_before or {}).get("spawned") or 0
+        def worker_id(fid):
+            status, result = invoke(c, fid, {"mode": "noop"})
+            return result.get("worker") if status == 200 else None
+
+        eg_before, iso_before = worker_id(egress_fid), worker_id(iso_fid)
+        check("egress pool is warm", bool(eg_before) and worker_id(egress_fid) == eg_before)
+        check("isolated pool is warm", bool(iso_before) and worker_id(iso_fid) == iso_before)
+        old_generation = c.get("/api/v1/firewall/status")["policy_generation"]
 
         pc2, prule = c.req("POST", "/api/v1/firewall/rules",
                            {"value": POLICY_CIDR, "label": LABEL}, expect=range(200, 599))
         check("policy-moving rule created -> 201", pc2 == 201, f"status {pc2}: {str(prule)[:200]}")
         policy_rule_id = (prule or {}).get("id") if isinstance(prule, dict) else None
 
-        # The recycle is rate-limited to one per 60s and drained on the next
-        # 10s poll tick, so allow the full window plus slack. A recycle already
-        # coalesced by an earlier section may land inside this wait too — the
-        # discriminating assertion is what happens to the isolated pool.
-        recycled, iso_after = False, iso_before
-        deadline = time.time() + 100
-        while time.time() < deadline:
-            eg = pool_entry(c, egress_fid)
-            iso_after = pool_entry(c, iso_fid)
-            if eg is None or (eg.get("spawned") or 0) == 0:
-                recycled = True
+        deadline = time.monotonic() + 100
+        replacement = None
+        while time.monotonic() < deadline:
+            generation = c.get("/api/v1/firewall/status")["policy_generation"]
+            if generation != old_generation:
+                replacement = worker_id(egress_fid)
+            if replacement and replacement != eg_before:
                 break
             time.sleep(2)
-        check("policy change retired the warm egress generation", recycled,
-              f"egress pool still warm after 100s: {str(pool_entry(c, egress_fid))[:200]}")
-        check("network_mode=none pool was not recycled",
-              iso_after is not None and (iso_after.get("spawned") or 0) >= iso_spawned,
-              f"before={str(iso_before)[:120]} after={str(iso_after)[:120]}")
+        check("policy change replaced the warm egress worker", bool(replacement) and replacement != eg_before)
+        check("network_mode=none retained its worker", bool(iso_before) and worker_id(iso_fid) == iso_before)
 
         if policy_rule_id is not None:
             c.status("DELETE", f"/api/v1/firewall/rules/{policy_rule_id}")
@@ -785,7 +752,7 @@ def main():
             else:
                 print(f"  (fail-closed case skipped — {detail})")
         else:
-            policy_rel = f"firewall/policy/egress-{gen}.cfg"
+            policy_rel = f"managed/firewall/policy/egress-{gen}.cfg"
             check("the generation file the worker loads is on disk",
                   fs.exists(policy_rel), f"{fs.where} :: {policy_rel}")
             hidden_rel = policy_rel + ".e2e-hidden"

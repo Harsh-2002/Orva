@@ -1,10 +1,10 @@
 # Production deployment notes
 
-## Opt-in managed daemon (supervised setups only)
+## Managed serving
 
-The daemon selects managed serving only from `.orva-serving-mode`, under the
-same outer lock as legacy serving. It requires an exclusive, verified sealed
-Owner and matching database. Startup does not enroll legacy functions. Use the
+The daemon provisions fresh data under the layout lock and requires an
+exclusive, verified sealed Owner and matching database for existing data.
+Startup refuses old layouts without opening their database. Use the
 separate [offline enrollment procedure](OPERATIONS.md#offline-legacy-enrollment)
 to convert an existing instance. For managed [portable restore](OPERATIONS.md#managed-mode-portable-recovery),
 independently provision the destination witness, rootfs trees, adapters and
@@ -27,26 +27,27 @@ at the host cgroup root.
 
 For a supervised container setup, keep `/var/lib/orva-host/witness` on a
 separate, private volume (dedicated name `orva-host-witness`) outside the data
-volume and backups. A same-container restart can recover after Docker removes
-the whole cgroup subtree, provided its replacement has the same absolute
-workload-parent path and the host cgroup view is unchanged. Container
-recreation can change that path and is not supported by this proof. Cold
-recovery still requires a different kernel boot and stable witness and store
-identities.
+volume and backups. A restart can recover intact epochs at their original
+path or prove that Docker removed the old workload parent and epoch group.
+A replacement container may use a different cgroup path if the recorded
+epoch binds the full host cgroup mount and the daemon can verify removal in
+that same mount. Older epoch records without this mount identity require their
+original path for same-boot recovery. Keep the host cgroup namespace and both
+volumes across recreation. Cold recovery requires a different kernel boot
+and stable witness and store identities.
 
 Managed custom routes do not carry public exposure across restore. To re-expose
 a retained mapping, use fresh inspection and the managed REST CAS upsert after
 the restore; do not use the legacy route writer.
 
-Only the managed boot path uses `workloadrecovery` and the managed scheduler.
-The normal migration path and public legacy restore routes remain separate.
-For legacy restore input and destination requirements, see
-[Backup and restore](OPERATIONS.md#backup-and-restore).
-Legacy archive promotion happens before the HTTP listener starts. Allow time
-for it in startup health checks and stop automatic restart loops on exit 78
-before inspecting recovery state.
+Complete any pending legacy restore with the previous version before
+enrollment. Stop automatic restart loops on exit 78 before inspecting
+recovery state.
 See [fresh provisioning and shutdown](OPERATIONS.md#fresh-managed-provisioning).
 See [the opt-in recovery contract](../backend/internal/workloadrecovery/README.md).
+
+The installer retains the data directory and host witness on default uninstall.
+Use `--purge` to remove both when decommissioning the instance.
 
 > Orva is in active development and the maintainers don't recommend it
 > for production-critical workloads yet. The notes below are for

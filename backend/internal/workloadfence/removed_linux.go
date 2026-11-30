@@ -2,7 +2,9 @@ package workloadfence
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +12,45 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+const cgroupMountPath = "/sys/fs/cgroup"
+
+type CgroupMountIdentity struct {
+	Device uint64 `json:"device"`
+	Inode  uint64 `json:"inode"`
+}
+
+// HostMountIdentity identifies the pinned hierarchy root for a serving budget.
+func (budget *Budget) HostMountIdentity() (CgroupMountIdentity, error) {
+	if budget == nil || budget.s == nil {
+		return CgroupMountIdentity{}, ErrInvalid
+	}
+	b := budget.s
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || b.disposed {
+		return CgroupMountIdentity{}, ErrClosed
+	}
+	if err := b.check(""); err != nil {
+		return CgroupMountIdentity{}, err
+	}
+	return b.hostMountIdentity()
+}
+
+func (b *budgetState) hostMountIdentity() (CgroupMountIdentity, error) {
+	var stat unix.Stat_t
+	// A non-root cgroup exposes cgroup.events even when mounted as a subtree.
+	if b.servingParent == "" {
+		return CgroupMountIdentity{}, ErrInvalid
+	}
+	if err := unix.Fstatat(int(b.objects[0].Fd()), "cgroup.events", &stat, unix.AT_SYMLINK_NOFOLLOW); err == nil {
+		return CgroupMountIdentity{}, fmt.Errorf("cgroup mount is a subtree: %w", ErrInvalid)
+	} else if !errors.Is(err, syscall.ENOENT) {
+		return CgroupMountIdentity{}, fmt.Errorf("inspect cgroup mount root: %w", err)
+	}
+	id := b.ids[0]
+	return CgroupMountIdentity{Device: id.Device, Inode: id.Inode}, nil
+}
 
 // RemovedSameBoot is kernel evidence of root and parent removal, not a
 // Domain, fence Proof or cleanup authority. Its zero value proves nothing.
@@ -21,6 +62,36 @@ func (r RemovedSameBoot) Verified() bool { return r.removed }
 // reference with a parent identity. An intact epoch returns no evidence and
 // must be reopened and fenced normally.
 func ValidateRemovedSameBootUnderBudget(ctx context.Context, budget *Budget, root, parent string, expected EpochReference) (RemovedSameBoot, error) {
+	return validateRemovedRoot(ctx, budget, root, parent, expected, nil)
+}
+
+// ValidateDisplacedRoot verifies authenticated removal evidence outside the
+// current budget. It never grants access to the displaced cgroup.
+func ValidateDisplacedRoot(ctx context.Context, budget *Budget, root, parent string, expected EpochReference, mount CgroupMountIdentity) error {
+	removed, err := validateRemovedRoot(ctx, budget, root, parent, expected, &mount)
+	if err == nil && !removed.Verified() {
+		return ErrIntegrity
+	}
+	return err
+}
+
+// CheckDisplacedRetiredRoot rechecks removal during replay of a committed,
+// authenticated retirement, when the owner may have already unlinked epoch.json.
+func CheckDisplacedRetiredRoot(ctx context.Context, budget *Budget, parent string, expected EpochReference, mount CgroupMountIdentity) error {
+	if ctx == nil || budget == nil || budget.s == nil || len(expected.Epoch) != 32 {
+		return ErrInvalid
+	}
+	if _, err := hex.DecodeString(expected.Epoch); err != nil {
+		return ErrInvalid
+	}
+	removed, err := inspectRemoval(ctx, budget.s, parent, expected, &mount)
+	if err == nil && !removed.Verified() {
+		return ErrIntegrity
+	}
+	return err
+}
+
+func validateRemovedRoot(ctx context.Context, budget *Budget, root, parent string, expected EpochReference, mount *CgroupMountIdentity) (RemovedSameBoot, error) {
 	var none RemovedSameBoot
 	if ctx == nil || budget == nil || budget.s == nil || expected.ParentInode == 0 {
 		return none, ErrInvalid
@@ -46,16 +117,30 @@ func ValidateRemovedSameBootUnderBudget(ctx context.Context, budget *Budget, roo
 	if reread, err := readRootEpoch(current, expected, b.boot); err != nil || reread != rec {
 		return none, ErrIntegrity
 	}
-	return inspectSameBootRemoval(ctx, b, parent, expected)
+	return inspectRemoval(ctx, b, parent, expected, mount)
 }
 
 func inspectSameBootRemoval(ctx context.Context, b *budgetState, path string, ref EpochReference) (RemovedSameBoot, error) {
+	return inspectRemoval(ctx, b, path, ref, nil)
+}
+
+func inspectRemoval(ctx context.Context, b *budgetState, path string, ref EpochReference, mount *CgroupMountIdentity) (RemovedSameBoot, error) {
 	var none RemovedSameBoot
 	if strconv.IntSize != 64 || ref.Version != 1 || ref.Boot != b.boot ||
 		ref.ParentInode == 0 || ref.GroupInode == 0 || ref.ParentInode == ref.GroupInode ||
-		ref.ParentDevice != ref.GroupDevice || !strictChild(b.path, path) ||
-		b.servingParent != "" && b.servingParent != path {
+		ref.ParentDevice != ref.GroupDevice || !strictChild(cgroupMountPath, path) {
 		return none, ErrInvalid
+	}
+	from, base := b.objects[1], b.path
+	if mount == nil {
+		if !strictChild(base, path) || b.servingParent != "" && b.servingParent != path {
+			return none, ErrInvalid
+		}
+	} else {
+		if b.servingParent == "" || path == b.servingParent || filepath.Base(path) != "orva.workers" {
+			return none, ErrInvalid
+		}
+		from, base = b.objects[0], cgroupMountPath
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -65,14 +150,20 @@ func inspectSameBootRemoval(ctx context.Context, b *budgetState, path string, re
 	if err := b.check(""); err != nil {
 		return none, err
 	}
+	if mount != nil {
+		actual, err := b.hostMountIdentity()
+		if err != nil || actual != *mount {
+			return none, ErrIntegrity
+		}
+	}
 	if ref.ParentDevice != b.ids[0].Device {
 		return none, ErrIntegrity
 	}
-	rel, err := filepath.Rel(b.path, path)
+	rel, err := filepath.Rel(base, path)
 	if err != nil {
 		return none, err
 	}
-	parent, err := b.openRemovalPath(b.objects[1], rel)
+	parent, err := b.openRemovalPath(from, rel)
 	if err != nil {
 		return none, err
 	}

@@ -283,10 +283,11 @@ orva deploy ./py-fn --name greeter --runtime python
 orva deploy ./src --name greeter --runtime node --follow
 ```
 
-For an existing function, `--runtime` must match its current runtime. To switch
-runtimes, deploy under a new function name. In default mode, a tarball deploy
-can warn on stderr when the server detects an SDK import but SDK access is off.
-The JSON response retains the `warning` field.
+The command queues a build. To make a successful build active, run
+`orva deployments install DEPLOYMENT_UUID`. Installation does not approve
+Function IAM policy. When deploying to an existing function, `--runtime` and
+any explicit `--entrypoint` must match its current values. Use a new function
+to deploy with a different runtime or entrypoint.
 
 ### Function configuration and SDK access
 

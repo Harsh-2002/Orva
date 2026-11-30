@@ -1,16 +1,7 @@
 #!/usr/bin/env python3
-"""Custom routes via REST: map a path -> function, list, validate, delete.
-
-Routes live at /api/v1/routes:
-  GET    /api/v1/routes                  -> {"routes": [{path, function_id, methods, created_at}, ...]}
-  POST   /api/v1/routes  {path, function_id, methods}  (upsert) -> 201 {status:"saved", path, function_id}
-  DELETE /api/v1/routes?path=<path>      -> 200 {status:"deleted", path}
-
-Routes are keyed by `path` (there is no route id). Needs a real function (by UUID)
-to map to — we create one purely as a mapping target (no deploy/invoke, so no
-sandbox needed).
-"""
+"""Managed route publication: inspect, bind, invoke, rebind and remove."""
 import sys
+from urllib.parse import urlencode
 
 from harness import OrvaClient, section, check, summary
 
@@ -23,11 +14,7 @@ def _routes(c):
     lst = c.get("/api/v1/routes") or {}
     return lst.get("routes") or []
 
-
 def cleanup(c):
-    # Remove any routes we may have created.
-    for p in (ROUTE_PATH, ROUTE_PREFIX):
-        c.req("DELETE", f"/api/v1/routes?path={p}", expect=range(200, 599))
     # Remove the mapping-target function (resolve id by name).
     lst = c.get("/api/v1/functions") or {}
     for f in (lst.get("functions") or []):
@@ -44,24 +31,34 @@ def main():
     fid = None
     try:
         section("setup: create mapping-target function")
-        body = {"name": FN_NAME, "description": "route target", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": FN_NAME, "runtime": "node", "entrypoint": "handler.js"}
         code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("function create -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None
         check("function has id", bool(fid))
         if not fid:
             return summary()
+        dep = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
+            "filename": "handler.js",
+            "code": "exports.handler = () => ({statusCode: 200, body: 'managed route'});",
+        }, expect=(202,))[1]
+        active = c.install_build(fid, dep) == "active"
+        check("route target installed", active)
+        if not active:
+            return summary()
+        c.review_permissions(fid)
 
         section("create route (upsert)")
+        first = c.exposure_revision("route", fid, ROUTE_PATH)
         rc, rbody = c.req("POST", "/api/v1/routes",
-                          {"path": ROUTE_PATH, "function_id": fid, "methods": "GET,POST"},
+                          {"path": ROUTE_PATH, "function_id": fid, "methods": "GET,POST", **first},
                           expect=range(200, 599))
         check("upsert route -> 201", rc == 201, f"status {rc}: {str(rbody)[:160]}")
         check("upsert echoes status saved", isinstance(rbody, dict) and rbody.get("status") == "saved",
               str(rbody)[:160])
         check("upsert echoes path", isinstance(rbody, dict) and rbody.get("path") == ROUTE_PATH)
+        check("published route invokes installed function",
+              c.req("GET", ROUTE_PATH, expect=range(200, 599)) == (200, "managed route"))
 
         section("list shows route")
         rows = _routes(c)
@@ -72,9 +69,13 @@ def main():
         check("route preserves methods", isinstance(mine, dict) and mine.get("methods") == "GET,POST",
               str(mine)[:160])
 
-        section("upsert is idempotent (update methods)")
+        section("update methods with fresh inspection")
+        stale = c.status("POST", "/api/v1/routes",
+                         {"path": ROUTE_PATH, "function_id": fid, "methods": "PUT", **first})
+        check("stale route version rejected", stale == 409, f"status {stale}")
         uc, _ = c.req("POST", "/api/v1/routes",
-                      {"path": ROUTE_PATH, "function_id": fid, "methods": "PUT"},
+                      {"path": ROUTE_PATH, "function_id": fid, "methods": "PUT",
+                       **c.exposure_revision("route", fid, ROUTE_PATH)},
                       expect=range(200, 599))
         check("re-upsert same path -> 201", uc == 201, f"status {uc}")
         mine2 = next((r for r in _routes(c) if r.get("path") == ROUTE_PATH), None)
@@ -85,39 +86,46 @@ def main():
 
         section("prefix wildcard route")
         pc, _ = c.req("POST", "/api/v1/routes",
-                      {"path": ROUTE_PREFIX, "function_id": fid}, expect=range(200, 599))
+                      {"path": ROUTE_PREFIX, "function_id": fid,
+                       **c.exposure_revision("route", fid, ROUTE_PREFIX)},
+                      expect=range(200, 599))
         check("wildcard prefix route -> 201", pc == 201, f"status {pc}")
         check("wildcard route appears",
               any(r.get("path") == ROUTE_PREFIX for r in _routes(c)))
 
         section("validation")
+        valid_cas = c.exposure_revision("route", fid, ROUTE_PATH)
         # Path missing leading slash.
         bc1, _ = c.req("POST", "/api/v1/routes",
-                       {"path": "no-leading-slash", "function_id": fid}, expect=range(200, 599))
+                       {"path": "no-leading-slash", "function_id": fid, **valid_cas}, expect=range(200, 599))
         check("path without leading / rejected (4xx)", 400 <= bc1 < 500, f"status {bc1}")
         # Reserved prefix.
         bc2, _ = c.req("POST", "/api/v1/routes",
-                       {"path": "/api/hijack", "function_id": fid}, expect=range(200, 599))
+                       {"path": "/api/hijack", "function_id": fid, **valid_cas}, expect=range(200, 599))
         check("reserved /api/ prefix rejected (4xx)", 400 <= bc2 < 500, f"status {bc2}")
         # Wildcard not at end.
         bc3, _ = c.req("POST", "/api/v1/routes",
-                       {"path": "/bad/*/middle", "function_id": fid}, expect=range(200, 599))
+                       {"path": "/bad/*/middle", "function_id": fid, **valid_cas}, expect=range(200, 599))
         check("misplaced wildcard rejected (4xx)", 400 <= bc3 < 500, f"status {bc3}")
         # Missing function_id.
         bc4, _ = c.req("POST", "/api/v1/routes",
-                       {"path": "/e2e-route-nofn"}, expect=range(200, 599))
+                       {"path": "/e2e-route-nofn", **valid_cas}, expect=range(200, 599))
         check("missing function_id rejected (4xx)", 400 <= bc4 < 500, f"status {bc4}")
-        # Nonexistent function -> 404.
+        # A well-formed CAS cannot bind a nonexistent owner.
+        missing = "01900000-0000-7000-8000-000000000001"
         bc5, _ = c.req("POST", "/api/v1/routes",
-                       {"path": "/e2e-route-ghost", "function_id": "00000000-0000-0000-0000-000000000000"},
+                       {"path": "/e2e-route-ghost", "function_id": missing, "version": "0",
+                        "expected": {missing: {"policy_revision": "1", "authority_epoch": "1"}}},
                        expect=range(200, 599))
-        check("nonexistent function -> 404", bc5 == 404, f"status {bc5}")
+        check("nonexistent owner -> 503", bc5 == 503, f"status {bc5}")
         # Delete without path query param.
         dbc, _ = c.req("DELETE", "/api/v1/routes", expect=range(200, 599))
         check("delete without path param rejected (4xx)", 400 <= dbc < 500, f"status {dbc}")
 
         section("delete route")
-        dc, dbody = c.req("DELETE", f"/api/v1/routes?path={ROUTE_PATH}", expect=range(200, 599))
+        dc, dbody = c.req("DELETE", "/api/v1/routes?" + urlencode({"path": ROUTE_PATH}),
+                          {"confirm": True, **c.exposure_revision("route", fid, ROUTE_PATH)},
+                          expect=range(200, 599))
         check("delete route -> 200", dc == 200, f"status {dc}")
         check("delete echoes status deleted",
               isinstance(dbody, dict) and dbody.get("status") == "deleted", str(dbody)[:160])
@@ -125,7 +133,9 @@ def main():
               not any(r.get("path") == ROUTE_PATH for r in _routes(c)))
 
         section("delete wildcard route")
-        wc, _ = c.req("DELETE", f"/api/v1/routes?path={ROUTE_PREFIX}", expect=range(200, 599))
+        wc, _ = c.req("DELETE", "/api/v1/routes?" + urlencode({"path": ROUTE_PREFIX}),
+                      {"confirm": True, **c.exposure_revision("route", fid, ROUTE_PREFIX)},
+                      expect=range(200, 599))
         check("delete wildcard route -> 200", wc == 200, f"status {wc}")
         check("wildcard route gone from list",
               not any(r.get("path") == ROUTE_PREFIX for r in _routes(c)))

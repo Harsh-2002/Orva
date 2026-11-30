@@ -28,9 +28,7 @@ def main():
     cid = None
     try:
         section("setup function")
-        fbody = {"name": FN, "description": "channel member", "runtime": "node",
-                 "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                 "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        fbody = {"name": FN, "runtime": "node", "entrypoint": "handler.js"}
         fc, fn = c.req("POST", "/api/v1/functions", fbody, expect=range(200, 599))
         check("function create -> 2xx", 200 <= fc < 300, f"status {fc}: {str(fn)[:160]}")
         fid = (fn or {}).get("id") if isinstance(fn, dict) else None

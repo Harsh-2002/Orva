@@ -29,9 +29,7 @@ def main():
     fid = None
     try:
         section("setup function")
-        body = {"name": FN_NAME, "description": "kv host", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": FN_NAME, "runtime": "node", "entrypoint": "handler.js"}
         code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("create fn -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None

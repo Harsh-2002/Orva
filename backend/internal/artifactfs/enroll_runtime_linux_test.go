@@ -94,6 +94,10 @@ func TestEnrollmentRuntimeCopy(t *testing.T) {
 	if err := os.MkdirAll(d, 0755); err != nil {
 		t.Fatal(err)
 	}
+	const resolver = "nameserver 127.0.0.53\n"
+	if err := os.WriteFile(filepath.Join(src, "etc", "resolv.conf"), []byte(resolver), 0644); err != nil {
+		t.Fatal(err)
+	}
 	for name, target := range map[string]string{
 		"awk.1.gz": "/usr/share/man/man1/mawk.1.gz", "which.de1.gz": "/usr/share/man/de/man1/which.debianutils.1.gz",
 		"escape": "/bin/absent",
@@ -120,6 +124,15 @@ func TestEnrollmentRuntimeCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lease.Release()
+	if raw, err := os.ReadFile(filepath.Join(lease.Path(), "etc", "hosts")); err != nil || len(raw) != 0 {
+		t.Fatalf("missing empty DNS mount target: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(src, "etc", "hosts")); !os.IsNotExist(err) {
+		t.Fatalf("runtime import changed the installed rootfs: %v", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(lease.Path(), "etc", "resolv.conf")); err != nil || string(raw) != resolver {
+		t.Fatalf("runtime import changed the existing DNS target: %v", err)
+	}
 	if _, err := os.Lstat(filepath.Join(lease.Path(), "etc", "alternatives", "awk.1.gz")); !os.IsNotExist(err) {
 		t.Fatalf("dangling manual was copied: %v", err)
 	}

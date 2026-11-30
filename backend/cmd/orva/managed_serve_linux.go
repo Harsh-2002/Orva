@@ -111,9 +111,6 @@ func setupManagedLayout(ctx context.Context, action, dataDir string) (err error)
 		if err != nil {
 			return err
 		}
-		if err := record.CheckEnvironment(); err != nil {
-			return err
-		}
 		owner, budget, err := openManagedBootOwner(ctx, dataDir, record, false)
 		if err != nil {
 			return err
@@ -145,8 +142,14 @@ func runServeManaged(ctx context.Context, cfg *config.Config) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := record.CheckEnvironment(); err != nil {
-		return err
+	if record.Mode == servingmode.Legacy {
+		if err := lock.BeginProvisioning(); err != nil {
+			return fmt.Errorf("cannot provision the data directory; use offline managed enrollment for an existing installation: %w", err)
+		}
+		record, err = lock.Read()
+		if err != nil {
+			return err
+		}
 	}
 	switch record.Mode {
 	case servingmode.Managed:
@@ -207,8 +210,13 @@ func runServeManaged(ctx context.Context, cfg *config.Config) (err error) {
 		err = errors.Join(err, closeErr)
 	}()
 	if create {
-		slog.Info("managed artifact owner provisioned; run setup --managed-layout publish offline before serving")
-		return nil
+		id, err := owner.InstanceID(ctx)
+		if err != nil {
+			return err
+		}
+		if err := lock.PublishProvisioned(id); err != nil {
+			return err
+		}
 	}
 	urlhint.TrustProxyHeaders = cfg.Security.TrustedProxy
 	instance, err = server.StartManaged(ctx, server.ManagedOptions{
@@ -228,6 +236,7 @@ func runServeManaged(ctx context.Context, cfg *config.Config) (err error) {
 		return fmt.Errorf("listen for managed HTTP: %w", err)
 	}
 	defer ln.Close()
+	maybeStartPprof()
 	httpServer = &http.Server{Handler: instance, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 120 * time.Second,
 		ReadTimeout:  time.Duration(cfg.Server.ReadTimeoutSec) * time.Second,
 		WriteTimeout: time.Duration(cfg.Server.WriteTimeoutSec) * time.Second}

@@ -51,11 +51,12 @@ func managedRoutes(db *database.Database, reg *registry.Registry, authority *wor
 // share with the legacy router. Every field is optional; nil/zero disables the
 // matching feature rather than falling back to a legacy equivalent.
 type managedRouteDeps struct {
-	Hub       *events.Hub
-	Metrics   *metrics.Metrics
-	StartTime time.Time
-	NsjailBin string
-	Security  config.SecurityConfig
+	Hub            *events.Hub
+	Metrics        *metrics.Metrics
+	StartTime      time.Time
+	NsjailBin      string
+	Security       config.SecurityConfig
+	ManagedCgroups bool
 	// InvalidateKey evicts an API key hash from any authentication cache. The
 	// managed authenticator reads keys live, so the default is a no-op, but
 	// the REST and MCP key surfaces must share this one closure.
@@ -147,6 +148,9 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 		}
 		mountManagedWebAuth(mux, db, ops)
 		mux.Handle("GET /web/", uiHandler())
+		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/web/", http.StatusFound)
+		})
 		gateRoute(mux, db, ops, "GET /api/v1/iam/capabilities", managedRead, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			respond.JSON(w, 200, map[string]bool{"managed": true})
@@ -276,7 +280,7 @@ func mountManagedObservability(mux *http.ServeMux, db *database.Database, reg *r
 		started = time.Now()
 	}
 	system := &handlers.SystemHandler{Metrics: met, DB: db, PoolMgr: manager, Registry: reg,
-		StartTime: started, NsjailBin: ops.NsjailBin}
+		StartTime: started, NsjailBin: ops.NsjailBin, ManagedCgroups: ops.ManagedCgroups}
 	mux.HandleFunc("GET /api/v1/system/health", system.Health)
 	mux.HandleFunc("GET /metrics", system.GetMetrics)
 	gateRoute(mux, db, ops, "GET /api/v1/system/metrics", managedRead, system.GetMetrics)

@@ -1,17 +1,6 @@
 #!/usr/bin/env python3
-"""Background job queue CRUD + state via REST (no sandbox needed):
-create function -> enqueue job -> list/get -> retry -> validation -> delete -> gone.
-
-Job EXECUTION needs nsjail; this module only exercises the queue's CRUD + state
-machine, none of which dispatches a sandbox. See backend/internal/server/handlers/jobs.go:
-  POST   /api/v1/jobs            enqueue  -> 201, body is the Job row
-  GET    /api/v1/jobs            list     -> 200 {"jobs": [...]}
-  GET    /api/v1/jobs/{id}       get      -> 200 Job
-  POST   /api/v1/jobs/{id}/retry retry    -> 200 {"status":"pending","id":...}
-                                           (pending is an idempotent no-op;
-                                            running/succeeded -> 409)
-  DELETE /api/v1/jobs/{id}       delete   -> 200 {"status":"deleted","id":...}
-"""
+"""Managed background job creation, inspection, retry eligibility and deletion."""
+from datetime import datetime, timedelta, timezone
 import sys
 
 from harness import OrvaClient, section, check, summary
@@ -42,20 +31,28 @@ def main():
     jid = None
     try:
         section("setup: create owning function")
-        fnbody = {"name": FN_NAME, "description": "jobs queue target",
-                  "runtime": "node", "entrypoint": "handler.js",
-                  "timeout_ms": 30000, "memory_mb": 128, "cpus": 1,
-                  "network_mode": "none", "auth_mode": "none"}
+        fnbody = {"name": FN_NAME, "runtime": "node", "entrypoint": "handler.js"}
         fc, fn = c.req("POST", "/api/v1/functions", fnbody, expect=range(200, 599))
         check("function create -> 2xx", 200 <= fc < 300, f"status {fc}: {str(fn)[:160]}")
         fid = (fn or {}).get("id") if isinstance(fn, dict) else None
         check("function has id", bool(fid))
         if not fid:
             return summary()
+        _, build = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
+            "filename": "handler.js",
+            "code": "exports.handler = () => ({statusCode: 200, body: 'job'});",
+        }, expect=(202,))
+        active = c.install_build(fid, build) == "active"
+        check("job target installed", active)
+        if not active:
+            return summary()
+        c.review_permissions(fid)
 
         section("enqueue job")
+        scheduled = datetime.now(timezone.utc) + timedelta(hours=1)
         ec, job = c.req("POST", "/api/v1/jobs",
-                        {"function_id": fid, "payload": {"hello": "world", "n": 1}},
+                        {"function_id": fid, "payload": {"hello": "world", "n": 1},
+                         "scheduled_at": scheduled.isoformat()},
                         expect=range(200, 599))
         check("enqueue -> 201", ec == 201, f"status {ec}: {str(job)[:160]}")
         jid = (job or {}).get("id") if isinstance(job, dict) else None
@@ -84,13 +81,8 @@ def main():
 
         section("retry")
         if jid:
-            # The fresh job is pending, so this is the intentional idempotent
-            # no-op path (200, still pending) rather than a reset.
-            rc, rb = c.req("POST", f"/api/v1/jobs/{jid}/retry", expect=range(200, 599))
-            check("retry -> 200", rc == 200, f"status {rc}: {str(rb)[:160]}")
-            check("retry returns pending state",
-                  isinstance(rb, dict) and rb.get("status") == "pending",
-                  str(rb)[:160])
+            rc = c.status("POST", f"/api/v1/jobs/{jid}/retry")
+            check("pending managed job cannot be retried -> 409", rc == 409, f"status {rc}")
             gc2, got2 = c.req("GET", f"/api/v1/jobs/{jid}", expect=range(200, 599))
             check("job still readable after retry, status pending",
                   gc2 == 200 and isinstance(got2, dict) and got2.get("status") == "pending",

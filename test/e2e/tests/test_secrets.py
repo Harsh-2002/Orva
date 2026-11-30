@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Function secrets via REST: set → list (names only, value hidden) → delete → gone.
-
-Routes (backend/internal/server/router.go + handlers/secrets.go):
-  GET    /api/v1/functions/{fn_id}/secrets        -> {"secrets": [keys]}  (names only)
-  POST   /api/v1/functions/{fn_id}/secrets        body {"key","value"} -> {"status":"saved","key"}
-  DELETE /api/v1/functions/{fn_id}/secrets/{key}  -> {"status":"deleted","key"}
-Secret VALUES are never returned once stored — List returns key NAMES only.
-"""
+"""Managed secrets: inspect exact configuration, set, list names and delete."""
 import json
 import sys
 
@@ -24,6 +17,12 @@ def cleanup(c):
             c.req("DELETE", f"/api/v1/functions/{f['id']}", expect=(200, 204, 404))
 
 
+def secret_request(c, config, secret):
+    current = c.get(config)
+    return {"expected": current["expected"], "current_artifact": current["current_artifact"],
+            "secret": secret}
+
+
 def main():
     c = OrvaClient()
     if not c.key:
@@ -33,9 +32,7 @@ def main():
     fid = None
     try:
         section("create owning function")
-        body = {"name": FN_NAME, "description": "secrets host", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": FN_NAME, "runtime": "node", "entrypoint": "handler.js"}
         code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("create function -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None
@@ -44,6 +41,15 @@ def main():
             return summary()
 
         base = f"/api/v1/functions/{fid}/secrets"
+        config = f"/api/v1/functions/{fid}/configuration"
+        dep = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
+            "filename": "handler.js",
+            "code": "exports.handler = () => ({statusCode: 200, body: 'ok'});",
+        }, expect=(202,))[1]
+        active = c.install_build(fid, dep) == "active"
+        check("secret owner has an installed build", active)
+        if not active:
+            return summary()
 
         section("list empty")
         lc, empty = c.req("GET", base, expect=range(200, 599))
@@ -53,9 +59,10 @@ def main():
         check("no secrets yet", KEY not in (((empty or {}).get("secrets")) or []))
 
         section("set secret")
-        sc, saved = c.req("POST", base, {"key": KEY, "value": VALUE}, expect=range(200, 599))
-        check("set -> 2xx", 200 <= sc < 300, f"status {sc}: {str(saved)[:160]}")
-        check("set echoes key", isinstance(saved, dict) and saved.get("key") == KEY)
+        sc, saved = c.req("PUT", config + "/secrets", secret_request(c, config, {"key": KEY, "value": VALUE}),
+                          expect=range(200, 599))
+        check("set -> 200", sc == 200, f"status {sc}")
+        check("set leaves review required", isinstance(saved, dict) and saved.get("review_required") is True)
         # The set response must never echo the plaintext value back.
         check("set response hides value", VALUE not in json.dumps(saved or {}))
 
@@ -69,15 +76,20 @@ def main():
 
         section("validation")
         # Missing/blank key must be rejected with 4xx.
-        bc, berr = c.req("POST", base, {"value": "orphan"}, expect=range(200, 599))
+        current = c.get(config)
+        c.post(config + "/install", {"expected": current["expected"]})
+        bc, berr = c.req("PUT", config + "/secrets", secret_request(c, config, {"key": "", "value": "orphan"}),
+                          expect=range(200, 599))
         check("blank key rejected (4xx)", 400 <= bc < 500, f"status {bc}: {str(berr)[:160]}")
         # Secret op on a non-existent function id -> 404.
         nc = c.status("GET", "/api/v1/functions/00000000-0000-0000-0000-000000000000/secrets")
         check("unknown function -> 404", nc == 404, f"status {nc}")
 
         section("delete secret")
-        dc, deleted = c.req("DELETE", f"{base}/{KEY}", expect=range(200, 599))
-        check("delete -> 2xx", 200 <= dc < 300, f"status {dc}: {str(deleted)[:160]}")
+        dc, deleted = c.req("DELETE", config + "/secrets", secret_request(c, config, {"key": KEY}),
+                            expect=range(200, 599))
+        check("delete -> 200 and review required", dc == 200 and deleted.get("review_required") is True,
+              f"status {dc}")
 
         section("confirm gone")
         ac, after = c.req("GET", base, expect=range(200, 599))

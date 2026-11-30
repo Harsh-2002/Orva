@@ -413,7 +413,13 @@ jobs:
 
       - name: run container + health smoke
         run: |
-          docker run -d --name orva-ci -p 127.0.0.1:18443:8443 orva:ci
+          docker run -d --name orva-ci -p 127.0.0.1:18443:8443 \
+            --cgroupns=host --pid=host --cap-add SYS_ADMIN \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            -v orva-ci-data:/var/lib/orva -v orva-ci-witness:/var/lib/orva-host \
+            orva:ci
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18443/api/v1/system/health >/dev/null; then
               break
@@ -428,6 +434,7 @@ jobs:
         run: |
           docker logs orva-ci 2>&1 || true
           docker rm -f orva-ci >/dev/null 2>&1 || true
+          docker volume rm orva-ci-data orva-ci-witness >/dev/null 2>&1 || true
 
   # ── Consolidated E2E suites ─────────────────────────────────────────────
   #   source  — build the current commit and exercise every API/CLI domain
@@ -563,13 +570,19 @@ jobs:
       - name: Start Orva
         run: |
           mkdir -p "$RUNNER_TEMP/orva-data"
+          ORVA_DATA_DIR="$RUNNER_TEMP/orva-data" ./build/orva setup \
+            --managed-witness "$RUNNER_TEMP/orva-host/witness"
           # A local RFC1918 address lets the SDK E2E prove TCP reachability
           # before enabling the private-network block, without an external host.
           sudo ip -4 addr add 10.222.0.5/32 dev lo
           touch "$RUNNER_TEMP/orva-e2e-ip-added"
-          ORVA_DATA_DIR="$RUNNER_TEMP/orva-data" ORVA_DISABLE_USERNS=1 \
-            ./build/orva serve > "$RUNNER_TEMP/orva.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/orva.pid"
+          sudo systemd-run --unit=orva-source-e2e --property=Delegate=yes \
+            --uid="$(id -u)" --gid="$(id -g)" \
+            --setenv="ORVA_DATA_DIR=$RUNNER_TEMP/orva-data" \
+            --setenv="ORVA_MANAGED_WITNESS_PATH=$RUNNER_TEMP/orva-host/witness" \
+            --setenv=ORVA_DISABLE_USERNS=1 \
+            --property="StandardOutput=append:$RUNNER_TEMP/orva.log" \
+            --property=StandardError=inherit "$PWD/build/orva" serve
           # Wait for health (the API/DB come up without nsjail).
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8443/api/v1/system/health >/dev/null 2>&1; then
@@ -578,6 +591,9 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8443/api/v1/system/health || (cat "$RUNNER_TEMP/orva.log"; exit 1)
+          umask 077
+          python3 test/e2e/bootstrap.py http://127.0.0.1:8443 \
+            --scratch-data-dir "$RUNNER_TEMP/orva-data" > "$RUNNER_TEMP/orva-e2e-key"
 
       - name: Run E2E suite
         id: suite
@@ -586,7 +602,7 @@ jobs:
         run: |
           # Clear prior diagnostics so a runner failure cannot show a stale report.
           : > test/e2e/CHECKLIST.md
-          ADMIN_KEY="$(cat "$RUNNER_TEMP/orva-data/.admin-key")"
+          ADMIN_KEY="$(cat "$RUNNER_TEMP/orva-e2e-key")"
           ORVA_API_KEY="$ADMIN_KEY" ORVA_E2E_DATA_DIR="$RUNNER_TEMP/orva-data" \
             python3 test/e2e/run.py --url http://127.0.0.1:8443 \
               --control-plane-url http://10.222.0.5:8443
@@ -602,7 +618,7 @@ jobs:
         env:
           ORVA_REQUIRE_SANDBOX: "1"
         run: |
-          ADMIN_KEY="$(cat "$RUNNER_TEMP/orva-data/.admin-key")"
+          ADMIN_KEY="$(cat "$RUNNER_TEMP/orva-e2e-key")"
           python3 test/coldstart/coldstart.py \
             --url http://127.0.0.1:8443 --api-key "$ADMIN_KEY" \
             --samples 5 --json "$RUNNER_TEMP/coldstart.json" | tee "$RUNNER_TEMP/coldstart.txt"
@@ -616,9 +632,8 @@ jobs:
       - name: Stop Orva
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/orva.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/orva.pid")" 2>/dev/null || true
-          fi
+          sudo systemctl stop orva-source-e2e 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/orva-e2e-key"
           if [ -f "$RUNNER_TEMP/orva-e2e-ip-added" ]; then
             sudo ip -4 addr del 10.222.0.5/32 dev lo
           fi

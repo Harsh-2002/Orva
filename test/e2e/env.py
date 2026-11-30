@@ -5,7 +5,7 @@ for end-to-end tests. Never touches the dev instance.
 
 Build the image from the current source, run a container with the capabilities
 nsjail needs (so real deploy + invoke work when the host kernel allows it), wait
-for health, read the first-boot admin key, and tear everything down afterward.
+for health, create a test API key through onboarding, and tear everything down.
 
 Stdlib only.
 """
@@ -15,11 +15,12 @@ import os
 import subprocess
 import time
 
+from bootstrap import SCRATCH_KEY_DIGEST, create_admin_key, key_digest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 IMAGE = os.environ.get("ORVA_E2E_IMAGE", "orva:e2e")
 CONTAINER = os.environ.get("ORVA_E2E_CONTAINER", "orva-e2e")
-VOLUME = "orva-e2e-data"
 
 
 def _docker(*args, check=True, capture=True, timeout=1800):
@@ -63,17 +64,20 @@ class Instance:
         self.name = name
         self.image = image
         self.base_url = f"http://127.0.0.1:{self.port}"
+        self.volume = f"{self.name}-data"
+        self.witness = f"{self.name}-witness"
 
     def _cleanup_existing(self):
         _docker("rm", "-f", self.name, check=False)
-        _docker("volume", "rm", VOLUME, check=False)
+        _docker("volume", "rm", self.volume, self.witness, check=False)
 
     def start(self):
         self._cleanup_existing()
         args = [
             "run", "-d", "--name", self.name,
             "-p", f"127.0.0.1:{self.port}:8443",
-            "-v", f"{VOLUME}:/var/lib/orva",
+            "-v", f"{self.volume}:/var/lib/orva",
+            "-v", f"{self.witness}:/var/lib/orva-host",
             # Reach the host's mock LLM from inside the container.
             "--add-host", "host.docker.internal:" + os.environ.get("ORVA_E2E_HOST_GATEWAY", "host-gateway"),
             # SYS_ADMIN is all nsjail needs for sandboxed deploy/invoke: each
@@ -117,14 +121,14 @@ class Instance:
             time.sleep(1)
         raise RuntimeError("container did not become healthy:\n" + self.logs())
 
-    def admin_key(self, timeout=20):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            p = _docker("exec", self.name, "cat", "/var/lib/orva/.admin-key", check=False)
-            if p.returncode == 0 and p.stdout.strip():
-                return p.stdout.strip()
-            time.sleep(0.5)
-        raise RuntimeError("admin key not found in container")
+    def admin_key(self):
+        key = create_admin_key(self.base_url)
+        subprocess.run(
+            ["docker", "exec", "-i", self.name, "sh", "-ec",
+             'umask 077; set -C; cat > "/var/lib/orva/$1"', "sh", SCRATCH_KEY_DIGEST],
+            input=key_digest(key) + "\n", text=True, check=True, timeout=15,
+        )
+        return key
 
     def control_plane_url(self):
         """Inspect only this runner's container, after start; never guess a gateway."""

@@ -369,7 +369,7 @@ jobs:
       - name: tar + zstd compress
         run: |
           cd "$GITHUB_WORKSPACE/rootfs"
-          tar -cf - . | zstd -19 -T0 -o "$GITHUB_WORKSPACE/rootfs-${{ matrix.runtime }}-${{ matrix.goarch }}.tar.zst"
+          tar --owner=0 --group=0 --numeric-owner -cf - . | zstd -19 -T0 -o "$GITHUB_WORKSPACE/rootfs-${{ matrix.runtime }}-${{ matrix.goarch }}.tar.zst"
           ls -lh "$GITHUB_WORKSPACE/rootfs-${{ matrix.runtime }}-${{ matrix.goarch }}.tar.zst"
 
       - name: upload artifact

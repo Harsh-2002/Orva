@@ -70,7 +70,6 @@ func enrollmentCrashChild(root, stage string) {
 // private database, both key files and a source tree with history in it.
 func enrollmentCrashFixture(t *testing.T) string {
 	t.Helper()
-	t.Setenv(Env, Legacy)
 	root := t.TempDir()
 	for _, name := range []string{dbName, ".master.key", ".admin-key"} {
 		path := filepath.Join(root, name)
@@ -253,11 +252,6 @@ func TestEnrollmentPublicationProcessKill(t *testing.T) {
 			}
 
 			// Managed serve: the same Acquire/OpenData gate runServeManaged uses.
-			if published {
-				t.Setenv(Env, Managed)
-			} else {
-				t.Setenv(Env, Legacy)
-			}
 			lock, err := Acquire(root)
 			if err != nil {
 				t.Fatal(err)

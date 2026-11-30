@@ -49,9 +49,9 @@ func TestOperatorCatalogMatchesChat(t *testing.T) {
 	}{
 		{"normal-admin", "orva_catalog_all_test", normal, all, "invoke_function", 73},
 		{"normal-read", "orva_catalog_read_test", normal, read, "list_functions", 28},
-		{"managed-admin-no-firewall", "orva_catalog_all_test", managed, all, "create_iam_policy", 76},
-		{"managed-admin", "orva_catalog_all_test", withFirewall, all, "set_dns_config", 82},
-		{"managed-read", "orva_catalog_read_test", withFirewall, read, "list_iam_policies", 25},
+		{"managed-admin-no-firewall", "orva_catalog_all_test", managed, all, "create_iam_policy", 77},
+		{"managed-admin", "orva_catalog_all_test", withFirewall, all, "set_dns_config", 83},
+		{"managed-read", "orva_catalog_read_test", withFirewall, read, "get_orva_docs", 26},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := NewHandler(tc.deps)

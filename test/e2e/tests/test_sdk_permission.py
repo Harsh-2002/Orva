@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Real-sandbox SDK opt-in, independent of networking, for Node and Python.
-
-No sandbox skips or migration simulation. Uses only this run's owned resources;
-network reachability restrictions on the legacy HTTP API belong to PR4.
-"""
+"""Real-sandbox IAM grants and revocation across runtimes and network modes."""
 import sys
 import time
 import uuid
@@ -20,6 +16,9 @@ INJECTED = {
     "Orva_Api_Base": "http://127.0.0.1:1",
     "PERMISSION_TEST_ENV": "preserved",
 }
+
+KV_GRANT = {"actions": ["kv.get", "kv.put"], "context": "execution",
+            "resource": {"own_kv": {"key": "permission-probe"}}}
 
 SOURCES = {
     "node": r"""
@@ -93,51 +92,32 @@ def wait_for(description, probe, timeout=90):
     raise AssertionError('timed out waiting for ' + description)
 
 
-def records(c, fn, sdk, network, response=None):
+def records(c, fn, network):
     label = fn['name']
-    if response is not None:
-        check(label + ' mutation response reports permission and network',
-              response.get('sdk') is sdk and response.get('network_mode') == network)
     row = c.get(f"/api/v1/functions/{fn['id']}")
-    check(label + ' GET persists permission and network',
-          row.get('sdk') is sdk and row.get('network_mode') == network)
+    check(label + ' GET reports private transport and network',
+           row.get('sdk') is True and row.get('network_mode') == network)
     rows = c.get('/api/v1/functions?limit=10000')['functions']
     listed = next((r for r in rows if r['id'] == fn['id']), {})
-    check(label + ' list reports permission and network',
-          listed.get('sdk') is sdk and listed.get('network_mode') == network)
+    check(label + ' list reports private transport and network',
+           listed.get('sdk') is True and listed.get('network_mode') == network)
 
 
-def create(c, owned, suffix, runtime, network, explicit_false=False):
+def create(c, owned, suffix, runtime, network, callee=False):
     filename = 'handler.js' if runtime == 'node' else 'handler.py'
     body = {
-        'name': f'e2e-sdk-perm-{suffix}-{runtime}-{network}' + ('-false' if explicit_false else ''),
-        'description': 'SDK opt-in regression', 'runtime': runtime, 'entrypoint': filename,
-        'network_mode': network, 'auth_mode': 'none', 'memory_mb': 64, 'cpus': 0.1,
-        'max_concurrency': 1, 'timeout_ms': 10000,
+        'name': f'e2e-sdk-perm-{suffix}-{runtime}-{network}' + ('-callee' if callee else ''),
+        'runtime': runtime, 'entrypoint': filename,
     }
-    if explicit_false:
-        body['sdk'] = False
-        body['env_vars'] = INJECTED
     fn = c.post('/api/v1/functions', body)
     owned.append(fn['id'])
-    records(c, fn, False, network, fn)
     _, submitted = c.req('POST', f"/api/v1/functions/{fn['id']}/deploy-inline", {
         'code': SOURCES[runtime], 'filename': filename,
-    }, expect=(200, 202))
-    warning = submitted.get('warning', '').lower()
-    check(fn['name'] + ' deploy warns about disabled SDK, not a network-only requirement',
-          'sdk' in warning and 'sdk=true' in warning
-          and ('false' in warning or 'disabled' in warning), warning)
-    deployment_id = submitted['deployment_id']
-
-    def built():
-        row = c.get(f'/api/v1/deployments/{deployment_id}')
-        if row['status'] == 'failed':
-            raise AssertionError(f"{fn['name']} deployment failed: {row}")
-        return (row['status'] in ('succeeded', 'deployed')
-                and c.get(f"/api/v1/functions/{fn['id']}")['status'] == 'active')
-
-    wait_for(fn['name'] + ' specific deployment', built)
+    }, expect=(202,))
+    assert c.install_build(fn['id'], submitted, timeout=90) == 'active', fn['name']
+    c.configure_function(fn['id'], network_mode=network, environment=INJECTED if callee else None,
+                         memory_mb=64, cpus=0.1, max_concurrency=1, timeout_ms=10000)
+    records(c, fn, network)
     return fn
 
 
@@ -151,15 +131,15 @@ def call(c, fn, value, **extra):
     return result
 
 
-def disabled(label, result, injected=False):
-    check(label + ' gets no reserved SDK environment (including case variants)',
-          result.get('exposed') == [] and result.get('fd') is None and result.get('proto') is None,
+def denied(label, result, injected=False):
+    check(label + ' gets only the host-owned channel environment',
+           result.get('exposed') == ['ORVA_SDK_FD', 'ORVA_SDK_PROTO']
+           and result.get('fd') == '3' and result.get('proto') == '1',
           str({k: result.get(k) for k in ('exposed', 'fd', 'proto')}))
     message = result.get('error', '').lower()
     check(label + ' SDK call fails clearly rather than crashing or silently succeeding',
           result.get('kv_ok') is False and bool(result.get('error_name'))
-          and 'sdk' in message
-          and any(word in message for word in ('not available', 'disabled', 'permission', 'missing')),
+           and 'sdk operation denied' in message,
           str({k: result.get(k) for k in ('kv_ok', 'error_name', 'error')}))
     if injected:
         check(label + ' ordinary author environment survives sanitization',
@@ -180,40 +160,35 @@ def enabled(c, fn, value):
     return result
 
 
-def toggle(c, fn, sdk, network):
-    updated = c.put(f"/api/v1/functions/{fn['id']}", {'sdk': sdk})
-    records(c, fn, sdk, network, updated)
-
-
 def matrix_case(c, fn, network):
     label = fn['name']
+    fid = fn['id']
     section(label + ' default denied')
-    disabled(label + ' default', call(c, fn, 'must-not-write-default'))
+    denied(label + ' default', call(c, fn, 'must-not-write-default'))
     check(label + ' denied SDK wrote nothing',
           c.status('GET', f"/api/v1/functions/{fn['id']}/kv/permission-probe") == 404)
 
     section(label + ' reserved env cannot grant permission')
-    c.put(f"/api/v1/functions/{fn['id']}", {'env_vars': INJECTED})
-    disabled(label + ' injected', call(c, fn, 'must-not-write-injected'), injected=True)
-    records(c, fn, False, network)
+    c.configure_function(fid, environment=INJECTED)
+    denied(label + ' injected', call(c, fn, 'must-not-write-injected'), injected=True)
+    records(c, fn, network)
     other_network = 'egress' if network == 'none' else 'none'
-    updated = c.put(f"/api/v1/functions/{fn['id']}", {'network_mode': other_network})
-    records(c, fn, False, other_network, updated)
-    disabled(label + ' network-only change', call(c, fn, 'must-not-write-network'), injected=True)
-    c.put(f"/api/v1/functions/{fn['id']}", {'network_mode': network})
+    c.configure_function(fid, network_mode=other_network, environment=INJECTED)
+    records(c, fn, other_network)
+    denied(label + ' network-only change', call(c, fn, 'must-not-write-network'), injected=True)
+    c.configure_function(fid, network_mode=network, environment=INJECTED)
 
-    section(label + ' enable without changing network, then revoke warm access')
-    toggle(c, fn, True, network)
+    section(label + ' grant without changing network, then revoke warm access')
+    c.review_permissions(fid, allow=[KV_GRANT])
+    records(c, fn, network)
     first = enabled(c, fn, {'enabled': 1})
     warm = enabled(c, fn, {'enabled': 2})
     check(label + ' successful SDK worker is warm before revocation',
           first['worker_id'] == warm['worker_id'])
-    toggle(c, fn, False, network)
+    c.review_permissions(fid, allow=[])
     # No retry or grace period: the very next invocation must lose the capability.
     revoked = call(c, fn, 'must-not-write-revoked')
-    disabled(label + ' revoked', revoked, injected=True)
-    check(label + ' permission toggle replaced the warm worker',
-          revoked['worker_id'] != warm['worker_id'])
+    denied(label + ' revoked', revoked, injected=True)
     saved = c.get(f"/api/v1/functions/{fn['id']}/kv/permission-probe")
     check(label + ' revoked SDK did not change existing KV', saved.get('value') == {'enabled': 2})
 
@@ -245,32 +220,41 @@ def main():
                 except Exception as exc:
                     check(f'{runtime}/{network} permission journey', False, str(exc))
             try:
-                fn = create(c, owned, suffix, runtime, 'none', explicit_false=True)
+                fn = create(c, owned, suffix, runtime, 'none', callee=True)
                 callees[runtime] = fn
-                disabled(runtime + ' explicit false at creation',
-                         call(c, fn, 'must-not-write-explicit-false'), injected=True)
+                denied(runtime + ' callee without grants',
+                       call(c, fn, 'must-not-write-callee'), injected=True)
             except Exception as exc:
-                check(runtime + ' explicit-false fixture', False, str(exc))
+                check(runtime + ' callee fixture', False, str(exc))
 
-        section('SDK-enabled callers do not confer SDK authority on callees')
+        section('Caller KV grants do not confer SDK authority on a callee')
+        callers = [fn['id'] for (runtime, network), fn in functions.items() if network == 'none']
+        for callee in callees.values():
+            c.review_permissions(callee['id'], inbound=[
+                {'caller_id': fid, 'triggers': ['f2f']} for fid in callers
+            ])
         for runtime in ('node', 'python'):
             try:
                 caller = functions[runtime, 'none']
-                toggle(c, caller, True, 'none')
+                c.review_permissions(caller['id'], allow=[KV_GRANT, *[
+                    {'actions': ['functions.invoke'], 'context': 'execution',
+                     'resource': {'function': {'id': callee['id']}}}
+                    for callee in callees.values()
+                ]])
                 enabled(c, caller, 'caller-still-enabled')
                 for callee_runtime in ('node', 'python'):
                     callee = callees[callee_runtime]
                     result = call(c, caller, 'callee-must-not-write', op='invoke',
                                   target=callee['name'])['result']
-                    check(f'{runtime} can invoke SDK-disabled {callee_runtime}',
+                    check(f'{runtime} can invoke {callee_runtime} with reviewed inbound access',
                           result.get('statusCode') == 200
                           and result.get('body', {}).get('function_id') == callee['id'])
-                    disabled(f'{runtime} -> {callee_runtime} callee', result['body'], injected=True)
+                    denied(f'{runtime} -> {callee_runtime} callee', result['body'], injected=True)
                     check(callee['name'] + ' F2F did not grant SDK write access',
                           c.status('GET', f"/api/v1/functions/{callee['id']}/kv/permission-probe") == 404)
-                    records(c, callee, False, 'none')
+                    records(c, callee, 'none')
             except Exception as exc:
-                check(runtime + ' SDK-enabled to disabled F2F journey', False, str(exc))
+                check(runtime + ' scoped F2F journey', False, str(exc))
     except Exception as exc:
         check('SDK permission fixture setup', False, str(exc))
     finally:

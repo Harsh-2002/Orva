@@ -37,13 +37,13 @@ def main():
     start_mock()
     try:
         # ── 1. POLICY auto: read tool runs straight through, no pause ─────
-        section("policy=auto: read tool runs with no approval (list_functions)")
+        section("policy=auto: read tool runs with no approval (list_iam_policies)")
         configure_mock_provider(c, approval="auto")
-        frames, conv = c.chat("CALL list_functions {}")
+        frames, conv = c.chat('CALL list_iam_policies {"request":{}}')
         check("conversation created", bool(conv))
         check("message_start emitted", has_event(frames, "message_start"))
         tc = first_tool_call(frames)
-        check("tool_call is list_functions", bool(tc) and tc.get("name") == "list_functions", str(tc))
+        check("tool_call is list_iam_policies", bool(tc) and tc.get("name") == "list_iam_policies", str(tc))
         check("did NOT pause for approval", not has_event(frames, "awaiting_approval"))
         results = events_of(frames, "tool_result")
         check("tool_result succeeded", any(r.get("status") == "succeeded" for r in results), str(results))
@@ -78,13 +78,13 @@ def main():
         # approve, the nonexistent id would make it a no-op/failure either way.
 
         # ── 4. MULTI-TOOL: two tool_calls in one model turn (auto) ────────
-        section("policy=auto: multi-tool turn (list_functions || system_health)")
+        section("policy=auto: multi-tool turn (list_iam_policies || system_health)")
         configure_mock_provider(c, approval="auto")
-        frames, conv = c.chat("CALL2 list_functions {} || system_health {}")
+        frames, conv = c.chat('CALL2 list_iam_policies {"request":{}} || system_health {}')
         calls = events_of(frames, "tool_call")
         check("two tool_call events emitted", len(calls) == 2, f"got {len(calls)}: {[x.get('name') for x in calls]}")
         names = {x.get("name") for x in calls}
-        check("both expected tools present", names == {"list_functions", "system_health"}, str(names))
+        check("both expected tools present", names == {"list_iam_policies", "system_health"}, str(names))
         check("neither paused for approval", not has_event(frames, "awaiting_approval"))
         results = events_of(frames, "tool_result")
         check("two tool_results emitted", len(results) == 2, str([r.get("status") for r in results]))
@@ -94,13 +94,13 @@ def main():
         check("done emitted", has_event(frames, "done"))
 
         # ── 5. ERROR HANDLING: a failing tool must not crash the loop ─────
-        # get_function on a nonexistent id returns an error from the dispatcher.
+        # Permission inspection of a nonexistent function fails in the service.
         # The loop must surface a failed tool_result (or error frame) and still
         # close out — never hang.
-        section("policy=auto: tool error is handled without crashing (get_function)")
-        frames, conv = c.chat('CALL get_function {"function_id":"does-not-exist-xyz"}')
+        section("policy=auto: tool error is handled without crashing")
+        frames, conv = c.chat('CALL get_function_permissions {"id":"01900000-0000-7000-8000-000000000001","request":{}}')
         tc = first_tool_call(frames)
-        check("tool_call is get_function", bool(tc) and tc.get("name") == "get_function", str(tc))
+        check("tool_call is get_function_permissions", bool(tc) and tc.get("name") == "get_function_permissions", str(tc))
         check("did NOT pause for approval (read under auto)", not has_event(frames, "awaiting_approval"))
         results = events_of(frames, "tool_result")
         failed_result = any(r.get("status") == "failed" for r in results)

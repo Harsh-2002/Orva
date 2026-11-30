@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
-"""Cron schedules via REST (no sandbox needed).
-
-Routes (per-function, nested under the owning function):
-  GET    /api/v1/functions/{fn_id}/cron        -> {"schedules":[...]}
-  POST   /api/v1/functions/{fn_id}/cron        -> 201 CronSchedule row
-  PUT    /api/v1/functions/{fn_id}/cron/{id}   -> 200 CronSchedule row
-  DELETE /api/v1/functions/{fn_id}/cron/{id}   -> 200 {"status":"deleted","id":...}
-  GET    /api/v1/cron                           -> {"schedules":[...]} across all fns
-
-Body fields are {cron_expr, enabled, payload, timezone}; the function id comes
-from the path, NOT the body. Create computes next_run_at server-side.
-"""
+"""Create, list, edit and delete a managed cron schedule using exact revisions."""
 import sys
+from urllib.parse import urlencode
 
 from harness import OrvaClient, section, check, summary
 
@@ -28,14 +18,13 @@ def _find_fn_id(c):
 
 def cleanup(c):
     fid = _find_fn_id(c)
-    if not fid:
-        return
-    # Remove any schedules left on this function, then the function itself.
-    lst = c.req("GET", f"/api/v1/functions/{fid}/cron", expect=range(200, 599))[1]
-    if isinstance(lst, dict):
-        for s in (lst.get("schedules") or []):
-            c.req("DELETE", f"/api/v1/functions/{fid}/cron/{s['id']}", expect=range(200, 599))
-    c.req("DELETE", f"/api/v1/functions/{fid}", expect=(200, 204, 404))
+    if fid:
+        c.req("DELETE", f"/api/v1/functions/{fid}", expect=(200, 204, 404))
+
+
+def expected(schedule):
+    return {"expected_config_revision": schedule["config_revision"],
+            "expected_authority_generation": schedule["authority_generation"]}
 
 
 def main():
@@ -48,15 +37,22 @@ def main():
     sid = None
     try:
         section("setup function")
-        body = {"name": FN_NAME, "description": "cron owner", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": FN_NAME, "runtime": "node", "entrypoint": "handler.js"}
         fc, fn = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("function create -> 2xx", 200 <= fc < 300, f"status {fc}: {str(fn)[:160]}")
         fid = (fn or {}).get("id") if isinstance(fn, dict) else None
         check("function has id", bool(fid))
         if not fid:
             return summary()
+        _, build = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", {
+            "filename": "handler.js",
+            "code": "exports.handler = () => ({statusCode: 200, body: 'cron'});",
+        }, expect=(202,))
+        active = c.install_build(fid, build) == "active"
+        check("cron owner installed", active)
+        if not active:
+            return summary()
+        c.review_permissions(fid)
 
         section("create schedule")
         sched_body = {"cron_expr": "*/5 * * * *", "enabled": True,
@@ -83,13 +79,20 @@ def main():
               any(s.get("id") == sid for s in (gall.get("schedules") or [])))
 
         section("update (toggle enabled + change expr)")
+        current = match or sched
         if sid:
             uc, upd = c.req("PUT", f"/api/v1/functions/{fid}/cron/{sid}",
-                            {"enabled": False, "cron_expr": "0 */2 * * *"},
+                            {"enabled": False, "cron_expr": "0 */2 * * *", **expected(current)},
                             expect=range(200, 599))
             check("update -> 200", uc == 200, f"status {uc}: {str(upd)[:160]}")
             check("enabled toggled off", isinstance(upd, dict) and upd.get("enabled") is False)
             check("cron_expr updated", isinstance(upd, dict) and upd.get("cron_expr") == "0 */2 * * *")
+            if uc == 200:
+                old = expected(current)
+                current = upd
+                stale = c.status("PUT", f"/api/v1/functions/{fid}/cron/{sid}",
+                                 {"cron_expr": "*/5 * * * *", **old})
+                check("old revisions cannot reschedule", stale == 409, f"status {stale}")
 
         section("validation")
         bad = {"cron_expr": "not a valid cron", "enabled": True}
@@ -102,14 +105,16 @@ def main():
 
         section("delete")
         if sid:
-            dc, dr = c.req("DELETE", f"/api/v1/functions/{fid}/cron/{sid}", expect=range(200, 599))
+            delete_url = f"/api/v1/functions/{fid}/cron/{sid}?" + urlencode(
+                {"confirm": "true", **expected(current)})
+            dc, _ = c.req("DELETE", delete_url, expect=range(200, 599))
             check("delete -> 2xx", dc in (200, 204), f"status {dc}")
             after = c.get(f"/api/v1/functions/{fid}/cron") or {}
             check("gone after delete",
                   not any(s.get("id") == sid for s in (after.get("schedules") or [])))
             # Deleting again resolves nothing -> 404.
             check("re-delete -> 404",
-                  c.status("DELETE", f"/api/v1/functions/{fid}/cron/{sid}") == 404)
+                   c.status("DELETE", delete_url) == 404)
             sid = None
     finally:
         cleanup(c)

@@ -76,11 +76,15 @@ func TestManagedInstallerUnit(t *testing.T) {
 		t.Fatalf("installer generated the retired slice: %v", err)
 	}
 	uninstall := read("uninstall.sh")
-	if !strings.Contains(uninstall, `rm -f "/etc/orva/host-witness/witness"`) ||
-		!strings.Contains(uninstall, "sealed stores will be unrecoverable on this host") ||
-		!strings.Contains(uninstall, "systemctl disable --now orva-workloads.slice 2>/dev/null || true\n") ||
+	keep, purge, found := strings.Cut(uninstall, "if [ \"$PURGE\" = \"1\" ]; then\n")
+	if !found || strings.Contains(keep, "/etc/orva/host-witness/witness") ||
+		!strings.Contains(purge, `rm -f "/etc/orva/host-witness/witness"`) ||
+		!strings.Contains(purge, "sealed stores will be unrecoverable on this host") {
+		t.Fatal("uninstall must preserve the witness unless purging")
+	}
+	if !strings.Contains(uninstall, "systemctl disable --now orva-workloads.slice 2>/dev/null || true\n") ||
 		!strings.Contains(uninstall, "systemctl daemon-reload 2>/dev/null || true\n") {
-		t.Fatal("uninstall does not clearly destroy the managed host witness")
+		t.Fatal("uninstall must remove the retired workload slice")
 	}
 }
 
@@ -151,9 +155,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 	}
 	inPlace("--managed-witness", witness)
 	inPlace("--data-dir", data, "--skip-rootfs", "--skip-nsjail")
-	inPlace("--managed-layout", "provision")
-	t.Setenv(servingmode.Env, servingmode.Provisioning)
-	mustManagedBoot(t, start(budget, "serve").Wait())
 	assertExit := func(cmd *exec.Cmd, want int) {
 		t.Helper()
 		var status *exec.ExitError
@@ -162,10 +163,7 @@ func TestManagedDaemonKernel(t *testing.T) {
 		}
 	}
 	daemonLeaf := filepath.Join(budget, "orva.daemon")
-	assertExit(start(daemonLeaf, "serve"), exitConfig) // Nonempty roots cannot be provisioned anew.
-	mustManagedBoot(t, start(daemonLeaf, "--managed-layout publish").Wait())
-	t.Setenv(servingmode.Env, servingmode.Managed)
-	assertExit(start(daemonLeaf, "serve"), exitConfig) // Neither installed nor sealed.
+	assertExit(start(budget, "serve"), exitConfig) // Neither installed nor sealed.
 	realRootfs := os.Getenv("ORVA_MANAGED_BOOT_ROOTFS")
 	for lang, bin := range map[string]string{"node": "node", "python": "python3"} {
 		target := filepath.Join(data, "rootfs", lang)

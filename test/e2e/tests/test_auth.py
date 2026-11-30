@@ -77,7 +77,7 @@ def main():
         okm, _ = c.req("GET", "/api/v1/system/metrics.json", expect=range(200, 599))
         check("admin key on /system/metrics.json -> 200", okm == 200, f"status {okm}")
 
-        section("default serving mode discovery does not enable IAM")
+        section("managed IAM discovery")
         capabilities = "/api/v1/iam/capabilities"
         check("anonymous mode discovery refused", anon.status("GET", capabilities) == 401)
         check("invalid key cannot discover mode", bogus.status("GET", capabilities) == 401)
@@ -86,9 +86,11 @@ def main():
         if response == 200:
             request = Request(c.base + capabilities, headers={"X-Orva-API-Key": c.key})
             with urlopen(request, timeout=10) as result:
-                check("default server reports managed false", json.load(result) == {"managed": False})
+                check("server reports managed IAM", json.load(result) == {"managed": True})
                 check("mode discovery cannot be cached", result.headers.get("Cache-Control") == "no-store")
-        check("managed policies are still absent", c.status("GET", "/api/v1/iam/policies") == 404)
+        policies = "/api/v1/iam/policies"
+        check("anonymous policy listing refused", anon.status("GET", policies) == 401)
+        check("authenticated policy listing -> 200", c.status("GET", policies) == 200)
     finally:
         cleanup(c)
     return summary()

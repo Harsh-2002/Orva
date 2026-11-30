@@ -47,11 +47,8 @@ func TestPortableRestoreProducerFaultsKeepIntent(t *testing.T) {
 				t.Fatal("staged evidence was lost")
 			}
 			t.Setenv("ORVA_DATA_DIR", data)
-			for _, mode := range []string{servingmode.Legacy, servingmode.Managed} {
-				t.Setenv(servingmode.Env, mode)
-				if code := runServe(newServeCmd(), nil); code != exitConfig {
-					t.Fatalf("%s startup exit %d, want %d", mode, code, exitConfig)
-				}
+			if code := runServe(newServeCmd(), nil); code != exitConfig {
+				t.Fatalf("startup exit %d, want %d", code, exitConfig)
 			}
 		})
 	}

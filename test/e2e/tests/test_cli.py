@@ -70,9 +70,7 @@ def main():
 
         section("CLI sees server state (created via REST)")
         # Create a function through the REST client, then assert the CLI lists it.
-        body = {"name": NAME, "description": "cli parity", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": NAME, "runtime": "node", "entrypoint": "handler.js"}
         code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("REST create -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None
@@ -171,9 +169,9 @@ def main():
             check("CLI deploy succeeded", True, deploy_ok.get("detail", "")[:200])
             check("CLI invoke returned a response", deploy_ok.get("invoked", False),
                   deploy_ok.get("invoke_detail", "")[:200])
-            check("tarball deploy warns about disabled SDK in JSON and stderr", deploy_ok["sdk_warning"])
+            check("built deployment requires explicit installation", deploy_ok["requires_install"])
             check("invalid and mismatched deploy runtimes fail without a mutation", deploy_ok["runtime_refused"])
-            check("matching-runtime redeploy with SDK enabled succeeds without an SDK warning", deploy_ok["redeployed"])
+            check("matching-runtime and matching-entrypoint redeploy succeeds", deploy_ok["redeployed"])
 
         section("delete via CLI + confirm gone")
         if fid:
@@ -215,10 +213,19 @@ def _try_deploy_invoke(client, cli):
             _cli_delete(cli, dep_name)
             return {"failed": True, "detail": f"deploy rc={rc}: {blob.strip()[-300:]}"}
 
-        warning = "sdk permission is false"
+        dep = json.loads(out)
+        deployment_id = dep.get("deployment_id") or dep.get("id")
+        built_fn = client.get(f"/api/v1/functions/{dep_name}")
+        blocked_status, blocked = client.req("POST", f"/fn/{built_fn['id']}", {},
+                                             expect=range(200, 600))
+        install_rc, _, install_err = cli.run("deployments", "install", deployment_id, "--yes")
+        if install_rc != 0:
+            return {"failed": True, "detail": f"install rc={install_rc}: {install_err.strip()[-200:]}"}
         result = {"detail": blob.strip()[-200:],
-                  "sdk_warning": warning in (json.loads(out).get("warning") or "") and warning in err}
-        # Assert that the initial deployment works before testing config refusal.
+                  "requires_install": blocked_status == 409
+                  and isinstance(blocked, dict) and blocked.get("error", {}).get("code") == "NOT_ACTIVE"
+                  and built_fn.get("status") == "inactive"
+                  and built_fn.get("active_deployment_id") == deployment_id}
         irc, iout, ierr = cli.run("invoke", dep_name, "--body", "{}", timeout=60)
         try:
             invoke_body = json.loads(iout)
@@ -254,11 +261,9 @@ def _try_deploy_invoke(client, cli):
             after = client.get(f"/api/v1/functions/{dep_name}")
             result["runtime_refused"] &= (rrc != 0 and expected in rerr and all(
                 first[k] == after[k] for k in ("runtime", "version", "entrypoint", "active_deployment_id")))
-        client.put(f"/api/v1/functions/{first['id']}", {"sdk": True})
-        rrc, rout, rerr = cli.run("deploy", src, "--name", dep_name, "--runtime", "node",
+        rrc, _, rerr = cli.run("deploy", src, "--name", dep_name, "--runtime", "node",
                                  "--entrypoint", "handler.js", "--follow", timeout=120)
-        result["redeployed"] = (rrc == 0 and "Build succeeded." in rerr
-                                and not json.loads(rout).get("warning") and warning not in rerr)
+        result["redeployed"] = rrc == 0 and "Build succeeded." in rerr
         _cli_delete(cli, dep_name)
         return result
     except Exception as e:

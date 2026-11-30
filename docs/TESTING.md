@@ -934,10 +934,11 @@ instance pointed at a dead `http://127.0.0.1:11434/v1` provider. On an instance
 holding a real provider key this also means real money, so use a throwaway.
 
 **`test_firewall.py` writes into the data dir** — it hides the compiled NSTUN
-policy to prove fail-closed. It is guarded well: `instance_files()` walks
-candidate data dirs and **refuses any whose `.admin-key` does not byte-match the
-key under test** ("A real Orva, but not the one under test. Never touch it."),
-and its `finally` restores the policy file *first*, then rule states, then DNS.
+policy to prove fail-closed. It requires a `.e2e-key.sha256` marker matching
+the test key before touching a candidate data directory. Use the isolated
+Docker harness or bootstrap an owned disposable native instance with
+`bootstrap.py --scratch-data-dir`. The test restores the policy file first,
+then rule states and DNS.
 
 **`test_cli.py`** ends with `orva functions delete --yes` and runs a real
 deploy+invoke; it is safe by name but puts sandbox load and execution rows on

@@ -148,7 +148,7 @@ func newManagedServer(ctx context.Context, db *database.Database, in managedServ
 	runtime := newManagedRuntime(db, reg, authority, sm, pool.SandboxTemplate{
 		DataDir: in.dataDir, NsjailBin: in.nsjail, DefaultSeccomp: "default", ManagedDomain: assets.Domain,
 		ManagedSpawnReady: spawnReady.Load, EgressPolicy: fw.EgressPolicy,
-	}, sandbox.NewLimiter(8))
+	}, sandbox.NewLimiter(config.Defaults().Sandbox.MaxConcurrent))
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, runtime.pool.Shutdown(context.Background()))
@@ -211,6 +211,7 @@ func newManagedServer(ctx context.Context, db *database.Database, in managedServ
 		registerManagedChat(mux, &AIHandler{Manager: chat, DB: db})
 	}
 	routes := runtime.routeDeps(in.nsjail)
+	routes.ManagedCgroups = true
 	routes.Security = in.security
 	routes.Firewall = fw
 	handler, err := managedRoutesWithAsync(db, reg, authority, runtime.pool, configuration, publication, in.dataDir,

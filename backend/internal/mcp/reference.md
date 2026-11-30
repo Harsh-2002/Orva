@@ -1,14 +1,13 @@
 # Orva — Documentation
 
-> On Linux, `orva serve` selects the managed server from a durable mode record;
-> legacy instances stay legacy.
-> Authenticated `GET /api/v1/iam/capabilities` reports `managed: true` or
-> `managed: false`; older default servers may return 404.
+> `orva serve` uses managed serving. Existing data from previous releases must
+> be enrolled offline before startup. Authenticated `GET /api/v1/iam/capabilities`
+> reports `managed: true`.
 > Managed serving exposes
 > fresh unbound creation at `POST /api/v1/iam/functions`, and exact Factory
 > installation at `POST /api/v1/deployments/{id}/install`. The managed
 > MCP/Chat tool `install_managed_deployment` does not review or approve policy.
-> Normal routes and tool catalogs remain unchanged. See `docs/API.md`.
+> See `docs/API.md` for route and tool details.
 > On this composition, a configuration write leaves the function inactive
 > until explicit installation. After a same-boot restart, use the exact
 > current deployment ID to install the pending sealed pair, then review policy.
@@ -25,20 +24,14 @@
 > An admin `GET /api/v1/backup` returns a portable v2 archive of SQLite, available
 > keys and current authored source, never the host witness or sealed stores.
 > Restore managed archives with the stopped server binary's `orva managed restore`
-> command; the legacy `POST /api/v1/restore` route is not mounted in managed mode.
-> Legacy restore accepts a standalone backup snapshot, not a WAL-mode database
-> or archived SQLite sidecars. Invalid archive paths or function identities
-> return `400 BAD_ARCHIVE`. An unexpected destination layout or a live rollback
-> journal is refused before promotion. HTTP 200 with `status: "restore_pending"`
-> means the archive was accepted, not applied; `409 RESTORE_PENDING` means
-> another request is in progress. Legacy startup applies the archive under the
-> layout lock before SQLite opens, and retains displaced files for recovery.
+> command. Complete any pending restore from an earlier release with that
+> release before enrolling its data.
 > Use `tools/list` to discover the tools available to your MCP credential.
-> An all-permissions key sees 73 tools on the normal server and 82 on this
-> composition; read-only keys see 28 and 25 respectively. This composition also
+> An all-permissions key sees 83 tools; a read-only key sees 26. Both can call
+> `get_orva_docs`. The server also
 > mounts executions (with replay through managed admission), traces, activity,
-> events, system, API-key, OAuth-app, session, channel and Chat routes at the same
-> permission tiers as the normal server, and accepts channel tokens at `/mcp`
+> events, system, API-key, OAuth-app, session, channel and Chat routes, and
+> accepts channel tokens at `/mcp`
 > as an invoke-only catalog dispatched through the managed pool. OAuth discovery,
 > consent, issuance, refresh and revocation are available in managed serving.
 > See
@@ -55,7 +48,7 @@
 > Managed runtime and syscall inventory use the same read tier as legacy.
 > `orva login --test` and runtime shell completion use the runtime catalog.
 > Managed `/api/v1/pool/config` requires `read` for GET and live `admin`
-> for PUT or POST. The same `orva pool get/set` commands work in both modes.
+> for PUT or POST. The CLI provides `orva pool get/set`.
 > Tuning rotates active managed workers without changing the installed
 > Factory or permissions. It does not activate an inactive function.
 > Managed `DELETE /api/v1/functions/{fn_id}/build-cache` requires live `write`.
@@ -83,11 +76,9 @@
 > sufficient only for truly empty, unquarantined, review-free owners; any outbound,
 > inbound or retained grant, quarantine/review state requires live ADMIN. No
 > blanket READ requirement is added to writes. Old injected secrets cannot be
-> erased by IAM. Boot/restore, all other writers and production activation remain
-> separate gates. See `docs/API.md` and `backend/internal/workloadconfig/README.md`.
+> erased by IAM. See `docs/API.md` and `backend/internal/workloadconfig/README.md`.
 >
-> Only when supplied an explicit `Configuration` dependency, MCP and the shared
-> in-process AI registry expose READ-only `inspect_workload_configuration` and
+> MCP and Chat expose READ-only `inspect_workload_configuration` and
 > mutation tools `publish_workload_environment`,
 > `publish_workload_settings`, `publish_workload_secret`,
 > `delete_workload_secret` (requires `confirm:true`) and
@@ -101,12 +92,11 @@
 > schemas describe every authorable request field; no READ grant is implied by
 > ADMIN/WRITE and no write capability is implied by inspection.
 
-> Internal opt-in SDK IAM: `spans.emit` requires an execution-only
+> Function IAM: `spans.emit` requires an execution-only
 > `own_execution` grant, a live original dispatch and a required current-artifact
 > observer. Admission queues or sheds an owned metadata envelope, never reads
 > traces or grants operator READ. Accepted telemetry may persist after revoke;
-> ACK is not durability. Normal serving is unchanged; real-runtime qualification
-> of this increment remains separate.
+> ACK is not durability.
 > Managed queued-build boundary: REST deploy and external MCP/shared-AI
 > `deploy_function_inline` use one managed capture/publication service. Archive
 > uploads support Node/npm, Python/pip and TypeScript. Installers require
@@ -124,19 +114,19 @@
 > fields and invalid UTF-8/surrogates (256 KiB cap); MCP requires explicit
 > `wait`. Use an archive upload for dependency manifests or a TypeScript
 > project. Portable restore rebuilds from source under a new Owner.
-> In this fixture only, REST rollback and MCP/shared-AI `rollback_function`
+> REST rollback and MCP/Chat `rollback_function`
 > promote a verified historical deployment UUID for an exact function UUID
 > without allocating a version. MCP/AI additionally require `confirm: true`.
 > Hash/name/latest aliases are not accepted. Current settings and stored policy
 > are preserved; durable pause blocks rollback. A successful promotion is
 > inactive `review_required`, pending separate host installation and policy review.
-> See `backend/internal/builder/README.md`; do not enable a partial cut-over.
+> See `backend/internal/builder/README.md`.
 
-> Managed lifecycle is also opt-in only: REST `POST /api/v1/functions/{id}/pause`
-> and `/resume`, and MCP/shared-AI `pause_workload` and `resume_workload`, are
-> absent by default. Use an exact canonical function UUID (`function_id` in
+> Managed lifecycle uses REST `POST /api/v1/functions/{id}/pause`
+> and `/resume`, and MCP/Chat `pause_workload` and `resume_workload`.
+> Use an exact canonical function UUID (`function_id` in
 > tools) and review `expected.generation`, `expected.policy_revision` and
-> `expected.authority_epoch` through the separately enabled authenticated
+> `expected.authority_epoch` through the authenticated
 > configuration inspection (`GET /api/v1/functions/{id}/configuration` or
 > `inspect_workload_configuration` with `id` and an empty `request` object;
 > inspection requires READ). Copy only those three
@@ -155,9 +145,8 @@
 > `--request -`) forwards the reviewed JSON unchanged, with a CLI confirmation
 > prompt unless `--yes` is passed. See `docs/API.md` for response details.
 
-> Internal qualification note: deleted-work metadata history and explicit
-> fresh-work reissue exist only in an opt-in scratch composition, not normal
-> serving routes/catalogs. History stores no old payload, environment, secrets or
+> Deleted-work metadata history supports explicit fresh-work reissue.
+> History stores no old payload, environment, secrets or
 > raw keys and can never execute. READ protects inspection; live ADMIN plus
 > explicit review/confirmation and fresh payload/config/target UUID are required
 > to create NEW OPERATOR-origin work. Capacity is 100,000 canonical metadata
@@ -259,9 +248,8 @@ Orva offers two runtimes, latest-stable only. The ID is generic (`node` /
 ## Deploy & invoke
 
 When redeploying with `orva deploy`, `--runtime` must match the existing
-function. Use a different function name to switch runtimes. In default mode,
-tarball deploy responses can carry an advisory `warning` if a bounded scan
-detects an SDK import in the configured entrypoint while `sdk` is false.
+function. Use a different function name to switch runtimes. Install the
+successful build explicitly and review its permissions separately.
 
 The dashboard handles day-to-day work; these calls are for CI and
 automation. Builds run async — poll `/api/v1/deployments/<id>` or
@@ -390,7 +378,6 @@ encrypted and only decrypt into the worker environment at spawn time.
 | `env_vars` | Plain config | Plaintext config stored on the function record. Use for feature flags and non-secret settings. |
 | `/secrets` | Encrypted | AES-256-GCM at rest. Values decrypt only into the worker environment at spawn time. |
 | `network_mode` | Egress control | none = isolated loopback. egress = outbound HTTPS allowed; firewall blocklist applies. Current adapters route supported orva SDK operations over the inherited worker channel, including in `none`; external function network requests still require `egress`. |
-| `sdk` | SDK permission | Explicit access to Orva KV, function calls/streams, jobs, cron declarations and custom spans. New functions default to false, independently of `network_mode`. Enable for SDK-dependent handlers; receiving a function call does not itself require this permission. |
 | `auth_mode` | Invoke gate | none = public. platform_key = require an Orva session cookie, or an API key carrying the `invoke` permission (via `X-Orva-API-Key` or `Authorization: Bearer`). signed = require HMAC. |
 | `rate_limit_per_min` | Per-IP throttle | Optional cap for public or webhook-facing functions. Exceeding it returns 429. The IP is the TCP peer address; `X-Forwarded-For` is honoured only when the operator sets `ORVA_TRUSTED_PROXY=true`, and then its rightmost entry. |
 | custom routes | Pretty URLs | Operator-defined `/path` or `/prefix/*` mappings to the function. Manage via `POST /api/v1/routes`, the `set_route` MCP tool, the `orva routes set` CLI, or the dashboard's function settings → "Custom routes" section (collision-checks against other functions). Optional. |
@@ -431,14 +418,16 @@ Python SDK ships a `py.typed` marker so IDEs surface full type hints. A
 TypeScript handler must map the module in `tsconfig.json` before `tsc` can
 see those declarations — see the TypeScript section of `docs/RUNTIMES.md`.
 
-When `sdk: true`, current adapters route `kv`, `invoke`/`invokeStream`, `jobs`, `crons`, and
+The current adapters route `kv`, `invoke`/`invokeStream`, `jobs`, `crons`, and
 `trace.span` operations over a private inherited per-worker socket channel; the
 host derives the function ID from that channel. SDK operations require this channel. Missing or incompatible adapters must
 be refreshed; no HTTP fallback or SDK token/base URL is provided.
-KV reads and writes can run at module scope; they use the worker's function
-identity but no dispatch lease, so a value read there can become stale.
-`invoke`, `invokeStream`, `jobs.enqueue`, `crons.upsert`, and custom spans
-require an active handler dispatch on that channel. Calls are bounded to depth
+Function IAM denies protected operations until the installed generation is
+explicitly reviewed with the required grants. A bootstrap grant can permit
+module-scope `kv.get` or `kv.list`; cached values can become stale. Execution
+grants require an active handler dispatch, including for KV writes. An
+already-ready worker does not regain bootstrap access when dispatch ends.
+Function calls require both a caller grant and target acceptance. Calls are bounded to depth
 8; up to 8 streams may be open per channel, and each stream read yields a chunk no larger than 256 KiB, with stream state
 closed on cancellation/lease end. Frames are limited to 4 MiB, with 32
 in-flight calls and bounded pending replies. KV list replies paginate, and KV
@@ -1559,25 +1548,19 @@ stale snapshots, conflicts and failed refreshes do not claim runnable authority.
 Quarantined legacy schedules explain why resume is unavailable. Regrant and
 enable never substitute for resume.
 
-**Internal IAM jobs fixture only:** normal serving IAM remains off. The opt-in
-fixture records host-only function/operator provenance and scopes idempotency by
-origin, creator and target UUID; the normal queue's per-request window and key
-release do not apply to it. Delayed attempts and retries recheck current
+**Managed job authority:** the server records function/operator provenance and
+scopes idempotency by origin, creator and target UUID. Delayed attempts and retries recheck current
 standing grants/target acceptance, then the actual acquired worker generation.
 Authorization denial suspends without spending an attempt. Regrant alone does
 not resume work. Admin-only `resume_job` / `orva jobs resume <id>` explicitly
 revalidates one suspended pending job; terminal/quarantined jobs are not reopened.
-Fixture enqueue/retry/delete are also admin-only; reads remain read-only.
-Retry never elevates function work into operator work. These controls are not
-registered in normal serving; cron/adoption/restore are outside this slice.
+Operator enqueue/retry/delete are admin-only; reads require read permission.
+Retry preserves function provenance.
 Fire-and-forget. The producer does not wait for execution. Jobs run asynchronously on the same pool and persist in SQLite. Failed attempts use exponential backoff (2s, 4s, 8s, …), capped at 1h, until `max_attempts`.
 
-In default mode, Retry reopens failed jobs. Pending jobs return 200 without
-changing their schedule or attempts; running and succeeded jobs return
-409 `CONFLICT`. Only the current claim can complete the job and publish its
-terminal event. Abandoned jobs are eligible for recovery after 30 minutes;
-the scheduler does not reclaim attempts it still owns. A restart can
-repeat a handler's side effects if its outcome was not recorded.
+Retry reopens failed jobs with current active authority. Pending, running
+and succeeded jobs return `409 CONFLICT`. Treat handler side effects as
+potentially repeatable if an invocation fails before its outcome is recorded.
 
   Python:
     from orva import jobs
@@ -1641,7 +1624,7 @@ Failed deliveries (non-2xx, timeout, network) retry up to 5× with exponential b
 - Filesystem: read-only, INCLUDING /code (your own code is mounted read-only). /tmp is the only writable path — ephemeral, cleared between cold starts.
 - NO raw sockets. NO listening ports — the platform owns the HTTP server. Subprocesses are permitted by the default seccomp policy, but the sandbox ships no shell and no package manager, so treat them as unavailable.
 - Network is OFF by default — sandbox has only loopback (no DNS, no outbound TCP). The user must flip "Allow outbound network" in the editor's Settings modal to call external HTTPS APIs (Stripe, OpenAI, a remote DB). Tell the user to do this whenever your code makes outbound calls.
-- With explicit `sdk: true`, current adapters route KV, invoke/invokeStream, jobs, crons, and trace.span over the inherited per-worker SDK socket channel, so these operations work with `network_mode: "none"`. New functions default to `sdk: false`; egress does not grant SDK permission. The SDK requires the inherited channel and has no HTTP fallback; do not infer that an external HTTP request is available in none mode. `network_mode: "egress"` remains necessary for outbound network calls by function code. SDK function identity is derived per channel, while dispatch-scoped operations require the active per-dispatch lease; up to 8 streams may be open per channel, with chunks no larger than 256 KiB, frames at 4 MiB, and at most 32 calls are in flight, with bounded pending replies.
+- SDK operations work over the inherited per-worker channel in either network mode. Identify the Function IAM grants the operator must review after installing the deployment. Bootstrap grants permit only KV reads and prefix listing. Execution grants require a live dispatch; function calls and jobs also require target acceptance. External requests still require egress. Up to 8 streams may be open per channel, with chunks no larger than 256 KiB, frames at 4 MiB, and at most 32 calls in flight.
 - When egress IS enabled, the operator can still block specific destinations with the egress policy, and can pin resolvers / host overrides with the sandbox DNS settings (both on the dashboard's Egress controls page, which manages the same policy in managed serving). A destination blocked by policy fails with ECONNREFUSED — distinct from the ENETUNREACH you get with `network_mode: "none"`. Handle both.
 - Concurrency: each warm worker handles one request at a time; simultaneous requests use separate workers in the same function's pool. A worker becomes available only after its adapter has loaded the handler and signalled readiness. Pool Controller v2 sizes workers from arrival rate, queue pressure, service time, and cold-start time, bounded by effective host CPU/memory and function concurrency. With no override, the pool maximum is automatic; `max_warm=0` restores that behavior and a positive value can only lower it. Pending admission count scales with detected host memory and file descriptors, with a share reserved for other functions. Public HTTP requests reserve daemon memory before body read; unknown-length bodies use the configured body cap for this estimate. A saturated pool waits at most two seconds for a worker; a pool that can still grow or has workers starting may wait up to twelve seconds (adapter-readiness budget plus one scaler tick). Expired worker admission returns `429 INVOCATION_QUEUE_FULL`; a full execution-record writer returns `429 STORAGE_BACKPRESSURE` after a five-second wait. Both carry `Retry-After: 1` and occur before user code starts. A function's configured execution timeout starts when a ready worker is acquired, not while waiting in the admission queue or while the adapter loads. Rejected requests are not replay-captured. Don't rely on in-process module-level state surviving across requests beyond best-effort caching.
 </sandbox_limits>
@@ -2225,8 +2208,9 @@ Only one pass runs at a time across the CLI, dashboard, REST API and MCP tool
 (`VACUUM_IN_PROGRESS`).
 
 `system health` includes `sandbox.user_namespace` (`enabled` or
-`capability_fallback`), `sandbox.resource_limits` (`cgroup_v2` or
-`rlimit_only`), and `sandbox.warnings`. The bare-metal installer validates an
+`capability_fallback`), `sandbox.resource_limits` (`cgroup_v2`), and
+`sandbox.warnings`. Startup requires verified worker delegation.
+The bare-metal installer validates an
 nsjail Node spawn as the `orva` service user before starting the service; it
 uses the file-capability fallback only after that mode also passes its probe.
 The downloaded nsjail release asset is statically linked, so supported target

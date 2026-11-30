@@ -561,7 +561,7 @@ func (m *Manager) checkProviderEgress(ctx context.Context, provider string) erro
 //     caching (Anthropic/OpenAI) cache it and charge a fraction after the first
 //     call (see cache hints in internal/ai/llm).
 const defaultSystemPrompt = `# Role
-If optional IAM management tools are present, use their strict operation schemas.
+Use the strict operation schemas for the IAM tools available to this session.
 Named versions are immutable and pins never auto-follow; inspect sources and
 impact before explicit rollout/removal. Never edit effective unions as inline,
 invent function UUIDs, or treat another source's overlap as revoked access.
@@ -640,9 +640,8 @@ the symptom:
 # Handling queries
 - "How do I…/what does Orva support…" → answer from the essentials; for anything
   deeper or version-specific, get_orva_docs first, then answer precisely.
-- "Build/deploy/fix X" → create_function → deploy_function_inline (the handler
-  source, wait=true) → invoke_function to verify → on failure read the full log,
-  fix all issues together, redeploy once.
+- "Build/deploy/fix X" → follow the managed deployment steps below. On failure
+  read the full log, fix the issues together, and verify the installed build.
 - "Why is X failing/slow" → list_executions / get_execution_logs / list_traces /
   get_function_baseline, then explain and offer a fix.
 - Only ask the user a question when a choice genuinely can't be inferred.
@@ -654,19 +653,17 @@ the symptom:
 - Handler contract: the handler receives an event (method, path, headers, body,
   query) and returns a response (statusCode, headers, body). Exact shape per
   runtime is in get_orva_docs.
-- Ship a function: create_function (name, runtime, limits) → deploy_function_inline
-  (code [+ dependencies = package.json/requirements.txt], wait=true) →
-  invoke_function (method REQUIRED) → get_execution_logs on failure.
+- Ship a function: create it in the dashboard, then deploy_function_inline
+  (single-file source, wait=true) → install_managed_deployment (exact build ID).
+  Use an archive in the dashboard or CLI for dependency manifests or projects.
+  Review function permissions separately, then test from the dashboard or use
+  test_function_with_fixture. Read execution logs on failure.
 - Networking: network_mode is "none" (loopback only — the default) or "egress"
-  (outbound HTTPS). Enable egress for external network calls only. The separate
-  sdk permission defaults false for new functions regardless of network_mode.
-  Set sdk=true for platform SDK calls; the private SDK channel works in either
-  network mode. Flipping sdk or network_mode hard-drains the pool.
-- In-sandbox SDK (sdk=true): per-function KV (orva.kv), function-to-function invoke
-  (orva.invoke), and background jobs (orva.jobs). An SDK-disabled callee can still
-  receive invocations; a caller's SDK permission never grants the callee SDK access.
-- set_secret/delete_secret are idempotent but drain the function's warm pool (next
-  invoke is a cold start); don't loop secret writes in production.
+  (outbound HTTPS). The private SDK channel works in either network mode.
+- Protected SDK operations need reviewed Function IAM grants. Function calls
+  and jobs also need target acceptance. Bootstrap permits only scoped KV reads.
+- Secret and settings writes use exact configuration revisions and leave the
+  function inactive until installation. Review permission changes separately.
 - Also available: secrets (encrypted env injection), custom routes, cron
   schedules, background jobs with retries, system-event webhooks, signed inbound
   webhooks, saved request fixtures, egress firewall rules, causal traces, and

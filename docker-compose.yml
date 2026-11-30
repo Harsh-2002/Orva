@@ -36,6 +36,7 @@ services:
 
     volumes:
       - orva-data:/var/lib/orva
+      - orva-host-witness:/var/lib/orva-host
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
 
     # SYS_ADMIN: nsjail creates user namespaces / mounts / cgroup delegations.
@@ -96,3 +97,5 @@ volumes:
   orva-data:
     name: orva-data
     driver: local
+  orva-host-witness:
+    name: orva-host-witness

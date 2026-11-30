@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full sandboxed loop: create node fn -> deploy-inline -> wait active -> invoke -> executions.
+"""Full sandboxed loop: create -> build -> install -> invoke -> executions.
 
 Needs nsjail/sandbox. If the build never reaches active (no nested sandboxing in
 this env), the whole module skips. REST accepts a function id or name; the id is
@@ -48,21 +48,6 @@ def cleanup(c):
             c.req("DELETE", f"/api/v1/functions/{f['id']}", expect=(200, 204, 404))
 
 
-def wait_active(c, fid, timeout=60):
-    """Poll the function row until status flips. Returns the terminal status
-    string ("active", "error", or the last seen status on timeout)."""
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        code, fn = c.req("GET", f"/api/v1/functions/{fid}", expect=range(200, 599))
-        if code == 200 and isinstance(fn, dict):
-            last = fn.get("status")
-            if last in ("active", "error"):
-                return last
-        time.sleep(1.0)
-    return last
-
-
 def deployment_error(c, deploy_response):
     deployment_id = (deploy_response or {}).get("deployment_id") if isinstance(deploy_response, dict) else None
     if not deployment_id:
@@ -93,9 +78,7 @@ def main():
     fid = None
     try:
         section("create node function")
-        body = {"name": NAME, "description": "deploy+invoke e2e", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": NAME, "runtime": "node", "entrypoint": "handler.js"}
         code, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("create -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None
@@ -106,13 +89,11 @@ def main():
         section("deploy inline")
         dep_body = {"code": HANDLER_JS, "filename": "handler.js"}
         dc, dep = c.req("POST", f"/api/v1/functions/{fid}/deploy-inline", dep_body, expect=range(200, 599))
-        # Async path returns 202 {deployment_id, status:"queued"}; the legacy
-        # synchronous fallback returns 200 {status:"deployed"}. Both are valid.
-        check("deploy-inline accepted (200/202)", dc in (200, 202), f"status {dc}: {str(dep)[:200]}")
+        check("deploy-inline accepted (202)", dc == 202, f"status {dc}: {str(dep)[:200]}")
         deployment_id = (dep or {}).get("deployment_id") if isinstance(dep, dict) else None
 
         section("wait for build to reach active")
-        status = wait_active(c, fid, timeout=60)
+        status = c.install_build(fid, dep)
         if status != "active":
             # Build never went active. Most likely no nsjail/nested sandbox in
             # this environment — skip the whole module per the suite contract.
@@ -215,11 +196,7 @@ def main():
                   str([e.get("status") for e in execs])[:160])
 
         section("python deploy + real sandbox invoke")
-        py_body = {
-            "name": PYTHON_NAME, "description": "python engine e2e", "runtime": "python",
-            "entrypoint": "handler.py", "timeout_ms": 30000, "memory_mb": 128,
-            "cpus": 1, "network_mode": "none", "auth_mode": "none",
-        }
+        py_body = {"name": PYTHON_NAME, "runtime": "python", "entrypoint": "handler.py"}
         pyc, py_created = c.req("POST", "/api/v1/functions", py_body, expect=range(200, 599))
         check("create python -> 2xx", 200 <= pyc < 300, f"status {pyc}: {str(py_created)[:160]}")
         pyfid = (py_created or {}).get("id") if isinstance(py_created, dict) else None
@@ -238,7 +215,7 @@ def handler(event):
                 {"code": py_code, "filename": "handler.py"}, expect=range(200, 599),
             )
             check("python deploy accepted", pdc in (200, 202), f"status {pdc}: {str(pdep)[:160]}")
-            py_status = wait_active(c, pyfid, timeout=60)
+            py_status = c.install_build(pyfid, pdep)
             check("python status == active", py_status == "active", str(py_status))
             if py_status == "active":
                 pic, pib = c.req("POST", f"/fn/{pyfid}", {"name": "Orva"}, expect=range(200, 599))
@@ -265,8 +242,8 @@ def handler(event):
 
         section("TypeScript requires its compiler configuration")
         tsc, tsfn = c.req("POST", "/api/v1/functions",
-                           {"name": TYPESCRIPT_NAME, "runtime": "node", "entrypoint": "handler.ts",
-                            "memory_mb": 128, "network_mode": "none"}, expect=range(200, 599))
+                            {"name": TYPESCRIPT_NAME, "runtime": "node", "entrypoint": "handler.ts"},
+                            expect=range(200, 599))
         tsfid = (tsfn or {}).get("id") if isinstance(tsfn, dict) else None
         check("TypeScript function created", tsc in (200, 201) and bool(tsfid))
         if tsfid:
@@ -294,25 +271,23 @@ def handler(event):
         dep_fid = None
         try:
             dcode, dfn = c.req("POST", "/api/v1/functions",
-                               {"name": f"{NAME}-deps", "runtime": "node", "memory_mb": 256},
+                               {"name": f"{NAME}-deps", "runtime": "node"},
                                expect=range(200, 599))
             dep_fid = (dfn or {}).get("id") if isinstance(dfn, dict) else None
             check("deps function created", dcode in (200, 201) and bool(dep_fid), f"status {dcode}")
             if dep_fid:
                 # semver installs a node_modules/.bin symlink, which is the
                 # operation glibc routes through symlinkat on aarch64.
-                ddc, ddep = c.req(
-                    "POST", f"/api/v1/functions/{dep_fid}/deploy-inline",
-                    {"code": ('const s = require("semver");\n'
-                              'exports.handler = async () => ({statusCode: 200,'
-                              ' headers: {"Content-Type": "application/json"},'
-                              ' body: JSON.stringify({valid: s.valid("1.2.3")})});\n'),
-                     "filename": "handler.js",
-                     "dependencies": '{"name":"e2e-deps","version":"1.0.0",'
-                                     '"dependencies":{"semver":"7.6.3"}}'},
-                    expect=range(200, 599))
+                ddc, ddep = c.deploy_archive(dep_fid, {
+                    "handler.js": b'const s = require("semver");\n'
+                                  b'exports.handler = async () => ({statusCode: 200,'
+                                  b' headers: {"Content-Type": "application/json"},'
+                                  b' body: JSON.stringify({valid: s.valid("1.2.3")})});\n',
+                    "package.json": b'{"name":"e2e-deps","version":"1.0.0",'
+                                    b'"dependencies":{"semver":"7.6.3"}}',
+                }, expect=range(200, 599))
                 check("deps deploy accepted", ddc in (200, 202), f"status {ddc}: {str(ddep)[:200]}")
-                dstat = wait_active(c, dep_fid, timeout=180)
+                dstat = c.install_build(dep_fid, ddep, timeout=180)
                 check("jailed npm install succeeded", dstat == "active",
                       f"final status={dstat!r}; {deployment_error(c, ddep) if dstat != 'active' else ''}")
                 if dstat == "active":
@@ -333,25 +308,23 @@ def handler(event):
         pdep_fid = None
         try:
             pcode2, pfn2 = c.req("POST", "/api/v1/functions",
-                                 {"name": f"{PYTHON_NAME}-deps", "runtime": "python", "memory_mb": 256},
+                                 {"name": f"{PYTHON_NAME}-deps", "runtime": "python"},
                                  expect=range(200, 599))
             pdep_fid = (pfn2 or {}).get("id") if isinstance(pfn2, dict) else None
             check("python deps function created", pcode2 in (200, 201) and bool(pdep_fid), f"status {pcode2}")
             if pdep_fid:
                 # urllib3 ships a py3-none-any wheel, so this asserts the build
                 # jail rather than wheel-platform resolution.
-                pdc2, pdep2 = c.req(
-                    "POST", f"/api/v1/functions/{pdep_fid}/deploy-inline",
-                    {"code": ('import json, urllib3\n'
-                              'def handler(event, context):\n'
-                              '    return {"statusCode": 200,'
-                              ' "headers": {"Content-Type": "application/json"},'
-                              ' "body": json.dumps({"v": urllib3.__version__})}\n'),
-                     "filename": "handler.py",
-                     "dependencies": "urllib3==2.2.3\n"},
-                    expect=range(200, 599))
+                pdc2, pdep2 = c.deploy_archive(pdep_fid, {
+                    "handler.py": b'import json, urllib3\n'
+                                  b'def handler(event, context):\n'
+                                  b'    return {"statusCode": 200,'
+                                  b' "headers": {"Content-Type": "application/json"},'
+                                  b' "body": json.dumps({"v": urllib3.__version__})}\n',
+                    "requirements.txt": b"urllib3==2.2.3\n",
+                }, expect=range(200, 599))
                 check("python deps deploy accepted", pdc2 in (200, 202), f"status {pdc2}: {str(pdep2)[:200]}")
-                pstat2 = wait_active(c, pdep_fid, timeout=180)
+                pstat2 = c.install_build(pdep_fid, pdep2, timeout=180)
                 check("jailed pip install succeeded", pstat2 == "active",
                       f"final status={pstat2!r}; {deployment_error(c, pdep2) if pstat2 != 'active' else ''}")
                 if pstat2 == "active":

@@ -86,13 +86,13 @@ func TestDockerfileShipsTheSDKUnderItsRealNames(t *testing.T) {
 		copied := map[string]string{} // in-image path -> source basename
 		for _, line := range lines {
 			f := strings.Fields(line)
-			if len(f) != 3 || f[0] != "COPY" {
+			if len(f) != 4 || f[0] != "COPY" || !strings.HasPrefix(f[2], "backend/runtimes/"+rt+"/") {
 				continue
 			}
-			if !strings.HasPrefix(f[1], "backend/runtimes/"+rt+"/") {
-				continue
+			if f[1] != "--chmod=0644" {
+				t.Errorf("%s: %s must be copied with mode 0644 for sealing", rt, f[3])
 			}
-			copied[f[2]] = path.Base(f[1])
+			copied[f[3]] = path.Base(f[2])
 		}
 		for _, name := range files {
 			dst := "/" + sdkDestDir[rt] + "/" + name

@@ -14,18 +14,34 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
+### Breaking
+
+- `orva serve` is managed-only. For existing installations, stop the old
+  version and follow offline managed enrollment before starting the new
+  daemon. `ORVA_SERVING_MODE` is no longer read. Fresh installs provision
+  managed state on first boot and use dashboard onboarding.
+
 ### Fixed
 
 - Managed enrollment retains egress mode and managed workers use the compiled
   firewall policy.
 - Managed serving honors browser origin, proxy and session settings, and serves
   the OAuth discovery, consent, issuance and refresh endpoints used by MCP clients.
+- Default uninstall preserves the host witness with retained data so a reinstall
+  can still open the sealed stores. `--purge` removes both.
+- Managed serving uses the normal CPU-scaled invocation limit, so the
+  eight-hop function call limit is reachable without exhausting host slots.
+- Docker recreation on the same boot can recover after the old cgroup path
+  disappears, when the witness authenticates the old path and host mount.
 
 ### Upgrade notes
 
 - Remove `ORVA_MANAGED_NODE_GENERATION` and `ORVA_MANAGED_PYTHON_GENERATION`
   from the service configuration. The daemon always uses recorded sealed
   runtime generations or seals a trusted installed runtime when one is missing.
+- Remove `ORVA_MAX_BODY_BYTES` and `ORVA_SECCOMP_POLICY`. The managed server
+  already uses a fixed HTTP body cap and runtime-specific worker seccomp with
+  per-function egress syscall allowances.
 
 ## v2026.11.30
 
