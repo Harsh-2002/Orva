@@ -499,7 +499,6 @@ func TestManagedEnrollProcessKill(t *testing.T) {
 			if published {
 				// Completion control: the apply must end in a layout the managed
 				// path serves, otherwise the boundary cases prove nothing.
-				t.Setenv(servingmode.Env, servingmode.Managed)
 				lock, err := servingmode.Acquire(dir)
 				enrollmentMust(t, err)
 				defer lock.Close()
@@ -556,10 +555,7 @@ func TestManagedEnrollProcessKill(t *testing.T) {
 				return
 			}
 
-			// Both serving paths must refuse. runServe takes the legacy path while
-			// no marker exists, and the intent — or, once it is cleared, the orva.db
-			// tombstone — closes it. The managed path shares this Acquire/OpenData
-			// gate, so one process-level check plus one library check covers both.
+			// Neither startup nor offline layout inspection may open interrupted enrollment.
 			serve := exec.Command(bin, "-test.run=^TestManagedEnrollServeExitHelper$", "-test.timeout=2m")
 			serve.Env = append(append([]string{}, env...), enrollServeChildEnv+"=1", "ORVA_DATA_DIR="+dir)
 			serve.Dir = t.TempDir()
@@ -568,7 +564,7 @@ func TestManagedEnrollProcessKill(t *testing.T) {
 				enrollmentChildOutput(t, serveOut)
 				t.Fatalf("serve exited %v, want %d", serveErr, exitConfig)
 			}
-			if !strings.Contains(string(serveOut), "refusing legacy startup") || !strings.Contains(string(serveOut), intentRefusal) {
+			if !strings.Contains(string(serveOut), intentRefusal) {
 				enrollmentChildOutput(t, serveOut)
 				t.Fatal("serve did not report the enrollment intent refusal")
 			}

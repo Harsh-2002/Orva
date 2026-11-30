@@ -14,6 +14,13 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
+### Breaking
+
+- `orva serve` is managed-only. For existing installations, stop the old
+  version and follow offline managed enrollment before starting the new
+  daemon. `ORVA_SERVING_MODE` is no longer read. Fresh installs provision
+  managed state on first boot and use dashboard onboarding.
+
 ### Fixed
 
 - Managed enrollment retains egress mode and managed workers use the compiled

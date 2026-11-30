@@ -1,10 +1,10 @@
 # Production deployment notes
 
-## Opt-in managed daemon (supervised setups only)
+## Managed serving
 
-The daemon selects managed serving only from `.orva-serving-mode`, under the
-same outer lock as legacy serving. It requires an exclusive, verified sealed
-Owner and matching database. Startup does not enroll legacy functions. Use the
+The daemon provisions fresh data under the layout lock and requires an
+exclusive, verified sealed Owner and matching database for existing data.
+Startup refuses old layouts without opening their database. Use the
 separate [offline enrollment procedure](OPERATIONS.md#offline-legacy-enrollment)
 to convert an existing instance. For managed [portable restore](OPERATIONS.md#managed-mode-portable-recovery),
 independently provision the destination witness, rootfs trees, adapters and
@@ -38,13 +38,9 @@ Managed custom routes do not carry public exposure across restore. To re-expose
 a retained mapping, use fresh inspection and the managed REST CAS upsert after
 the restore; do not use the legacy route writer.
 
-Only the managed boot path uses `workloadrecovery` and the managed scheduler.
-The normal migration path and public legacy restore routes remain separate.
-For legacy restore input and destination requirements, see
-[Backup and restore](OPERATIONS.md#backup-and-restore).
-Legacy archive promotion happens before the HTTP listener starts. Allow time
-for it in startup health checks and stop automatic restart loops on exit 78
-before inspecting recovery state.
+Complete any pending legacy restore with the previous version before
+enrollment. Stop automatic restart loops on exit 78 before inspecting
+recovery state.
 See [fresh provisioning and shutdown](OPERATIONS.md#fresh-managed-provisioning).
 See [the opt-in recovery contract](../backend/internal/workloadrecovery/README.md).
 

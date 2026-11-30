@@ -107,18 +107,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates tini curl libprotobuf32 libnl-route-3-200 libcap2-bin \
       iproute2 \
     && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/locale \
-    && mkdir -p /var/lib/orva/functions
+    && mkdir -p /var/lib/orva/functions \
+    && install -d -m 0700 /var/lib/orva-host
 
 COPY --from=nsjail /nsjail/nsjail /usr/local/bin/nsjail
-# /usr/local/bin/orva is dual-purpose: `orva serve` is the daemon (CMD below),
-# every other subcommand is the standalone CLI. `docker exec orva orva …`
-# uses the same binary; the entrypoint pre-writes ~/.orva/config.yaml so
-# common commands work without re-passing --endpoint / --api-key.
+# The binary serves both the daemon and its CLI.
 COPY --from=go /out/orva /usr/local/bin/orva
-COPY --from=rootfs-node   / /opt/orva/rootfs/node/
+COPY --chown=0:0 --from=rootfs-node / /opt/orva/rootfs/node/
 # Overwrite the unstripped copy with the stripped one from the throwaway stage.
 COPY --from=node-strip    /usr/local/bin/node /opt/orva/rootfs/node/usr/local/bin/node
-COPY --from=rootfs-python / /opt/orva/rootfs/python/
+COPY --chown=0:0 --from=rootfs-python / /opt/orva/rootfs/python/
 COPY scripts/entrypoint.sh /usr/local/bin/orva-entrypoint
 COPY scripts/rootfs-sync.sh /usr/local/bin/orva-rootfs-sync
 RUN chmod +x /usr/local/bin/orva-entrypoint && chmod 0644 /usr/local/bin/orva-rootfs-sync
@@ -127,6 +125,7 @@ WORKDIR /var/lib/orva
 EXPOSE 8443
 
 ENV ORVA_DATA_DIR=/var/lib/orva
+VOLUME ["/var/lib/orva-host"]
 # Only the publishing pipeline knows the reference this image is pushed under;
 # unset (any local build) makes /system/health report no image, not a wrong one.
 ENV ORVA_IMAGE=${IMAGE_REF}

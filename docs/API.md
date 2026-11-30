@@ -2,12 +2,11 @@
 
 ## Managed server
 
-On Linux, `orva serve` selects this composition from the durable managed mode
-record. It mounts managed handlers without falling back to legacy mutation routes.
+On Linux, `orva serve` always mounts this composition. Convert data from a
+previous release using the offline enrollment command before serving it.
 `GET /api/v1/iam/capabilities` requires `read`. It returns `{"managed":true}` on
-this composition and `{"managed":false}` in default serving, with
-`Cache-Control: no-store`. Older default servers may return 404. The mode
-response neither grants IAM permissions nor enables managed routes.
+this server, with `Cache-Control: no-store`. It neither grants IAM permissions
+nor enables routes.
 
 - `POST /api/v1/functions` (also `/api/v1/iam/functions`) accepts `name`,
   `runtime` (`node` or `python`) and optional `entrypoint`. The route requires `write`; creation also
@@ -18,7 +17,7 @@ response neither grants IAM permissions nor enables managed routes.
   and `admin`. It returns `200` with `artifact` and
   `review_required:true`. Installation does not review or grant authority.
 - Function permissions, named policies, configuration, and pause/resume
-  use the managed contracts below. The opt-in MCP catalog excludes the legacy
+  use the managed contracts below. The MCP catalog excludes the legacy
   mutation and invoke tools; Managed Chat uses that same tool registry. Operator
   surfaces shared with the normal server are listed under "Managed operator
   surfaces" below.

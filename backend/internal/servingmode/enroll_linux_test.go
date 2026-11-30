@@ -10,7 +10,6 @@ import (
 func TestEnrollmentFaultsAndPublication(t *testing.T) {
 	for _, fault := range []string{"intent", "source_archived", "staged", "exchanged", "tombstone", "relocated", "intent_removed", ""} {
 		t.Run("stop_"+fault, func(t *testing.T) {
-			t.Setenv(Env, Legacy)
 			root := t.TempDir()
 			db := filepath.Join(root, dbName)
 			source := filepath.Join(root, "functions")
@@ -66,7 +65,6 @@ func TestEnrollmentFaultsAndPublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer lock.Close()
-			t.Setenv(Env, Managed)
 			record, dir, err := lock.OpenData()
 			if fault == "" {
 				if err != nil || record != e.Record() {

@@ -1,6 +1,6 @@
 # Operations runbook
 
-The opt-in managed server binds its SQLite database to the sealed Owner
+The server binds its SQLite database to the sealed Owner
 instance. It refuses databases with existing unbound workloads before
 migration. In-place managed restores retain the sealed stores and validate
 the archive's binding before replacing the installed database. Replace
@@ -10,14 +10,12 @@ remove the recovery marker to force serving.
 ## Serving startup exits 78
 
 Read the startup log before retrying. The daemon and recovery coordinator
-take the same exclusive lock in the outer data directory. Legacy serving
-follows symlinked directory paths and allows group-writable directories.
-Managed startup and offline relocation require a service-owned outer
+take the same exclusive lock in the outer data directory. Startup and offline
+relocation require a service-owned outer
 directory with no symlinked components or group/world write access.
 
-Legacy `orva serve` requires no `.orva-serving-mode` entry and
-`ORVA_SERVING_MODE` unset or exactly `legacy`. A malformed mode marker causes
-refusal, not legacy fallback. Managed mode stores SQLite under `managed/orva.db` and
+`orva serve` refuses existing unenrolled data and malformed control records.
+It stores SQLite under `managed/orva.db` and
 keeps an empty mode-0500 directory
 at `orva.db` so older binaries cannot open the original path. Do not remove
 the tombstone, edit the marker, or point a legacy binary at `managed/`.
@@ -45,11 +43,10 @@ rule editing.
    modern legacy daemon leaves the lock file the command needs; if it is
    absent, first finish a normal legacy startup and clean shutdown using the
    current, lock-aware binary. Recover any rollback journal in legacy mode.
-2. Prepare the same [host cgroup delegation and witness](DEPLOYMENT.md#opt-in-managed-daemon-supervised-setups-only)
+2. Prepare the same [host cgroup delegation and witness](DEPLOYMENT.md#managed-serving)
    as for managed serving. Provision the witness once with
    `orva setup --managed-witness PATH` if absent. Do **not** run
-   `setup --managed-layout provision` on the legacy instance. Keep
-   `ORVA_SERVING_MODE` unset, or set it to `legacy` for the enrollment commands.
+   `setup --managed-layout provision` on the old instance.
    If launching from an existing `orva.daemon` leaf, explicitly set
    `ORVA_MANAGED_WORKLOAD_PARENT` to its sibling `orva.workers`.
 3. Run `orva managed enroll --dry-run --plan /safe/path/orva-enrollment.json`.
@@ -76,7 +73,7 @@ rule editing.
    links in `/etc/alternatives` from slim Debian runtimes; the installed tree
    stays unchanged. Drift requires a new dry run, not an edited plan.
 5. After successful publication, start `orva serve` from the same delegated
-   service layout. If `ORVA_SERVING_MODE` is set, change it to `managed`.
+   service layout.
    Current enrolled deployments are reconstructed from sealed artifacts;
    policy and standing work start without imported grants. Explicitly excluded
    functions are inactive. Reconfigure legacy exposures and review standing
@@ -95,7 +92,7 @@ by deleting or editing marker files.
 
 Stop existing daemons and use a new data directory with no legacy workload,
 database, keys or restore residue. Prepare the [cgroup delegation and
-witness location](DEPLOYMENT.md#opt-in-managed-daemon-supervised-setups-only).
+witness location](DEPLOYMENT.md#managed-serving).
 Run these explicitly as the daemon user, with the same `ORVA_DATA_DIR` and
 managed environment that the daemon will use:
 
@@ -109,32 +106,20 @@ managed environment that the daemon will use:
    Use the verified release installer or image artifacts; ordinary
    `orva setup` can install the matching adapters into pre-positioned trees.
    Do not use source trees writable by other users. Stop all writers to
-   those trees before importing them. Then run `orva setup --managed-layout
-   provision` to publish provisioning intent; the layout command does not
-   itself install rootfs trees.
-3. From the prepared cgroup, run `orva serve`. In provisioning mode it creates
-   the Owner only if the three private roots are empty, then exits without
-   opening a database or listener.
-4. From either the same service's replacement cgroup or the retained
-   `orva.daemon` leaf (with explicit `ORVA_MANAGED_WORKLOAD_PARENT`), run
-   `orva setup --managed-layout publish`. It verifies and closes the exact
-   Owner before explicitly publishing managed mode. If you set
-   `ORVA_SERVING_MODE`, update it from `provisioning` to `managed` only after
-   publication; leaving it unset is simpler.
-5. Run `orva serve` again in that service layout. Before opening the listener,
-   it checks and seals each installed language without a recorded selection or
-   explicit generation override. It commits each validated seal in the managed
+   those trees before importing them.
+3. Run `orva serve` in the prepared cgroup. It provisions and publishes the
+   exact Owner under the data-directory lock. Before opening the listener, it
+   checks and seals each installed language without a recorded selection.
+   It commits each validated seal in the managed
    database before trying the next language, so a failure in the second language
    leaves the first recorded. A retry after sealing but before that language's
    commit can reuse a verified seal that exactly matches the installed tree.
    Later starts check the interpreter and adapter in each selected generation
-   (recorded default or explicit override), not in the mutable installed tree.
+   rather than reading the mutable installed tree.
 
 If a selected generation is not in the bound runtime store, startup refuses
 and names its language and generation. It does not clear the record or seal a
-replacement, even if an installed tree is available. An explicit override
-must name an already-sealed, usable generation for that language and does not
-change the recorded default. Do not edit SQLite or delete sealed stores or the
+replacement, even if an installed tree is available. Do not edit SQLite or delete sealed stores or the
 Owner to try to repair a missing generation.
 
 If neither language has a usable generation and neither tree is installed
@@ -837,7 +822,7 @@ Owner records, cgroup epochs, runtime rootfs trees or witness are exported.
 
 On the destination, stop all Orva writers and prepare a fresh, service-owned
 instance directory with locally installed Node/Python rootfs trees, current
-adapters, nsjail, and [delegated cgroups](DEPLOYMENT.md#opt-in-managed-daemon-supervised-setups-only).
+adapters, nsjail, and [delegated cgroups](DEPLOYMENT.md#managed-serving).
 Independently provision B's external witness. Run as the daemon user and set
 its location in the service environment if using a non-default path:
 
@@ -872,14 +857,14 @@ reduce drift. Historical deployment rows remain for inspection,
 but their old sealed outputs are unavailable on B. Explicitly excluded
 enrollment entries remain inactive and their legacy source is not carried.
 
-Managed mode is published last. Start the daemon with `ORVA_SERVING_MODE`
-unset or set to `managed`. Direct invocation of previously active functions
+Managed state is published last. Start the daemon after restore completes.
+Direct invocation of previously active functions
 can run, but all policies require fresh review; protected SDK and standing
 work is denied, and custom routes and inbound webhooks are unpublished.
 Review policy, jobs, cron and exposures separately before re-enabling them.
 If confirmation was interrupted, preserve the archive and destination
-evidence, including the staging directory, intent or tombstone. Both boot
-paths refuse an incomplete layout with exit 78. Do not edit or remove control
+evidence, including the staging directory, intent or tombstone. Startup
+refuses an incomplete layout with exit 78. Do not edit or remove control
 files to retry; use a separate fresh destination for a new restore attempt.
 
 To replay on A with the same witness, Owner and sealed outputs still present,

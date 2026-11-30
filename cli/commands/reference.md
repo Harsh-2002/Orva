@@ -1,14 +1,13 @@
 # Orva — Documentation
 
-> On Linux, `orva serve` selects the managed server from a durable mode record;
-> legacy instances stay legacy.
-> Authenticated `GET /api/v1/iam/capabilities` reports `managed: true` or
-> `managed: false`; older default servers may return 404.
+> `orva serve` uses managed serving. Existing data from previous releases must
+> be enrolled offline before startup. Authenticated `GET /api/v1/iam/capabilities`
+> reports `managed: true`.
 > Managed serving exposes
 > fresh unbound creation at `POST /api/v1/iam/functions`, and exact Factory
 > installation at `POST /api/v1/deployments/{id}/install`. The managed
 > MCP/Chat tool `install_managed_deployment` does not review or approve policy.
-> Normal routes and tool catalogs remain unchanged. See `docs/API.md`.
+> See `docs/API.md` for route and tool details.
 > On this composition, a configuration write leaves the function inactive
 > until explicit installation. After a same-boot restart, use the exact
 > current deployment ID to install the pending sealed pair, then review policy.

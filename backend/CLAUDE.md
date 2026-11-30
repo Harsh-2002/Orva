@@ -1,11 +1,9 @@
 # Backend
 
-`orva serve` selects the opt-in `server.StartManaged` composition only from
-durable managed mode. The boot caller holds the outer flock across Owner
+`orva serve` uses `server.StartManaged` exclusively. It provisions fresh
+data or requires offline enrollment for a previous installation. The boot caller holds the outer flock across Owner
 recovery, managed SQLite and shutdown. It starts the managed scheduler before
 the listener and drains HTTP, stops the instance, then fences/closes the Owner.
-Legacy serve still follows directory aliases and requires an absent mode file
-and no root SQLite tombstone. The default installer doesn't enable managed mode.
 After layout publication, managed serve seals bounded, trusted installed trees
 for languages without a recorded generation or override. It commits each
 validated seal to `workload_enrollment_runtimes` before trying the next language.

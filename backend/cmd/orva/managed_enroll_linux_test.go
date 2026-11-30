@@ -124,7 +124,6 @@ func enrollmentMust(t *testing.T, err error) {
 
 func enrollmentFixture(t *testing.T, wal bool) (string, string, string, string) {
 	t.Helper()
-	t.Setenv(servingmode.Env, servingmode.Legacy)
 	dir := t.TempDir()
 	lock, err := servingmode.AcquireLegacy(dir)
 	enrollmentMust(t, err)

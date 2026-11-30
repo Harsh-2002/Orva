@@ -28,3 +28,9 @@ which.sl1.gz /usr/share/man/sl/man1/which.debianutils.1.gz
 which.it1.gz /usr/share/man/it/man1/which.debianutils.1.gz
 which.fr1.gz /usr/share/man/fr/man1/which.debianutils.1.gz
 EOF
+
+# Runtime roots are read-only; only the two empty scratch mountpoints keep
+# their sticky, writable modes.
+find "$root" -xdev \( -type d -o -type f \) -perm /022 \
+    ! -path "${root%/}/tmp" ! -path "${root%/}/var/tmp" \
+    -exec chmod go-w {} +

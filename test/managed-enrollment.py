@@ -103,23 +103,25 @@ def tree_hash(data):
 def main():
     assert os.environ.get("ORVA_ENROLL_VM_TEST") == "disposable-vm"
     binary = str(Path(os.environ["ORVA_ENROLL_BINARY"]).resolve())
+    legacy_binary = str(Path(os.environ["ORVA_ENROLL_LEGACY_BINARY"]).resolve())
     budget = Path(os.environ["ORVA_ENROLL_BUDGET"])
     data = Path(os.environ["ORVA_ENROLL_DATA"]).resolve()
     scratch = data.parent
     witness = scratch / "witness-host" / "witness"
-    env = {**os.environ, "ORVA_DATA_DIR": str(data), "ORVA_SERVING_MODE": "legacy",
+    env = {**os.environ, "ORVA_DATA_DIR": str(data),
            "ORVA_HOST": "127.0.0.1", "ORVA_PORT": "18443",
            "ORVA_MANAGED_WITNESS_PATH": str(witness),
            "ORVA_MANAGED_WORKLOAD_PARENT": str(budget / "orva.workers")}
     key = None
     dependency_cases = DEPENDENCIES if os.environ.get("ORVA_APPROVED_REGISTRIES") == "1" else {}
 
-    def run(*args, mode="legacy", group=None, expect=0, log=None, host=None):
-        argv = [binary, *args]
+    def run(*args, mode="managed", group=None, expect=0, log=None, host=None):
+        argv = [legacy_binary if mode == "legacy" else binary, *args]
         if group:
             argv = ["/bin/sh", "-ec", 'echo "$$" > "$1/cgroup.procs"; shift; exec "$@"',
                     "sh", str(group), *argv]
-        run_env = {**env, "ORVA_SERVING_MODE": mode, **(host or {})}
+        run_env = {**env, **(host or {})}
+        run_env.pop("ORVA_SERVING_MODE", None)
         if log:
             return subprocess.Popen(argv, env=run_env,
                                     stdout=log, stderr=log)
@@ -241,6 +243,9 @@ def main():
 
     plan = scratch / "plan.json"
     before = tree_hash(data)
+    refused = run("serve", group=budget / "orva.daemon", expect=78)
+    assert b"offline managed enrollment" in refused.stdout + refused.stderr
+    assert tree_hash(data) == before
     result = run("managed", "enroll", "--dry-run", "--plan", str(plan))
     assert result.stdout == plan.read_bytes() and tree_hash(data) == before
     report = json.loads(result.stdout)
@@ -255,7 +260,7 @@ def main():
     assert (data / "orva.db").is_dir()
     archive, = data.glob("legacy-functions.enrolled-*")
     assert (archive / owners["node"] / "versions" / old_hash / "handler.js").is_file()
-    run("serve", group=budget / "orva.daemon", expect=78)
+    run("serve", mode="legacy", group=budget / "orva.daemon", expect=78)
     print("dry run left the entire legacy tree unchanged; apply preserved history; legacy serve exited 78", flush=True)
 
     with (scratch / "managed.private.log").open("wb") as log:

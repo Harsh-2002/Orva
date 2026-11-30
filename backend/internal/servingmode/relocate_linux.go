@@ -43,7 +43,7 @@ func (l *Lock) BeginProvisioning() error {
 }
 
 func (l *Lock) checkFreshLayout() error {
-	for _, name := range []string{dbName, "orva.db-wal", "orva.db-shm", "orva.db-journal", Managed, ".master.key", ".admin-key", ".workload-recovery"} {
+	for _, name := range []string{dbName, "orva.db-wal", "orva.db-shm", "orva.db-journal", Managed, ".master.key", ".admin-key", ".workload-recovery", LegacyRestoreIntentName} {
 		st, err := statAt(int(l.root.Fd()), name)
 		if err != nil {
 			return err

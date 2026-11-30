@@ -151,9 +151,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 	}
 	inPlace("--managed-witness", witness)
 	inPlace("--data-dir", data, "--skip-rootfs", "--skip-nsjail")
-	inPlace("--managed-layout", "provision")
-	t.Setenv(servingmode.Env, servingmode.Provisioning)
-	mustManagedBoot(t, start(budget, "serve").Wait())
 	assertExit := func(cmd *exec.Cmd, want int) {
 		t.Helper()
 		var status *exec.ExitError
@@ -162,10 +159,7 @@ func TestManagedDaemonKernel(t *testing.T) {
 		}
 	}
 	daemonLeaf := filepath.Join(budget, "orva.daemon")
-	assertExit(start(daemonLeaf, "serve"), exitConfig) // Nonempty roots cannot be provisioned anew.
-	mustManagedBoot(t, start(daemonLeaf, "--managed-layout publish").Wait())
-	t.Setenv(servingmode.Env, servingmode.Managed)
-	assertExit(start(daemonLeaf, "serve"), exitConfig) // Neither installed nor sealed.
+	assertExit(start(budget, "serve"), exitConfig) // Neither installed nor sealed.
 	realRootfs := os.Getenv("ORVA_MANAGED_BOOT_ROOTFS")
 	for lang, bin := range map[string]string{"node": "node", "python": "python3"} {
 		target := filepath.Join(data, "rootfs", lang)

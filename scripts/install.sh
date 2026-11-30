@@ -916,6 +916,14 @@ create_user() {
     fi
     cu_group=$(id -gn "$SERVICE_USER" 2>/dev/null || echo "$SERVICE_USER")
     install -d -o "$SERVICE_USER" -g "$cu_group" "$DATA_DIR" "$DATA_DIR/functions" "$DATA_DIR/rootfs"
+    witness=/etc/orva/host-witness/witness
+    if [ ! -e "$witness" ] && [ ! -L "$witness" ] &&
+       [ ! -e "$DATA_DIR/.orva-serving-mode" ] && [ ! -L "$DATA_DIR/.orva-serving-mode" ] &&
+       [ ! -e "$DATA_DIR/orva.db" ] && [ ! -L "$DATA_DIR/orva.db" ]; then
+        install -d -m 0700 -o "$SERVICE_USER" -g "$cu_group" "$(dirname "$witness")"
+        run_as_service_user "$PREFIX/bin/orva" setup --data-dir "$DATA_DIR" --managed-witness "$witness" \
+            || die "could not provision the host witness"
+    fi
 }
 
 write_service_files() {
@@ -1208,6 +1216,7 @@ ${wc_runtime}
       - /dev/net/tun:/dev/net/tun
     volumes:
       - orva-data:/var/lib/orva
+      - orva-host-witness:/var/lib/orva-host
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8443/api/v1/system/health"]
@@ -1218,6 +1227,8 @@ ${wc_runtime}
 volumes:
   orva-data:
     name: orva-data
+  orva-host-witness:
+    name: orva-host-witness
 EOF
     log "wrote $COMPOSE_DIR/docker-compose.yml (image: ghcr.io/harsh-2002/orva:latest, port: $PORT)"
 }
@@ -1407,8 +1418,7 @@ print_followup_bare() {
   Start / status:
     systemctl enable --now orva            # systemd
     rc-update add orva default && service orva start   # OpenRC
-  Admin key (first boot): cat $DATA_DIR/.admin-key
-  Then open http://<host>:$PORT  (front with TLS before exposing publicly).
+  Open http://<host>:$PORT to create the first administrator (front with TLS before exposing publicly).
   Uninstall: sh $PREFIX/share/orva/scripts/uninstall.sh
 EOF
 }
