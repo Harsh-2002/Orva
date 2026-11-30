@@ -150,7 +150,7 @@ class OrvaClient:
             time.sleep(0.2)
         return status
 
-    def configure_function(self, fid, **changes):
+    def configure_function(self, fid, *, environment=None, **changes):
         """Publish execution settings and explicitly install the successor."""
         base = f"/api/v1/functions/{fid}"
         fn = self.get(base)
@@ -163,7 +163,8 @@ class OrvaClient:
         state = self.get(config)
         self.req("PUT", config + "/settings", {
             "expected": state["expected"], "current_artifact": state["current_artifact"],
-            "settings": settings, "environment": fn.get("env_vars") or {},
+            "settings": settings, "environment": (fn.get("env_vars") or {})
+            if environment is None else environment,
         })
         self.post(config + "/install", {"expected": self.get(config)["expected"]})
 
