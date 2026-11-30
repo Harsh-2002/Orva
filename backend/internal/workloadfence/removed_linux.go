@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,8 +40,13 @@ func (budget *Budget) HostMountIdentity() (CgroupMountIdentity, error) {
 func (b *budgetState) hostMountIdentity() (CgroupMountIdentity, error) {
 	var stat unix.Stat_t
 	// A non-root cgroup exposes cgroup.events even when mounted as a subtree.
-	if b.servingParent == "" || !errors.Is(unix.Fstatat(int(b.objects[0].Fd()), "cgroup.events", &stat, unix.AT_SYMLINK_NOFOLLOW), syscall.ENOENT) {
+	if b.servingParent == "" {
 		return CgroupMountIdentity{}, ErrInvalid
+	}
+	if err := unix.Fstatat(int(b.objects[0].Fd()), "cgroup.events", &stat, unix.AT_SYMLINK_NOFOLLOW); err == nil {
+		return CgroupMountIdentity{}, fmt.Errorf("cgroup mount is a subtree: %w", ErrInvalid)
+	} else if !errors.Is(err, syscall.ENOENT) {
+		return CgroupMountIdentity{}, fmt.Errorf("inspect cgroup mount root: %w", err)
 	}
 	id := b.ids[0]
 	return CgroupMountIdentity{Device: id.Device, Inode: id.Inode}, nil

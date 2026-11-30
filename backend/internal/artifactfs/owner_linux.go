@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -227,20 +228,23 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 	if recovering {
 		s.disk, err = readOwnerRecord(filepath.Join(cfg.MetadataRoot, "owner.json"))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read owner record: %w", err)
 		}
 		if (s.disk.Host == nil) != (s.witness == nil) {
 			return nil, ErrIntegrity
 		}
 		if s.witness != nil {
 			if err := s.witness.verify(s.disk); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("authenticate owner record: %w", err)
 			}
 			last := s.disk.Epochs[len(s.disk.Epochs)-1]
 			changed := s.epochParent(last) != cfg.Parent
 			if changed || s.disk.Parent != cfg.Parent {
-				if _, err := cfg.Budget.HostMountIdentity(); err != nil || changed && last.Mount.Inode == 0 {
-					return nil, ErrIntegrity
+				if _, err := cfg.Budget.HostMountIdentity(); err != nil {
+					return nil, fmt.Errorf("verify replacement host cgroup mount: %w", err)
+				}
+				if changed && last.Mount.Inode == 0 {
+					return nil, fmt.Errorf("previous epoch has no authenticated host cgroup mount: %w", ErrIntegrity)
 				}
 			}
 		}
@@ -271,7 +275,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 		}
 		if retirement == nil && replay == nil {
 			if err := s.validateLayout(ctx); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("verify owner layout: %w", err)
 			}
 		}
 		s.code, err = openStore(cfg.CodeRoot, cfg.CodeLimits, false)
@@ -283,7 +287,7 @@ func openOwnerForBoot(ctx context.Context, cfg OwnerConfig, recovering, cold boo
 			return nil, err
 		}
 		if err := s.matchStoreRoots(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("verify owner store roots: %w", err)
 		}
 		if s.witness == nil && len(s.disk.Epochs) >= cfg.MaxEpochs {
 			return nil, ErrCapacity
