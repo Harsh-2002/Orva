@@ -135,11 +135,16 @@ exports.handler = async event => {
       try {
         result = await orva.invoke(q.target, q, {timeoutMs: 45000});
       } catch (e) {
-        if (e.status !== 507) throw e;
+        if (e.status !== 507) return {statusCode: 500, body: JSON.stringify({
+          depth, failure: {status: e.status, message: String(e.message)},
+        })};
         return {statusCode: 507, body: JSON.stringify({
           depths: [depth], nested_statuses: [], rejected_at: depth, error_status: e.status,
         })};
       }
+      if (!Array.isArray(result.body?.depths)) return {statusCode: 500, body: JSON.stringify({
+        depth, child: result.body, child_status: result.statusCode,
+      })};
       return {statusCode: result.statusCode, body: JSON.stringify({
         ...result.body, depths: [depth, ...result.body.depths],
         nested_statuses: [result.statusCode, ...result.body.nested_statuses],
@@ -227,9 +232,16 @@ def handler(event):
             result = orva.invoke(q['target'], q, timeout_ms=45000)
         except orva.OrvaError as exc:
             if exc.status != 507:
-                raise
+                return {'statusCode': 500, 'body': json.dumps({
+                    'depth': depth, 'failure': {'status': exc.status, 'message': str(exc)},
+                })}
             return {'statusCode': 507, 'body': json.dumps({
                 'depths': [depth], 'nested_statuses': [], 'rejected_at': depth, 'error_status': exc.status,
+            })}
+        child = result.get('body')
+        if not isinstance(child, dict) or not isinstance(child.get('depths'), list):
+            return {'statusCode': 500, 'body': json.dumps({
+                'depth': depth, 'child': child, 'child_status': result['statusCode'],
             })}
         return {'statusCode': result['statusCode'], 'body': json.dumps({
             **result['body'], 'depths': [depth, *result['body']['depths']],

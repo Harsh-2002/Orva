@@ -29,6 +29,8 @@ unreleased range, and the sections below as the record for everything before it.
   the OAuth discovery, consent, issuance and refresh endpoints used by MCP clients.
 - Default uninstall preserves the host witness with retained data so a reinstall
   can still open the sealed stores. `--purge` removes both.
+- Managed serving uses the normal CPU-scaled invocation limit, so the
+  eight-hop function call limit is reachable without exhausting host slots.
 
 ### Upgrade notes
 
