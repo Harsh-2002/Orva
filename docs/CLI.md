@@ -529,6 +529,7 @@ on a fresh host and the install boots up byte-faithful.
 ```bash
 # Download a snapshot. Default filename: orva-backup-<RFC3339>.tar.gz.
 orva backup download
+orva backup download /backups/orva.tar.gz
 orva backup download -f /backups/orva-$(date +%F).tar.gz
 
 # Restore. --yes is mandatory; the bare command refuses with a prompt.
@@ -542,6 +543,8 @@ only. With the **server binary** on a stopped destination, run
 `--confirm` to rebuild into a fresh local Owner. Add `--same-owner` only when
 replaying on the original instance with its sealed stores intact. See the
 [managed backup and restore runbook](OPERATIONS.md#managed-mode-portable-recovery).
+
+Supply either a positional download path or `--file`, not both.
 
 After accepting a pending restore, the server exits with status **70** so its supervisor
 (systemd / OpenRC / Docker with `restart: unless-stopped`) starts it again.
@@ -877,7 +880,7 @@ Every subcommand at a glance. Run `orva <cmd> --help` for full flags.
 | `orva functions list / get / create / update / delete / purge-cache` | Function lifecycle. `delete` waits for the server with no client timeout, since a function with a large history can take minutes; Ctrl-C stops waiting, not the delete, and re-running the command resumes one the server left `deleting`. `purge-cache` also works on managed servers and leaves the installed deployment intact. |
 | `orva deploy <path> [--follow]` | Build + deploy a function from a directory |
 | `orva invoke <name>` | Run a function once and print the response |
-| `orva logs <name> [--follow \| --exec-id]` | Execution history, live tail, or single-row drill-down |
+| `orva logs <name> [--follow \| --exec-id]` | Execution history, live tail, or single-row drill-down; an existing execution with no logs succeeds |
 | `orva deployments list / get / logs` | Deployment history + per-deploy build logs |
 | `orva rollback <fn> [id \| --code-hash]` | Roll back to a prior deployment |
 | `orva kv get / put / list / delete / incr / cas` | Per-function key/value store with optional TTL, atomic counters, and compare-and-swap |
