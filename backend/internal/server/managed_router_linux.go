@@ -55,6 +55,7 @@ type managedRouteDeps struct {
 	Metrics   *metrics.Metrics
 	StartTime time.Time
 	NsjailBin string
+	Security  config.SecurityConfig
 	// InvalidateKey evicts an API key hash from any authentication cache. The
 	// managed authenticator reads keys live, so the default is a no-op, but
 	// the REST and MCP key surfaces must share this one closure.
@@ -195,6 +196,7 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 			DeployIAM: publication, RequireDeployIAM: true, WorkloadLifecycle: publication,
 			AsyncEnabled: async != nil, AsyncIAM: async, CronEnabled: async != nil, CronIAM: async, History: history, Triggers: triggers,
 			Firewall: ops.Firewall, InvalidateKey: ops.invalidateKey()}
+		tools.AllowedOrigins = ops.Security.CORSOrigins
 		tools.PoolMgr, tools.NsjailBin, tools.Version = manager, ops.NsjailBin, version.Version
 		if invoke != nil {
 			// Channel tokens invoke only through this managed proxy and pool.
@@ -203,6 +205,7 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 			tools.ReplayExecution = managedReplayHandler(db, reg, manager, invoke, ops).Replay
 		}
 		mux.Handle("/mcp", mcp.NewHandler(tools))
+		mountOAuth(mux, db, ops.Security.SecureCookies)
 		if chat != nil {
 			chat(mux, tools)
 		}
@@ -223,7 +226,8 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 			gateRoute(mux, db, ops, "DELETE /api/v1/functions/{fn_id}/cron/{id}", managedWrite, cron.Delete)
 		}
 	}
-	return requestIDMiddleware(bodySizeMiddleware(managedMaxBodyBytes, managedActivityMiddleware(db, ops.Hub, dispatch))), nil
+	chain := requestIDMiddleware(bodySizeMiddleware(managedMaxBodyBytes, managedActivityMiddleware(db, ops.Hub, dispatch)))
+	return corsMiddleware(ops.Security.CORSOrigins, chain), nil
 }
 
 // mountManagedExecutions mounts execution history, captured requests and
@@ -293,8 +297,7 @@ func mountManagedObservability(mux *http.ServeMux, db *database.Database, reg *r
 
 // mountManagedAccess mounts API keys, OAuth connected applications, browser
 // sessions and agent channels. Keys and channels need admin, as on the legacy
-// router; revoking a grant or a session needs write. The OAuth authorization
-// server itself is not mounted: only existing grants can be listed and revoked.
+// router; revoking a grant or a session needs write.
 func mountManagedAccess(mux *http.ServeMux, db *database.Database, ops *managedRouteDeps) {
 	keys := &handlers.KeyHandler{DB: db, InvalidateKey: ops.invalidateKey()}
 	gateRoute(mux, db, ops, "POST /api/v1/keys", managedAdmin, keys.Create)

@@ -39,7 +39,9 @@
 > mounts executions (with replay through managed admission), traces, activity,
 > events, system, API-key, OAuth-app, session, channel and Chat routes at the same
 > permission tiers as the normal server, and accepts channel tokens at `/mcp`
-> as an invoke-only catalog dispatched through the managed pool. See
+> as an invoke-only catalog dispatched through the managed pool. OAuth discovery,
+> consent, issuance, refresh and revocation are available in managed serving.
+> See
 > `docs/API.md` "Managed operator surfaces".
 > Managed REST, MCP and Chat keep the legacy operator KV tiers: `read` for
 > `kv_get` and `kv_list`; `write` for `kv_put`, `kv_delete`, `kv_incr` and

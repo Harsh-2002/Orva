@@ -13,7 +13,6 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/firewall"
 	orvampc "github.com/Harsh-2002/Orva/backend/internal/mcp"
 	"github.com/Harsh-2002/Orva/backend/internal/metrics"
-	"github.com/Harsh-2002/Orva/backend/internal/oauth"
 	"github.com/Harsh-2002/Orva/backend/internal/pool"
 	"github.com/Harsh-2002/Orva/backend/internal/proxy"
 	"github.com/Harsh-2002/Orva/backend/internal/registry"
@@ -478,37 +477,10 @@ func (r *Router) setupRoutes() {
 	r.mux.HandleFunc("GET /api/v1/ai/settings", aiHandler.GetSettings)
 	r.mux.HandleFunc("PUT /api/v1/ai/settings", aiHandler.PutSettings)
 	r.mux.HandleFunc("PUT /api/v1/ai/selection", aiHandler.PutSelection)
-	// RFC 9728 §3.1 — clients MAY look up resource metadata at a path
-	// derived from the protected resource's URL. Serve the same
-	// document at both the bare and the /mcp-suffixed location so MCP
-	// SDKs that try the path-aware variant first don't get a 404.
-	r.mux.HandleFunc("GET /.well-known/oauth-protected-resource", orvampc.PRMHandler)
-	r.mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", orvampc.PRMHandler)
-	// RFC 8414 Authorization Server Metadata + OIDC discovery alias.
-	// Both URLs return the same RFC 8414 document; the OIDC variant
-	// adds subject_types_supported / id_token_signing_alg_values_supported
-	// so ChatGPT's discovery probe validates without a fallback round-trip.
-	r.mux.HandleFunc("GET /.well-known/oauth-authorization-server", handlers.OAuthAuthServerMetadataHandler)
-	r.mux.HandleFunc("GET /.well-known/oauth-authorization-server/mcp", handlers.OAuthAuthServerMetadataHandler)
-	r.mux.HandleFunc("GET /.well-known/openid-configuration", handlers.OpenIDConfigurationHandler)
-	r.mux.HandleFunc("GET /.well-known/openid-configuration/mcp", handlers.OpenIDConfigurationHandler)
-	// OAuth 2.1 endpoints — DCR (RFC 7591), authorize (consent SSR),
-	// token (authorization_code + refresh_token grants), revoke (RFC 7009).
-	// Lets claude.ai / ChatGPT add /mcp as a custom channel via OAuth
-	// without the operator pasting a bearer token.
 	// Process-wide: whether the proxy forwarding headers may decide the
 	// client identity every rate limiter buckets on.
 	urlhint.TrustProxyHeaders = r.cfg.Security.TrustedProxy
-
-	oauthHandler := &oauth.Handler{
-		DB:            r.db,
-		SecureCookies: r.cfg.Security.SecureCookies,
-	}
-	r.mux.HandleFunc("POST /register", oauthHandler.Register)
-	r.mux.HandleFunc("GET /oauth/authorize", oauthHandler.AuthorizeGET)
-	r.mux.HandleFunc("POST /oauth/authorize", oauthHandler.AuthorizePOST)
-	r.mux.HandleFunc("POST /oauth/token", oauthHandler.Token)
-	r.mux.HandleFunc("POST /oauth/revoke", oauthHandler.Revoke)
+	mountOAuth(r.mux, r.db, r.cfg.Security.SecureCookies)
 
 	// UI routes — serve the Vue SPA at /web/. No credentials are injected;
 	// the UI uses /auth/onboard + /auth/login to establish a session.

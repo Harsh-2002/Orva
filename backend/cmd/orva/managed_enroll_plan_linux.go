@@ -22,6 +22,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/artifactfs"
 	"github.com/Harsh-2002/Orva/backend/internal/backup"
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
+	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
 )
@@ -261,8 +262,8 @@ func (f *enrollmentFunction) inspect(ctx context.Context, dataDir, scratch strin
 		(f.Runtime == "python" && ext != ".py") {
 		f.reject("entrypoint is not a supported relative .js, .cjs, .mjs, .ts or .py file")
 	}
-	if f.network != "" && f.network != "none" {
-		f.reject("managed serving does not provision legacy egress")
+	if f.network != "" && !database.ValidNetworkMode(f.network) {
+		f.reject("unsupported invocation network mode")
 	}
 	var outDir string
 	if f.Reason == "" && f.TypeScript {

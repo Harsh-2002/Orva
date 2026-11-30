@@ -14,6 +14,7 @@ import (
 
 	"github.com/Harsh-2002/Orva/backend/internal/artifactfs"
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
+	"github.com/Harsh-2002/Orva/backend/internal/config"
 	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/firewall"
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
@@ -28,6 +29,7 @@ type ManagedOptions struct {
 	Output             builder.OutputConfig
 	RuntimeGenerations map[sandbox.Language]string
 	ChatGuard          firewall.Guard // Optional extra provider restriction.
+	Security           config.SecurityConfig
 	// RootfsDir holds the installed per-language runtime trees. When a
 	// language has no recorded generation yet, startup seals its tree into the
 	// runtime store and records the generation, so a fresh managed install can
@@ -77,7 +79,7 @@ func StartManaged(ctx context.Context, in ManagedOptions) (*ManagedInstance, err
 		}
 		service, err = newManagedServer(ctx, db, managedServerInput{
 			artifacts: in.Artifacts, output: in.Output, runtimeGenerations: runtimes,
-			dataDir: recovery.DataDir(), nsjail: in.NsjailBin, chatGuard: in.ChatGuard,
+			dataDir: recovery.DataDir(), nsjail: in.NsjailBin, chatGuard: in.ChatGuard, security: in.Security,
 		})
 		return err
 	})

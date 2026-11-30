@@ -12,6 +12,21 @@ the commit messages. Only the current release's tag exists — older tags are
 pruned with their releases — so use `git log <current-tag>..HEAD` for the
 unreleased range, and the sections below as the record for everything before it.
 
+## Unreleased
+
+### Fixed
+
+- Managed enrollment retains egress mode and managed workers use the compiled
+  firewall policy.
+- Managed serving honors browser origin, proxy and session settings, and serves
+  the OAuth discovery, consent, issuance and refresh endpoints used by MCP clients.
+
+### Upgrade notes
+
+- Remove `ORVA_MANAGED_NODE_GENERATION` and `ORVA_MANAGED_PYTHON_GENERATION`
+  from the service configuration. The daemon always uses recorded sealed
+  runtime generations or seals a trusted installed runtime when one is missing.
+
 ## v2026.11.30
 
 ### Breaking

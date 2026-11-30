@@ -125,10 +125,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 	_, port, err := net.SplitHostPort(addr)
 	mustManagedBoot(t, err)
 	t.Setenv("ORVA_PORT", port)
-	for _, key := range []string{managedNodeRuntimeEnv, managedPythonRuntimeEnv} {
-		t.Setenv(key, "")
-		mustManagedBoot(t, os.Unsetenv(key))
-	}
 	bin, err := os.Executable()
 	mustManagedBoot(t, err)
 	start := func(group, args string) *exec.Cmd {
@@ -336,9 +332,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 	t.Setenv(managedParentEnv, filepath.Join(budget, "wrong"))
 	assertExit(start(daemonLeaf, "serve"), exitConfig)
 	t.Setenv(managedParentEnv, parent)
-	t.Setenv(managedNodeRuntimeEnv, "not-a-sealed-generation")
-	assertExit(start(daemonLeaf, "serve"), exitConfig)
-	mustManagedBoot(t, os.Unsetenv(managedNodeRuntimeEnv))
 	occupied, err := net.Listen("tcp", addr)
 	mustManagedBoot(t, err)
 	assertExit(start(daemonLeaf, "serve"), exitConfig)

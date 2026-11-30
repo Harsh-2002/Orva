@@ -88,8 +88,8 @@ and replaces the complete settings together.
 | Egress / firewall | `GET/POST /api/v1/firewall/rules`, `PUT/DELETE /api/v1/firewall/rules/{rule_id}`, `GET /api/v1/firewall/status`, `POST /api/v1/firewall/resolve`, `GET/PUT /api/v1/firewall/dns` | admin |
 | Chat | `/api/v1/ai/*` (see [AI assistant](#ai-assistant)) | admin |
 
-The OAuth authorization server endpoints are not mounted: existing grants can
-be listed and revoked, not issued. Connected apps and sessions are cookie-bound,
+Managed serving supports OAuth discovery, registration, consent, token issuance,
+refresh and revocation for MCP. Connected apps and sessions are cookie-bound,
 as on the normal server, and have no MCP tool. `GET /api/v1/system/storage`
 reports the plain data directory; it does not include sealed artifact stores.
 

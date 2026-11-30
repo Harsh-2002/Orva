@@ -18,14 +18,11 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
 	"github.com/Harsh-2002/Orva/backend/internal/server"
 	"github.com/Harsh-2002/Orva/backend/internal/servingmode"
+	"github.com/Harsh-2002/Orva/backend/internal/urlhint"
 	"github.com/Harsh-2002/Orva/backend/internal/workloadfence"
 )
 
-const (
-	managedNodeRuntimeEnv   = "ORVA_MANAGED_NODE_GENERATION"
-	managedPythonRuntimeEnv = "ORVA_MANAGED_PYTHON_GENERATION"
-	managedShutdownTimeout  = 25 * time.Second
-)
+const managedShutdownTimeout = 25 * time.Second
 
 func managedExit(err error) int {
 	if err != nil {
@@ -213,20 +210,12 @@ func runServeManaged(ctx context.Context, cfg *config.Config) (err error) {
 		slog.Info("managed artifact owner provisioned; run setup --managed-layout publish offline before serving")
 		return nil
 	}
-	runtimes := make(map[sandbox.Language]string)
-	for lang, key := range map[sandbox.Language]string{sandbox.Node: managedNodeRuntimeEnv, sandbox.Python: managedPythonRuntimeEnv} {
-		if gen, set := os.LookupEnv(key); set {
-			if gen == "" {
-				return fmt.Errorf("%s must name a sealed generation or be unset", key)
-			}
-			runtimes[lang] = gen
-		}
-	}
+	urlhint.TrustProxyHeaders = cfg.Security.TrustedProxy
 	instance, err = server.StartManaged(ctx, server.ManagedOptions{
 		DataDir: cfg.Data.Dir, LayoutLock: lock, Artifacts: owner, NsjailBin: cfg.Sandbox.NsjailBin,
-		Output:             managedOutputConfig(cfg.Data.Dir, managedOwnerConfig(cfg.Data.Dir).CodeLimits),
-		RuntimeGenerations: runtimes,
-		RootfsDir:          cfg.Sandbox.RootfsDir,
+		Output:    managedOutputConfig(cfg.Data.Dir, managedOwnerConfig(cfg.Data.Dir).CodeLimits),
+		RootfsDir: cfg.Sandbox.RootfsDir,
+		Security:  cfg.Security,
 	})
 	if err != nil {
 		return fmt.Errorf("start managed server: %w", err)
