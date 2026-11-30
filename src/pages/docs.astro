@@ -227,9 +227,8 @@ def handler(event):
       <section id="config">
         <h2>Function settings</h2>
         <p>
-          Each function carries its own runtime, resource budget and network posture. The first five of these
-          are <strong>spawn-scoped</strong>: a warm worker's environment is fixed when it spawns, so changing
-          them takes effect on the next cold start rather than immediately.
+          Each function carries its own runtime, resource budget and network posture. A worker's environment
+          is fixed at spawn. Public invocation authentication is checked on each request.
         </p>
 
         <dl class="deflist">
@@ -267,7 +266,8 @@ def handler(event):
           <div>
             <dt><span class="num">auth_mode</span></dt>
             <dd>
-              <span class="num">public</span> is the default and matches Cloudflare Workers and Vercel Functions.
+              <span class="num">none</span> is the default and allows public calls. Use
+              <span class="num">platform_key</span> to require an invocation-capable API key.
               <span class="num">signed</span> reads its key from the function secret <span class="num"
                 >ORVA_SIGNING_SECRET</span
               >.
@@ -283,9 +283,9 @@ def handler(event):
           <div>
             <dt><span class="num">sdk</span></dt>
             <dd>
-              In unreleased default mode, enable <span class="num">Allow Orva SDK</span> in the function editor
-              or use the API or CLI. New functions default to <span class="num">false</span>. This switch does
-              not grant permissions in managed mode.
+              In default mode, enable <span class="num">Allow Orva SDK</span> in the function editor or use the
+              API or CLI. New functions default to <span class="num">false</span>. This switch does not grant
+              permissions in managed mode.
             </dd>
           </div>
         </dl>
@@ -296,29 +296,24 @@ def handler(event):
         <h2>The SDK</h2>
         <p>
           The <span class="num">orva</span> package is preinstalled in every sandbox. There is nothing to add to
-          a manifest and no network call to fetch it. How SDK operations reach Orva depends on the build:
+          a manifest and no network call to fetch it. SDK permissions depend on the serving mode:
         </p>
         <ul class="bullets">
           <li>
-            <strong>Current release:</strong> the SDK uses internal HTTP and needs
-            <span class="num">network_mode: egress</span> for platform operations such as KV and function calls.
+            <strong>Default mode:</strong> SDK operations use a private inherited per-worker channel and require
+            <span class="num">sdk: true</span>. They work with <span class="num">network_mode: none</span>.
           </li>
           <li>
-            <strong>Unreleased default mode:</strong> SDK operations use a private inherited per-worker channel
-            and require <span class="num">sdk: true</span>. They work with <span class="num"
-              >network_mode: none</span
-            >.
-          </li>
-          <li>
-            <strong>Unreleased managed mode (opt-in):</strong> the same channel carries SDK calls, but Function
-            IAM replaces the broad permission switch. Protected operations are denied until explicitly granted and
-            reviewed. Function-to-function calls need both a caller grant and target acceptance.
+            <strong>Managed mode (opt-in):</strong> the same channel carries SDK calls, but Function IAM replaces
+            the broad permission switch. Protected operations are denied until explicitly granted and reviewed.
+            Function-to-function calls need both a caller grant and target acceptance.
           </li>
         </ul>
         <p>
-          Outbound requests to external services still need egress. When moving to the private channel,
-          upgrade the server and runtime adapters together. An upgrade does not enroll an existing instance
-          into managed mode.
+          Outbound requests to external services still need egress. If your previous installation used
+          internal HTTP for SDK calls, upgrade the server and runtime adapters together. Existing egress
+          functions retain SDK access in default mode; new functions need explicit permission. Upgrading does
+          not enroll an existing instance into managed mode.
         </p>
 
         <h3>KV</h3>
@@ -434,9 +429,11 @@ $ orva logs my-fn --follow`}
           <span class="num">activity</span>, <span class="num">pool</span>,
           <span class="num">routes</span>, <span class="num">channels</span>,
           <span class="num">firewall</span>, <span class="num">dns</span>,
-          <span class="num">backup</span>, <span class="num">chat</span> and
-          <span class="num">upgrade</span>. Run <span class="num">orva docs</span> for the full reference, which
-          is embedded in the binary.
+          <span class="num">backup</span> and <span class="num">upgrade</span>. Terminal <span class="num"
+            >orva chat</span
+          >
+          has been removed; Chat remains in the dashboard. Run <span class="num">orva docs</span> for the full reference
+          embedded in the binary.
         </p>
       </section>
 
@@ -521,10 +518,10 @@ $ orva logs my-fn --follow`}
 
         <h3>Credentials</h3>
         <p>
-          With the private worker channel on <span class="num">main</span>, SDK calls no longer use an SDK
-          bearer token or an internal HTTP route. The channel closes when the worker exits. Function IAM
-          governs SDK operations only on an opted-in managed instance; it does not replace operator
-          authentication, public invocation authentication, or network policy. See the
+          With the private worker channel, SDK calls no longer use an SDK bearer token or an internal HTTP
+          route. The channel closes when the worker exits. Function IAM governs SDK operations only on an
+          opted-in managed instance; it does not replace operator authentication, public invocation
+          authentication, or network policy. See the
           <a class="link" href={`${repo}/blob/main/docs/API.md#managed-server`}>managed API reference</a>
           and <a class="link" href={`${repo}/blob/main/docs/FUNCTION_IAM_PLAN.md`}>Function IAM plan</a>.
           <a class="link" href={`${repo}/blob/main/docs/SECURITY.md`}>SECURITY.md</a> sets out each credential class
@@ -537,7 +534,7 @@ $ orva logs my-fn --follow`}
         <h2>MCP</h2>
         <p>
           Orva exposes <span class="num">73</span> tools over Model Context Protocol, so an agent can operate the
-          instance the same way you do. A read-only key reaches
+          default-mode instance the same way you do. A read-only key reaches
           <span class="num">28</span> of them. Authentication is OAuth 2.1 or a static bearer token.
         </p>
         <CodeBlock
