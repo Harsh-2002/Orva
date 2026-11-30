@@ -122,6 +122,8 @@ def main():
                     "sh", str(group), *argv]
         run_env = {**env, **(host or {})}
         run_env.pop("ORVA_SERVING_MODE", None)
+        if mode == "legacy":
+            run_env["ORVA_SERVING_MODE"] = "legacy"
         if log:
             return subprocess.Popen(argv, env=run_env,
                                     stdout=log, stderr=log)
