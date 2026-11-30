@@ -5,13 +5,16 @@ package server
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
 	"github.com/Harsh-2002/Orva/backend/internal/database"
@@ -126,6 +129,9 @@ func TestManagedRouterReadsSecretNamesButNeverWritesThem(t *testing.T) {
 	if denied.Code != http.StatusForbidden || denied.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("managed MCP accepted an unlisted browser origin: status=%d headers=%v", denied.Code, denied.Header())
 	}
+	t.Run("OAuth refresh and revocation through managed MCP", func(t *testing.T) {
+		checkManagedOAuth(t, router, db)
+	})
 
 	managedMust(t, db.UpsertSecret(owner, "API_TOKEN", "ciphertext-not-a-value"))
 	managedMust(t, db.UpsertSecret(owner, "ANOTHER", "ciphertext-not-a-value"))
@@ -175,6 +181,80 @@ func TestManagedRouterReadsSecretNamesButNeverWritesThem(t *testing.T) {
 	if len(after.Secrets) != 2 {
 		t.Fatalf("a rejected write changed the secret set: %s", rec.Body.String())
 	}
+}
+
+func checkManagedOAuth(t *testing.T, router http.Handler, db *database.Database) {
+	t.Helper()
+	user, err := db.CreateUser("oauth-fixture", "test-fixture-password")
+	managedMust(t, err)
+	session, err := db.CreateSession(user.ID, time.Hour)
+	managedMust(t, err)
+	const origin = "https://orva.example"
+	const redirect = "https://client.example/callback"
+	const verifier = "test-verifier-with-at-least-forty-three-characters"
+	digest := sha256.Sum256([]byte(verifier))
+	send := func(path, body, contentType, token string, useSession bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, origin+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if useSession {
+			req.AddCookie(&http.Cookie{Name: "session_token", Value: session.Token})
+		}
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s: got %d, want %d", path, res.Code, want)
+		}
+		return res
+	}
+	register := send("/register", `{"client_name":"fixture","redirect_uris":["`+redirect+`"],"scope":"read"}`,
+		"application/json", "", false, http.StatusCreated)
+	var client struct {
+		ID string `json:"client_id"`
+	}
+	managedMust(t, json.Unmarshal(register.Body.Bytes(), &client))
+	form := func(path string, values url.Values, session bool, status int) *httptest.ResponseRecorder {
+		return send(path, values.Encode(), "application/x-www-form-urlencoded", "", session, status)
+	}
+	consent := form("/oauth/authorize", url.Values{
+		"client_id": {client.ID}, "redirect_uri": {redirect}, "response_type": {"code"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"},
+		"resource": {origin + "/mcp"}, "decision": {"allow"}, "scope": {"read"},
+	}, true, http.StatusFound)
+	callback, err := url.Parse(consent.Header().Get("Location"))
+	managedMust(t, err)
+	code := callback.Query().Get("code")
+	if code == "" {
+		t.Fatal("managed consent did not issue a code")
+	}
+	readTokens := func(res *httptest.ResponseRecorder) (access, refresh string) {
+		t.Helper()
+		var pair struct {
+			Access  string `json:"access_token"`
+			Refresh string `json:"refresh_token"`
+		}
+		managedMust(t, json.Unmarshal(res.Body.Bytes(), &pair))
+		if pair.Access == "" || pair.Refresh == "" {
+			t.Fatal("OAuth response did not include both tokens")
+		}
+		return pair.Access, pair.Refresh
+	}
+	access, refresh := readTokens(form("/oauth/token", url.Values{
+		"client_id": {client.ID}, "grant_type": {"authorization_code"},
+		"code": {code}, "code_verifier": {verifier}, "redirect_uri": {redirect},
+	}, false, http.StatusOK))
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	send("/mcp", list, "application/json", access, false, http.StatusOK)
+	refreshGrant := url.Values{"client_id": {client.ID}, "grant_type": {"refresh_token"}, "refresh_token": {refresh}}
+	next, _ := readTokens(form("/oauth/token", refreshGrant, false, http.StatusOK))
+	form("/oauth/token", refreshGrant, false, http.StatusBadRequest)
+	send("/mcp", list, "application/json", next, false, http.StatusOK)
+	form("/oauth/revoke", url.Values{"token": {next}}, false, http.StatusOK)
+	send("/mcp", list, "application/json", next, false, http.StatusUnauthorized)
 }
 
 func TestManagedReconstructedAuthorityRequiresResume(t *testing.T) {
