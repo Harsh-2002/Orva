@@ -167,7 +167,14 @@ events indicate pressure or reclaim, not failed requests. The separate
 and a Go heap limit does not bound SQLite's allocations outside that heap.
 
 This overlay comparison did not include HTTP traffic or sandbox workers,
-did not isolate the effect of disk-backed temp storage, and did not test
-reader counts above four. Retain the current defaults. Before changing
-them, isolate the temp-storage change from cache and mmap sizing, then
-measure the effect on filesystem headroom and concurrent service traffic.
+and did not test reader counts above four.
+
+A follow-up at 512 MiB changed only `temp_store` from `MEMORY` to `FILE`
+while keeping the reader count, cache, and mmap settings fixed, verified
+through effective settings on both pools. In four alternating runs with
+four concurrent trace readers, both arms reached the cgroup limit with no
+OOM kills or query failures. Peak anonymous memory fell from 465 to
+446 MiB; p99 increased from 10.1–10.2 s to 11.5–11.9 s. Disk-backed temp
+storage alone did not reproduce the combined policy's memory reduction.
+Retain the current defaults. A future candidate should isolate cache and
+mmap changes and measure them under real service traffic and disk pressure.
