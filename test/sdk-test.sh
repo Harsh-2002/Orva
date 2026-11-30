@@ -73,43 +73,70 @@ assert_nonempty() {
     fi
 }
 
-wait_active() {
-    local fid="$1"
-    local s
-    for _ in $(seq 1 30); do
-        s=$("${CURL[@]}" "$BASE/api/v1/functions/$fid" | jq -r '.status')
-        [ "$s" = "active" ] && return 0
+install_build() {
+    local fid="$1" request="$2" deployment status
+    deployment=$("${CURL[@]}" -X POST "$BASE/api/v1/functions/$fid/deploy-inline" \
+        -H "Content-Type: application/json" -d "$request" | jq -er '.deployment_id') || return 1
+    for _ in $(seq 1 120); do
+        status=$("${CURL[@]}" "$BASE/api/v1/deployments/$deployment" | jq -er '.status') || return 1
+        if [ "$status" = "succeeded" ]; then
+            "${CURL[@]}" -X POST "$BASE/api/v1/deployments/$deployment/install" > /dev/null
+            return $?
+        fi
+        [ "$status" != "failed" ] || return 1
         sleep 0.5
     done
-    echo "fail function $fid never reached status=active"
-    FAIL=$((FAIL+1))
+    echo "fail deployment $deployment never reached succeeded"
     return 1
 }
 
-# ── No-op target used by the idempotent-enqueue test ─────────────────
-#
-# jobs.enqueue requires the target function to exist (the handler resolves
-# the name against the DB before inserting). We pre-deploy a tiny no-op
-# named `sdk-test-noop`; the test function then enqueues to it twice with
-# the same idempotency key and asserts dedup. Re-uses the noop across
-# runs (UPSERT-by-name: if it already exists the create returns 409 and
-# the script falls back to looking up its id).
+review_policy() {
+    local fid="$1" allow="$2" inbound="$3" path expected body
+    path="$BASE/api/v1/functions/$fid/permissions"
+    expected=$("${CURL[@]}" "$path" | jq -ce '.host | {revision,current_artifact,approved_artifact}') || return 1
+    body=$(jq -nc --argjson expected "$expected" --argjson allow "$allow" --argjson inbound "$inbound" \
+        '{expected:$expected,policy:{schema_version:1,allow:$allow,inbound:$inbound}}') || return 1
+    "${CURL[@]}" -X PUT "$path" -H "Content-Type: application/json" -d "$body" > /dev/null || return 1
+    expected=$("${CURL[@]}" "$path" | jq -ce '.host | {revision,current_artifact,approved_artifact}') || return 1
+    "${CURL[@]}" -X POST "$path/review" -H "Content-Type: application/json" \
+        -d "{\"expected\":$expected}" > /dev/null
+}
 
-NOOP_FN_NAME="sdk-test-noop"
+configure_egress() {
+    local fid="$1" path state row body expected
+    path="$BASE/api/v1/functions/$fid/configuration"
+    state=$("${CURL[@]}" "$path") || return 1
+    row=$("${CURL[@]}" "$BASE/api/v1/functions/$fid") || return 1
+    body=$(jq -nc --argjson state "$state" --argjson fn "$row" '
+        {expected:$state.expected,current_artifact:$state.current_artifact,
+         environment:($fn.env_vars // {}),settings:($fn |
+           {timeout_ms,memory_mb,cpus,network_mode:"egress",sdk,max_concurrency,concurrency_policy,auth_mode,rate_limit_per_min})}') || return 1
+    "${CURL[@]}" -X PUT "$path/settings" -H "Content-Type: application/json" -d "$body" > /dev/null || return 1
+    expected=$("${CURL[@]}" "$path" | jq -ce '{expected}') || return 1
+    "${CURL[@]}" -X POST "$path/install" -H "Content-Type: application/json" -d "$expected" > /dev/null
+}
+
+review_sdk_caller() {
+    local fid="$1" prefix="$2" allow inbound
+    allow=$(jq -nc --arg owner "$fid" --arg target "$noop_id" --arg prefix "$prefix" '
+      [
+        {actions:["kv.get","kv.put","kv.delete","kv.list","kv.incr","kv.cas"],resource:{own_kv:{prefix:$prefix}}},
+        {actions:["functions.invoke","jobs.enqueue"],resource:{function:{id:$target}}},
+        {actions:["crons.upsert"],resource:{own_cron:{name:"sdk-auth-test",target_id:$owner}}},
+        {actions:["spans.emit"],resource:{own_execution:{}}}
+      ] | map(. + {context:"execution"})') || return 1
+    review_policy "$fid" "$allow" '[]' || return 1
+    inbound=$(jq -nc --arg py "$py_id" --arg node "$node_id" \
+        '[$py,$node] | map(select(length>0) | {caller_id:.,triggers:["f2f","job"]})') || return 1
+    review_policy "$noop_id" '[]' "$inbound"
+}
+
+NOOP_FN_NAME="sdk-test-noop-$$"
 noop_create=$("${CURL[@]}" -X POST "$BASE/api/v1/functions" \
     -H "Content-Type: application/json" \
-    -d "{\"name\":\"$NOOP_FN_NAME\",\"runtime\":\"python\",\"network_mode\":\"none\",\"entrypoint\":\"handler.py\"}" 2>/dev/null || true)
-noop_id=$(echo "$noop_create" | jq -r '.id // empty')
-if [ -z "$noop_id" ]; then
-    noop_id=$(curl -s -H "X-Orva-API-Key: $KEY" "$BASE/api/v1/functions?limit=200" \
-        | jq -r ".functions[] | select(.name==\"$NOOP_FN_NAME\") | .id" | head -1)
-fi
-if [ -n "$noop_id" ]; then
-    "${CURL[@]}" -X POST "$BASE/api/v1/functions/$noop_id/deploy-inline" \
-        -H "Content-Type: application/json" \
-        -d '{"code":"def handler(event):\n    return {\"statusCode\": 200, \"body\": \"ok\"}","filename":"handler.py"}' > /dev/null
-    wait_active "$noop_id" || true
-fi
+    -d "{\"name\":\"$NOOP_FN_NAME\",\"runtime\":\"python\",\"entrypoint\":\"handler.py\"}") || exit 1
+noop_id=$(echo "$noop_create" | jq -er '.id') || exit 1
+install_build "$noop_id" '{"code":"def handler(event):\n    return {\"statusCode\": 200, \"body\": \"ok\"}","filename":"handler.py"}' || exit 1
 
 # ── Python function exercising kv.incr / kv.cas / trace.span / log ──
 
@@ -168,14 +195,13 @@ EOF
 
 py_create=$("${CURL[@]}" -X POST "$BASE/api/v1/functions" \
     -H "Content-Type: application/json" \
-    -d "{\"name\":\"$PY_FN\",\"runtime\":\"python\",\"network_mode\":\"egress\",\"sdk\":true,\"entrypoint\":\"handler.py\"}")
-py_id=$(echo "$py_create" | jq -r '.id')
+    -d "{\"name\":\"$PY_FN\",\"runtime\":\"python\",\"entrypoint\":\"handler.py\"}") || exit 1
+py_id=$(echo "$py_create" | jq -er '.id') || exit 1
 assert_nonempty "POST /functions (python)" "$py_id"
 
-py_deploy=$(jq -nc --arg src "$PY_SRC" '{code:$src,filename:"handler.py"}')
-"${CURL[@]}" -X POST "$BASE/api/v1/functions/$py_id/deploy-inline" \
-    -H "Content-Type: application/json" -d "$py_deploy" > /dev/null
-wait_active "$py_id"
+py_deploy=$(jq -nc --arg src "${PY_SRC//sdk-test-noop/$NOOP_FN_NAME}" '{code:$src,filename:"handler.py"}')
+install_build "$py_id" "$py_deploy" && configure_egress "$py_id" \
+    && review_sdk_caller "$py_id" 'sdk:' || exit 1
 
 py_resp=$(curl -sS -H "X-Orva-API-Key: $KEY" -X POST "$BASE/fn/$py_id" \
     -H "Content-Type: application/json" -d '{}')
@@ -320,21 +346,13 @@ EOF
 
 node_create=$("${CURL[@]}" -X POST "$BASE/api/v1/functions" \
     -H "Content-Type: application/json" \
-    -d "{\"name\":\"$NODE_FN\",\"runtime\":\"node\",\"network_mode\":\"egress\",\"sdk\":true,\"entrypoint\":\"handler.js\"}")
-node_id=$(echo "$node_create" | jq -r '.id')
+    -d "{\"name\":\"$NODE_FN\",\"runtime\":\"node\",\"entrypoint\":\"handler.js\"}") || exit 1
+node_id=$(echo "$node_create" | jq -er '.id') || exit 1
 assert_nonempty "POST /functions (node)" "$node_id"
 
-node_deploy=$(jq -nc --arg src "$NODE_SRC" '{code:$src,filename:"handler.js"}')
-"${CURL[@]}" -X POST "$BASE/api/v1/functions/$node_id/deploy-inline" \
-    -H "Content-Type: application/json" -d "$node_deploy" > /dev/null
-wait_active "$node_id"
-
-# We have to clean b: keys from the operator endpoint up-front since
-# this function is per-id; KV is per-function namespace.
-"${CURL[@]}" "$BASE/api/v1/functions/$node_id/kv?prefix=b:&limit=20" \
-    | jq -r '.entries[]?.key' | while read k; do
-    "${CURL[@]}" -X DELETE "$BASE/api/v1/functions/$node_id/kv/$k" > /dev/null
-done
+node_deploy=$(jq -nc --arg src "${NODE_SRC//sdk-test-noop/$NOOP_FN_NAME}" '{code:$src,filename:"handler.js"}')
+install_build "$node_id" "$node_deploy" && configure_egress "$node_id" \
+    && review_sdk_caller "$node_id" 'b:' || exit 1
 
 node_resp=$(curl -sS -H "X-Orva-API-Key: $KEY" -X POST "$BASE/fn/$node_id" \
     -H "Content-Type: application/json" -d '{}')
