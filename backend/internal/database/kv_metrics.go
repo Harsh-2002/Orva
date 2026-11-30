@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync/atomic"
 	"time"
@@ -10,10 +11,13 @@ import (
 var kvOperationNames = [...]string{"get", "put", "delete", "list", "incr", "cas", "batch"}
 
 type kvOperationMetric struct {
-	count     atomic.Uint64
-	errors    atomic.Uint64
-	timeouts  atomic.Uint64
-	latencyNS atomic.Uint64
+	count          atomic.Uint64
+	errors         atomic.Uint64
+	timeouts       atomic.Uint64
+	latencyNS      atomic.Uint64
+	commitAttempts atomic.Uint64
+	commitErrors   atomic.Uint64
+	commitNS       atomic.Uint64
 }
 
 type kvMetrics struct {
@@ -29,8 +33,16 @@ type KVOperationStats struct {
 	LatencyTotalNS uint64
 }
 
+type KVCommitStats struct {
+	Operation string
+	Attempts  uint64
+	Errors    uint64
+	ElapsedNS uint64
+}
+
 type KVMetricsSnapshot struct {
 	Operations []KVOperationStats
+	Commits    []KVCommitStats
 	Rollbacks  uint64
 }
 
@@ -59,6 +71,23 @@ func (db *Database) observeKV(operation string, started time.Time, err error) {
 	}
 }
 
+func (db *Database) commitKV(tx *sql.Tx, operation string) error {
+	started := time.Now()
+	err := tx.Commit()
+	elapsed := time.Since(started)
+	i := kvOperationIndex(operation)
+	if i < 0 {
+		return err
+	}
+	metric := &db.kv.operations[i]
+	metric.commitAttempts.Add(1)
+	metric.commitNS.Add(uint64(elapsed))
+	if err != nil {
+		metric.commitErrors.Add(1)
+	}
+	return err
+}
+
 func (db *Database) KVMetrics() KVMetricsSnapshot {
 	out := KVMetricsSnapshot{Operations: make([]KVOperationStats, 0, len(kvOperationNames)), Rollbacks: db.kv.rollbacks.Load()}
 	for i, name := range kvOperationNames {
@@ -67,6 +96,13 @@ func (db *Database) KVMetrics() KVMetricsSnapshot {
 			Operation: name, Count: metric.count.Load(), Errors: metric.errors.Load(),
 			Timeouts: metric.timeouts.Load(), LatencyTotalNS: metric.latencyNS.Load(),
 		})
+		switch name {
+		case "incr", "cas", "batch":
+			out.Commits = append(out.Commits, KVCommitStats{
+				Operation: name, Attempts: metric.commitAttempts.Load(),
+				Errors: metric.commitErrors.Load(), ElapsedNS: metric.commitNS.Load(),
+			})
+		}
 	}
 	return out
 }

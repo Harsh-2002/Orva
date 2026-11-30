@@ -1050,6 +1050,8 @@ flap while the dashboard explains the reduced resource-limit mode.
 Prometheus text format. Includes the SQLite WAL file length, filesystem
 available bytes, and the counts and elapsed time of explicit vacuum
 checkpoints. These samples do not run a checkpoint or report autocheckpoints.
+Includes attempt, error and elapsed-time counters for explicit SQLite commits
+by KV increment, compare-and-swap, and batch.
 
 ### `GET /api/v1/system/metrics.json`
 Structured metrics used by the dashboard. `latency_ms` contains p50/p95/p99

@@ -2197,8 +2197,14 @@ directory filesystem. Unavailable readings are omitted.
 `orva_sqlite_vacuum_checkpoint_total{result="success|busy|error"}` and
 `orva_sqlite_vacuum_checkpoint_seconds_total` count and time issued vacuum
 checkpoints, including SQLite's busy wait but excluding pool acquisition and
-compaction. Scraping these metrics
-neither runs a checkpoint nor measures SQLite's automatic checkpoints.
+compaction. A scrape neither runs nor measures automatic checkpoints.
+
+`orva_kv_commit_attempts_total`, `orva_kv_commit_errors_total`, and
+`orva_kv_commit_seconds_total` cover explicit transaction commit calls for
+`operation="incr"`, `"cas"`, and `"batch"`. These counters exclude pool waits,
+statements, rollbacks before commit, and autocommit KV puts and deletes.
+Elapsed time includes SQLite waits and any driver cleanup during the commit
+call. Treat it separately from whole-operation and async writer timings.
 
 ```bash
 orva system health        # daemon + DB; inspect sandbox.warnings as well
