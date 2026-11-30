@@ -85,9 +85,7 @@ def main():
             check("no traces on fresh instance (expected)", True)
 
         section("create function for baseline")
-        body = {"name": NAME, "description": "baseline", "runtime": "node",
-                "entrypoint": "handler.js", "timeout_ms": 30000, "memory_mb": 128,
-                "cpus": 1, "network_mode": "none", "auth_mode": "none"}
+        body = {"name": NAME, "runtime": "node", "entrypoint": "handler.js"}
         cc, created = c.req("POST", "/api/v1/functions", body, expect=range(200, 599))
         check("create function -> 2xx", 200 <= cc < 300, f"status {cc}: {str(created)[:160]}")
         fid = (created or {}).get("id") if isinstance(created, dict) else None
