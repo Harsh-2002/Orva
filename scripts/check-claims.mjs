@@ -66,10 +66,17 @@ const CLAIMS = [
     want: /\/fn\/<function_id>/,
   },
   {
-    what: 'The MCP server exposes 73 tools',
+    what: 'The MCP server exposes 83 tools to an all-permissions key',
     file: 'docs/reference.md',
-    want: /73 tools/,
-    site: /73<\/span> tools|73 tools/,
+    want: /all-permissions key sees 83 tools/,
+    site: /83<\/span> tools|83 tools/,
+  },
+  {
+    what: 'Serving requires managed state and legacy data must be enrolled offline',
+    file: 'docs/API.md',
+    want: /orva serve` always mounts this composition\.[\s\S]{0,180}offline enrollment/,
+    site: /Fresh installs use managed serving/,
+    forbidSite: /Managed mode \(opt-in\)|ORVA_MAX_BODY_BYTES|ORVA_SECCOMP_POLICY/,
   },
   {
     what: 'Documented two-vCPU fixtures have ~30 to 120 ms cold starts and ~2 to 15 ms warm hits',
@@ -113,9 +120,7 @@ const SERVER_ENVIRONMENT = [
   'ORVA_HOST',
   'ORVA_PORT',
   'ORVA_WRITE_TIMEOUT_SEC',
-  'ORVA_MAX_BODY_BYTES',
   'ORVA_CORS_ORIGINS',
-  'ORVA_SECCOMP_POLICY',
   'ORVA_LOG_LEVEL',
   'ORVA_SECURE_COOKIES',
   'ORVA_TRUSTED_PROXY',
@@ -124,6 +129,9 @@ const SERVER_ENVIRONMENT = [
   'ORVA_IMAGE',
   'ORVA_DISABLE_USERNS',
   'ORVA_CGROUPV2_MOUNT',
+  'ORVA_MANAGED_WITNESS_PATH',
+  'ORVA_MANAGED_BACKUP_DIR',
+  'ORVA_MANAGED_WORKLOAD_PARENT',
 ];
 
 for (const name of SERVER_ENVIRONMENT) {
