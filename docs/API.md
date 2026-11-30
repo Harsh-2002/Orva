@@ -1048,6 +1048,8 @@ flap while the dashboard explains the reduced resource-limit mode.
 
 ### `GET /api/v1/system/metrics`
 Prometheus text format.
+Includes attempt, error and elapsed-time counters for explicit SQLite commits
+by KV increment, compare-and-swap, and batch.
 
 ### `GET /api/v1/system/metrics.json`
 Structured metrics used by the dashboard. `latency_ms` contains p50/p95/p99

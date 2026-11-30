@@ -2191,6 +2191,13 @@ for `pool="read"` and `pool="write"`. Wait metrics measure connection
 acquisition, including canceled waits, not SQLite lock or commit time.
 The pool samples run no SQL.
 
+`orva_kv_commit_attempts_total`, `orva_kv_commit_errors_total`, and
+`orva_kv_commit_seconds_total` cover explicit transaction commit calls for
+`operation="incr"`, `"cas"`, and `"batch"`. These counters exclude pool waits,
+statements, rollbacks before commit, and autocommit KV puts and deletes.
+Elapsed time includes SQLite waits and any driver cleanup during the commit
+call. Treat it separately from whole-operation and async writer timings.
+
 ```bash
 orva system health        # daemon + DB; inspect sandbox.warnings as well
 orva system metrics       # JSON metrics snapshot

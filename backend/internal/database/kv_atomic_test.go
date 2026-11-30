@@ -361,6 +361,46 @@ func TestKVBatchRollsBackDatabaseFailure(t *testing.T) {
 	}
 }
 
+func TestKVCommitMetrics(t *testing.T) {
+	db := newTestDB(t)
+	const fn = "fn_kvcommit"
+	kvTestFn(t, db, fn)
+	if _, err := db.KVIncr(fn, "count", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, err := db.KVCAS(fn, "count", []byte(`0`), []byte(`2`), nil); err != nil || ok {
+		t.Fatalf("CAS precondition: swapped=%v err=%v", ok, err)
+	}
+	if _, err := db.write.Exec(`
+		CREATE TABLE commit_guard (
+			function_id TEXT REFERENCES functions(id) DEFERRABLE INITIALLY DEFERRED
+		);
+		CREATE TRIGGER reject_at_commit AFTER INSERT ON kv_store
+		WHEN NEW.key = 'reject' BEGIN
+			INSERT INTO commit_guard VALUES ('absent');
+		END;`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.KVBatch(fn, []KVBatchOp{{Op: "put", Key: "reject", Value: []byte(`1`)}}); err == nil {
+		t.Fatal("deferred constraint did not fail commit")
+	}
+	if _, err := db.KVGet(fn, "reject"); !errors.Is(err, ErrKVNotFound) {
+		t.Fatalf("failed commit left a visible row: %v", err)
+	}
+	want := map[string][2]uint64{"incr": {1, 0}, "cas": {0, 0}, "batch": {1, 1}}
+	for _, got := range db.KVMetrics().Commits {
+		counts, ok := want[got.Operation]
+		if !ok || counts != [2]uint64{got.Attempts, got.Errors} ||
+			(got.Attempts > 0) != (got.ElapsedNS > 0) {
+			t.Errorf("unexpected commit metrics: %+v", got)
+		}
+		delete(want, got.Operation)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing commit metrics: %v", want)
+	}
+}
+
 func TestKVConcurrentIncrements(t *testing.T) {
 	db := newTestDB(t)
 	kvTestFn(t, db, "fn_kvconcurrent")

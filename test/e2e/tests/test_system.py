@@ -23,13 +23,19 @@ def main():
     check("metrics.json -> 200", c.status("GET", "/api/v1/system/metrics.json") == 200)
     with urllib.request.urlopen(c.base + "/metrics", timeout=30) as response:
         samples = dict(line.split(maxsplit=1) for line in response.read().decode().splitlines()
-                       if line.startswith("orva_sqlite_pool_"))
+                       if line.startswith(("orva_sqlite_pool_", "orva_kv_commit_")))
     names = ("max_open_connections", "open_connections", "in_use_connections",
              "idle_connections", "waits_total", "wait_seconds_total")
     expected = {f'orva_sqlite_pool_{name}{{pool="{pool}"}}'
                 for name in names for pool in ("read", "write")}
-    check("public scrape exposes both SQLite connection pools", set(samples) == expected)
+    check("public scrape exposes both SQLite connection pools",
+          {name for name in samples if name.startswith("orva_sqlite_pool_")} == expected)
     check("writer connection limit is one", samples.get('orva_sqlite_pool_max_open_connections{pool="write"}') == "1")
+    commit_samples = {f'orva_kv_commit_{metric}{{operation="{op}"}}'
+                      for metric in ("attempts_total", "errors_total", "seconds_total")
+                      for op in ("incr", "cas", "batch")}
+    check("public scrape exposes all explicit KV commit samples",
+          {name for name in samples if name.startswith("orva_kv_commit_")} == commit_samples)
 
     section("runtimes")
     rt = c.get("/api/v1/runtimes")

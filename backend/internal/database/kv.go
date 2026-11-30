@@ -449,7 +449,7 @@ func (db *Database) KVIncrContext(ctx context.Context, functionID, key string, d
 	if err != nil {
 		return 0, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := db.commitKV(tx, "incr"); err != nil {
 		return 0, err
 	}
 	return next, nil
@@ -547,7 +547,7 @@ func (db *Database) KVCASContext(ctx context.Context, functionID, key string, ex
 	if err != nil {
 		return false, nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := db.commitKV(tx, "cas"); err != nil {
 		return false, nil, err
 	}
 	return true, nil, nil
@@ -690,7 +690,7 @@ func (db *Database) KVBatchContext(ctx context.Context, functionID string, ops [
 		}
 		results[i] = r
 	}
-	if err := tx.Commit(); err != nil {
+	if err := db.commitKV(tx, "batch"); err != nil {
 		return nil, err
 	}
 	return results, nil

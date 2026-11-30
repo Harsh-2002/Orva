@@ -366,6 +366,14 @@ func (h *SystemHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		promHeader(w, "orva_kv_batch_rollbacks_total", "counter", "Atomic KV batches rolled back after database or deadline failure.")
 		fmt.Fprintf(w, "orva_kv_batch_rollbacks_total %d\n", kv.Rollbacks)
+		promHeader(w, "orva_kv_commit_attempts_total", "counter", "Explicit SQLite transaction commit calls by KV operation.")
+		promHeader(w, "orva_kv_commit_errors_total", "counter", "Failed explicit SQLite transaction commit calls by KV operation.")
+		promHeader(w, "orva_kv_commit_seconds_total", "counter", "Cumulative time in explicit SQLite transaction commit calls by KV operation.")
+		for _, commit := range kv.Commits {
+			fmt.Fprintf(w, "orva_kv_commit_attempts_total{operation=%q} %d\n", commit.Operation, commit.Attempts)
+			fmt.Fprintf(w, "orva_kv_commit_errors_total{operation=%q} %d\n", commit.Operation, commit.Errors)
+			fmt.Fprintf(w, "orva_kv_commit_seconds_total{operation=%q} %.9f\n", commit.Operation, float64(commit.ElapsedNS)/float64(time.Second))
+		}
 		var depth int64
 		if rdb := h.DB.ReadDB(); rdb != nil {
 			_ = rdb.QueryRow(`SELECT COUNT(*) FROM jobs WHERE status='pending'`).Scan(&depth)
