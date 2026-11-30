@@ -29,7 +29,7 @@ unreleased range, and the sections below as the record for everything before it.
 - Dependencies refreshed to their latest releases. The module now requires Go
   1.27.4 (which fixes a net/http `MaxBytesReader` header race); the Docker image
   and CI already track the latest 1.27 release. Go modules include Bifrost 1.16.0
-  with upstream mcp-go 1.6.0 (no fork), sqlite 1.62.0 and the `golang.org/x`
+  with upstream mcp-go 1.6.0 (no fork), sqlite 1.63.0 and the `golang.org/x`
   modules. The dashboard's lucide, vue, vitest and autoprefixer and its
   postcss-selector-parser, glob and minimatch overrides are current, and CI scans
   with govulncheck 1.10.0. Building from source needs Go 1.27.4 or newer.
@@ -43,6 +43,8 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Fixed
 
+- `orva backup download` honors a positional output path, and `orva logs`
+  distinguishes an existing execution with no logs from a missing execution.
 - Default-mode jobs can reuse an idempotency key after the enqueue request's
   window expires, without deleting the historical job.
 - Dashboard setup lets API-first operators enter an existing admin API key

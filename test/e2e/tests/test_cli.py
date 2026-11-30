@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 from harness import (CLIRunner, OrvaClient, latest_execution_stderr, section,
                      check, summary, skip)
@@ -51,6 +52,15 @@ def main():
         section("orva system metrics")
         rc, out, err = cli.run("system", "metrics")
         check("system metrics -> exit 0", rc == 0, f"rc={rc} err={err.strip()[:160]}")
+
+        section("orva backup download")
+        with tempfile.TemporaryDirectory(prefix="orva-cli-backup-") as directory:
+            path = os.path.join(directory, "explicit.tar.gz")
+            rc, _, err = cli.run("backup", "download", path)
+            check("positional path receives the archive", rc == 0 and os.path.isfile(path),
+                  f"rc={rc} err={err.strip()[:160]}")
+            rc, _, err = cli.run("backup", "download", path, "--file", path)
+            check("positional path and --file conflict", rc != 0 and "not both" in err)
 
         section("orva functions list (empty / baseline)")
         rc, out, err = cli.run("functions", "list")
@@ -222,6 +232,20 @@ def _try_deploy_invoke(client, cli):
                 result["invoke_detail"] += f"; stderr={stderr[:700]!r}"
 
         first = client.get(f"/api/v1/functions/{dep_name}")
+        if result["invoked"]:
+            for _ in range(40):
+                executions = client.get(f"/api/v1/executions?function_id={first['id']}&limit=1")
+                if rows := executions.get("executions"):
+                    break
+                time.sleep(0.1)
+            check("silent execution persisted", bool(rows))
+            if rows:
+                execution_id = rows[0]["id"]
+                rc, out, err = cli.run("logs", dep_name, "--exec-id", execution_id)
+                check("silent execution reports no logs successfully", rc == 0 and "(no logs)" in err,
+                      f"rc={rc} err={err.strip()[:160]}")
+            rc, _, err = cli.run("logs", dep_name, "--exec-id", "nonexistent")
+            check("unknown execution still fails", rc != 0 and "not found" in err)
         result["runtime_refused"] = True
         for bad in ("python", "go"):
             rrc, _, rerr = cli.run("deploy", src, "--name", dep_name, "--runtime", bad,

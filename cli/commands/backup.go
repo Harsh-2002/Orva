@@ -29,12 +29,13 @@ authored source but not sealed stores or the host witness.`,
 }
 
 var backupDownloadCmd = &cobra.Command{
-	Use:   "download",
+	Use:   "download [path]",
 	Short: "Download a snapshot to a local file",
 	Long: `Download a point-in-time snapshot from the connected Orva instance.
 
 The default output filename matches the dashboard's: orva-backup-<RFC3339>.tar.gz
-in the current directory. Override with --file / -f.`,
+in the current directory. Supply a path or use --file / -f.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: runBackupDownload,
 }
 
@@ -62,11 +63,17 @@ func init() {
 }
 
 func runBackupDownload(cmd *cobra.Command, args []string) error {
+	out, _ := cmd.Flags().GetString("file")
+	if len(args) == 1 {
+		if cmd.Flags().Changed("file") {
+			return fmt.Errorf("specify the output path or --file, not both")
+		}
+		out = args[0]
+	}
 	client, err := getClient(cmd)
 	if err != nil {
 		return err
 	}
-	out, _ := cmd.Flags().GetString("file")
 	if out == "" {
 		stamp := time.Now().UTC().Format("2006-01-02T15-04-05Z")
 		out = fmt.Sprintf("orva-backup-%s.tar.gz", stamp)

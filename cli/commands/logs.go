@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ var logsCmd = &cobra.Command{
 	Use:   "logs [name-or-id]",
 	Short: "View or follow function execution logs",
 	Long: `List recent executions for a function, read one execution's logs, or follow
-new executions live.
+new executions live. An existing execution with no captured logs succeeds.
 
   orva logs greeter                       # recent executions (table)
   orva logs greeter -o json | jq .        # machine-readable
@@ -59,6 +60,25 @@ func showExecutionLogs(cmd *cobra.Command, client *cli.Client, execID string) er
 	resp, err := client.Get("/api/v1/executions/" + execID + "/logs")
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		logErr := checkResponse(resp)
+		execution, err := client.Get("/api/v1/executions/" + execID)
+		if err != nil {
+			return logErr
+		}
+		defer execution.Body.Close()
+		if execution.StatusCode != http.StatusOK {
+			return logErr
+		}
+		if outputJSON(cmd) {
+			return emitJSON(map[string]any{
+				"execution_id": execID, "stdout": "", "stderr": "", "log_entries": []any{},
+			})
+		}
+		infof(cmd, "Execution: %s", execID)
+		infof(cmd, "(no logs)")
+		return nil
 	}
 	if err := checkResponse(resp); err != nil {
 		return err
