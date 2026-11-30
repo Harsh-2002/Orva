@@ -215,11 +215,13 @@ def _try_deploy_invoke(client, cli):
 
         dep = json.loads(out)
         deployment_id = dep.get("deployment_id") or dep.get("id")
-        uninstalled = client.status("POST", f"/fn/{dep_name}", {})
+        built_fn = client.get(f"/api/v1/functions/{dep_name}")
+        uninstalled = client.status("POST", f"/fn/{built_fn['id']}", {})
         install_rc, _, install_err = cli.run("deployments", "install", deployment_id, "--yes")
         if install_rc != 0:
             return {"failed": True, "detail": f"install rc={install_rc}: {install_err.strip()[-200:]}"}
-        result = {"detail": blob.strip()[-200:], "requires_install": uninstalled == 409}
+        result = {"detail": blob.strip()[-200:],
+                  "requires_install": uninstalled == 409 and not built_fn.get("active_deployment_id")}
         irc, iout, ierr = cli.run("invoke", dep_name, "--body", "{}", timeout=60)
         try:
             invoke_body = json.loads(iout)

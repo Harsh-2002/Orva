@@ -22,9 +22,8 @@ nor enables routes.
   surfaces shared with the normal server are listed under "Managed operator
   surfaces" below.
 - Use MCP `tools/list` to see the tools available to the current credential.
-  The normal server exposes 73 tools to a key with all four permissions and
-  28 to a read-only key. With the managed composition above, those counts are
-  82 and 25 respectively. Channel credentials are accepted at `/mcp` and expose
+  A key with all four permissions sees 83 tools; a read-only key sees 26.
+  Both can call `get_orva_docs`. Channel credentials are accepted at `/mcp` and expose
   only their bundled functions as invoke-only tools, dispatched through the
   managed pool (see "Managed channels").
 - A configuration write atomically records the same sealed pair against the

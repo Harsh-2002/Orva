@@ -33,8 +33,8 @@
 > another request is in progress. Legacy startup applies the archive under the
 > layout lock before SQLite opens, and retains displaced files for recovery.
 > Use `tools/list` to discover the tools available to your MCP credential.
-> An all-permissions key sees 73 tools on the normal server and 82 on this
-> composition; read-only keys see 28 and 25 respectively. This composition also
+> An all-permissions key sees 83 tools; a read-only key sees 26. Both can call
+> `get_orva_docs`. The server also
 > mounts executions (with replay through managed admission), traces, activity,
 > events, system, API-key, OAuth-app, session, channel and Chat routes at the same
 > permission tiers as the normal server, and accepts channel tokens at `/mcp`

@@ -13,6 +13,7 @@ import (
 
 func registerManagedServerTools(rc *regCtx) {
 	registerManagedOperationTools(rc)
+	registerDocsTools(rc)
 	registerFixtureTools(rc)
 	if managedFixtureInvocationAvailable(rc.deps) {
 		registerFixtureInvokeTool(rc)
