@@ -625,17 +625,8 @@ def main():
             # so the enforcement assertions cannot mean anything here.
             reason = f"sandbox has no outbound TCP; egress enforcement is untestable (probe said {str(before)[:200]})"
             if before.get("code") == "EPERM":
-                # EPERM is the seccomp allowlist's DEFAULT ERRNO(1), not a
-                # network problem: `connect` is absent from the default policy
-                # (sandbox/seccomp.go — it only lands via networkSyscalls, which
-                # `permissive` adds). With ORVA_SECCOMP_POLICY=default an egress
-                # function cannot reach ANY destination, including orvad's own
-                # internal SDK endpoints.
                 reason = ("outbound connect() returned EPERM — the seccomp policy denied it. "
-                          "The default policy omits `connect` (backend/internal/sandbox/seccomp.go: "
-                          "networkSyscalls is only merged into `permissive`), so network_mode=egress "
-                          "cannot connect anywhere and the egress policy has nothing to enforce. "
-                          "Fix the policy or run with ORVA_SECCOMP_POLICY=permissive.")
+                          "A worker with network_mode=egress must receive the socket syscall allowances.")
             return sandbox_unavailable(reason)
 
         section("a rule actually blocks the destination")

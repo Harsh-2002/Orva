@@ -92,9 +92,7 @@ Defaults work out of the box. These are all supported server environment variabl
 | `ORVA_HOST` | `0.0.0.0` | HTTP bind address. Use `127.0.0.1` behind a local reverse proxy. |
 | `ORVA_PORT` | `8443` | Plain-HTTP listen port. |
 | `ORVA_WRITE_TIMEOUT_SEC` | `60` | Buffered-response write timeout in seconds. |
-| `ORVA_MAX_BODY_BYTES` | `6291456` | JSON API request-body limit; deploy and restore uploads use their own limits. |
 | `ORVA_CORS_ORIGINS` | `*` | Comma-separated browser and MCP Origin allow-list. |
-| `ORVA_SECCOMP_POLICY` | `default` | Sandbox policy: `default`, `strict`, `permissive`, or `disabled`. |
 | `ORVA_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
 | `ORVA_SECURE_COOKIES` | `false` | Force secure session cookies when Orva cannot observe TLS or `X-Forwarded-Proto`. |
 | `ORVA_TRUSTED_PROXY` | `false` | Trust proxy client-IP headers; enable only behind a proxy that rewrites them. |

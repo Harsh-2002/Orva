@@ -13,21 +13,11 @@ var SupportedEnvVars = []string{
 	"ORVA_DATA_DIR",
 	"ORVA_HOST",
 	"ORVA_LOG_LEVEL",
-	"ORVA_MAX_BODY_BYTES",
 	"ORVA_PORT",
-	"ORVA_SECCOMP_POLICY",
 	"ORVA_SECURE_COOKIES",
 	"ORVA_SESSION_DAYS",
 	"ORVA_TRUSTED_PROXY",
 	"ORVA_WRITE_TIMEOUT_SEC",
-}
-
-// validSeccompPolicies are the policy names sandbox.ValidatePolicy accepts.
-// Duplicated here (rather than importing the sandbox package) to keep config
-// free of a dependency on sandbox — an unknown value is ignored so a typo can
-// never silently disable the sandbox.
-var validSeccompPolicies = map[string]bool{
-	"default": true, "strict": true, "permissive": true, "disabled": true,
 }
 
 type Config struct {
@@ -123,12 +113,6 @@ func applyEnvOverrides(cfg *Config) []string {
 			cfg.Server.Port = port
 		}
 	}
-	if v := os.Getenv("ORVA_MAX_BODY_BYTES"); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
-			active = append(active, "ORVA_MAX_BODY_BYTES")
-			cfg.Server.MaxBodyBytes = n
-		}
-	}
 	if v := os.Getenv("ORVA_CORS_ORIGINS"); v != "" {
 		// Comma-separated allow-list. Default is ["*"]; set an explicit
 		// list to lock the dashboard/API to known origins.
@@ -141,12 +125,6 @@ func applyEnvOverrides(cfg *Config) []string {
 		if len(origins) > 0 {
 			active = append(active, "ORVA_CORS_ORIGINS")
 			cfg.Security.CORSOrigins = origins
-		}
-	}
-	if v := os.Getenv("ORVA_SECCOMP_POLICY"); v != "" {
-		if validSeccompPolicies[v] {
-			active = append(active, "ORVA_SECCOMP_POLICY")
-			cfg.Sandbox.SeccompPolicy = v
 		}
 	}
 	if v := os.Getenv("ORVA_WRITE_TIMEOUT_SEC"); v != "" {

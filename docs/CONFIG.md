@@ -17,9 +17,7 @@ names that stopped doing anything are deleted rather than deprecated.
 | `ORVA_HOST` | `0.0.0.0` | Bind address for the HTTP listener. Set to `127.0.0.1` to listen on loopback only (recommended behind a reverse proxy). |
 | `ORVA_PORT` | `8443` | Listen port — plain HTTP, no TLS. Set to `8080` when a reverse proxy owns 8443. |
 | `ORVA_WRITE_TIMEOUT_SEC` | `60` | Response write timeout. Must exceed your longest function `timeout_ms` for **buffered** responses, or Orva will cut them off. It does **not** bound streaming responses: the write deadline is cleared on the streaming path, which is governed by `stream_max_seconds` (default 300) instead. |
-| `ORVA_MAX_BODY_BYTES` | `6291456` | Max request body (bytes) for `/api/v1/*` JSON endpoints. Function code uploads (`/deploy`, `/deploy-inline`) and `/restore` are exempt — those are bounded by the 50 MB code-size cap instead. |
 | `ORVA_CORS_ORIGINS` | `*` | Comma-separated allow-list of browser origins for the API/dashboard. Default allows all; set an explicit list (e.g. `https://orva.example`) to lock it down. With an explicit list Orva echoes back the request's own `Origin` when it is a member and sends `Vary: Origin`; a request from an unlisted origin gets no `Access-Control-Allow-Origin` at all. The same list also gates `/mcp`: a browser request with an unlisted `Origin` is rejected 403 before auth, while requests with no `Origin` (every non-browser MCP client) are always allowed. Narrowing this therefore affects third-party agent-channel consumers too, not just the dashboard. |
-| `ORVA_SECCOMP_POLICY` | `default` | Seccomp policy applied to every sandbox: `default` / `strict` / `permissive` / `disabled`. An unrecognized value is ignored (stays `default`). |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `ORVA_SECURE_COOKIES` | `false` | Force the `Secure` flag on session cookies. Orva already sets it automatically when the request arrives over TLS or carries `X-Forwarded-Proto: https`; set this when neither is visible to it. |
 | `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
@@ -60,20 +58,16 @@ deployment and exposing them as knobs would only create confusion:
 | New-function memory | `64` MB — change per function, see below |
 | Default function CPUs | `0.5` |
 | Deploy tarball cap | 50 MB |
+| HTTP body cap | 6 MiB; upload endpoints use their own limits |
+| Worker seccomp | Runtime profile with additional socket syscalls for `network_mode: egress` |
 | Log format | `json` |
 | Max concurrent invocations | `cpu_count × 64` (min 200) |
 | Max processes per sandbox | 32 (`--cgroup_pids_max`) |
 
 Timeout and memory are **per-function**, not per-instance: the values above
 are only what a function gets when it is created without an explicit one.
-Change them on the function itself and the change applies immediately, with
-no restart:
-
-```bash
-curl -X PUT -H "X-Orva-API-Key: $KEY" -H 'Content-Type: application/json' \
-  http://localhost:8443/api/v1/functions/my-fn \
-  -d '{"timeout_ms":60000,"memory_mb":256}'
-```
+Change them through [managed function configuration](API.md#managed-configuration-publication).
+Install the new generation explicitly; review separately to restore SDK authority.
 
 There is deliberately no instance-wide override for these — one existed as
 `ORVA_DEFAULT_TIMEOUT_MS` / `ORVA_DEFAULT_MEMORY_MB` and was removed because

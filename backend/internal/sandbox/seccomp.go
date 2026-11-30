@@ -217,18 +217,8 @@ func syscallSupportedOnArch(name, goarch string) bool {
 // SeccompAllowForNetworkMode returns the extra syscalls a sandbox needs when the
 // operator has granted it outbound network access.
 //
-// The base policies deliberately permit only the socket calls Node's internal
-// IPC needs — `connect` is NOT among them (see defaultSyscalls). Those calls
-// live in networkSyscalls, which previously reached a sandbox only by switching
-// the entire instance to the `permissive` base via ORVA_SECCOMP_POLICY.
-//
-// That made network_mode=egress a per-function toggle whose effect depended on a
-// global env var: flipping it looked like it worked, but the function could not
-// open an outbound connection at all, and seccomp killed the attempt long before
-// the egress policy was consulted. Granting these syscalls per function, driven
-// by the same field that grants the network namespace, is what makes the toggle
-// mean what it says. What the function may then *reach* is decided by the
-// compiled NSTUN egress policy, which is the control that belongs in that role.
+// The default profile omits connect; egress functions need that syscall to
+// reach the destinations permitted by their compiled NSTUN policy.
 func SeccompAllowForNetworkMode(mode string) []string {
 	if mode != "egress" {
 		return nil
@@ -245,9 +235,7 @@ func BuildSeccompPolicy(base string, allow, block []string) string {
 
 // seccompBaseBuild names the dependency-install profile. It is deliberately
 // absent from ValidatePolicy/ListPolicies: it is chosen by RunBuild for build
-// jails, never by an operator for worker sandboxes (ORVA_SECCOMP_POLICY is
-// validated against the four public names, so this one cannot be selected
-// there even by typo).
+// jails rather than for worker sandboxes.
 const seccompBaseBuild = "build"
 
 // BuildJailSeccompPolicy returns the Kafel policy a build jail runs under.

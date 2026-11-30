@@ -33,6 +33,9 @@ unreleased range, and the sections below as the record for everything before it.
 - Remove `ORVA_MANAGED_NODE_GENERATION` and `ORVA_MANAGED_PYTHON_GENERATION`
   from the service configuration. The daemon always uses recorded sealed
   runtime generations or seals a trusted installed runtime when one is missing.
+- Remove `ORVA_MAX_BODY_BYTES` and `ORVA_SECCOMP_POLICY`. The managed server
+  already uses a fixed HTTP body cap and runtime-specific worker seccomp with
+  per-function egress syscall allowances.
 
 ## v2026.11.30
 
