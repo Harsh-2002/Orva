@@ -14,13 +14,7 @@ const serverEnvironment = [
   ['ORVA_HOST', '0.0.0.0', 'HTTP bind address. Use 127.0.0.1 behind a local reverse proxy.'],
   ['ORVA_PORT', '8443', 'Plain-HTTP listen port.'],
   ['ORVA_WRITE_TIMEOUT_SEC', '60', 'Buffered-response write timeout in seconds.'],
-  [
-    'ORVA_MAX_BODY_BYTES',
-    '6291456',
-    'JSON API request-body limit; deploy and restore uploads have separate limits.',
-  ],
   ['ORVA_CORS_ORIGINS', '*', 'Comma-separated browser and MCP Origin allow-list.'],
-  ['ORVA_SECCOMP_POLICY', 'default', 'Sandbox policy: default, strict, permissive, or disabled.'],
   ['ORVA_LOG_LEVEL', 'info', 'Logging level: debug, info, warn, or error.'],
   ['ORVA_SECURE_COOKIES', 'false', 'Force secure cookies when Orva cannot observe TLS or X-Forwarded-Proto.'],
   [
@@ -40,6 +34,17 @@ const serverEnvironment = [
     'ORVA_CGROUPV2_MOUNT',
     'auto-detected',
     'Delegated cgroup v2 subtree for CPU, memory, and process limits.',
+  ],
+  [
+    'ORVA_MANAGED_WITNESS_PATH',
+    '/etc/orva/host-witness/witness (native); /var/lib/orva-host/witness (Docker)',
+    'Absolute path to the pre-provisioned host witness.',
+  ],
+  ['ORVA_MANAGED_BACKUP_DIR', 'unset', 'An additional backup root to exclude from witness placement.'],
+  [
+    'ORVA_MANAGED_WORKLOAD_PARENT',
+    'orva.workers under the service or container cgroup',
+    'Override only when starting in the daemon leaf of a manually delegated budget.',
   ],
 ] as const;
 
@@ -280,14 +285,6 @@ def handler(event):
               downstream. <span class="num">0</span> means unlimited.
             </dd>
           </div>
-          <div>
-            <dt><span class="num">sdk</span></dt>
-            <dd>
-              In default mode, enable <span class="num">Allow Orva SDK</span> in the function editor or use the
-              API or CLI. New functions default to <span class="num">false</span>. This switch does not grant
-              permissions in managed mode.
-            </dd>
-          </div>
         </dl>
       </section>
 
@@ -296,24 +293,20 @@ def handler(event):
         <h2>The SDK</h2>
         <p>
           The <span class="num">orva</span> package is preinstalled in every sandbox. There is nothing to add to
-          a manifest and no network call to fetch it. SDK permissions depend on the serving mode:
+          a manifest and no network call to fetch it. SDK operations use a private inherited per-worker channel
+          and work with <span class="num">network_mode: none</span>.
         </p>
-        <ul class="bullets">
-          <li>
-            <strong>Default mode:</strong> SDK operations use a private inherited per-worker channel and require
-            <span class="num">sdk: true</span>. They work with <span class="num">network_mode: none</span>.
-          </li>
-          <li>
-            <strong>Managed mode (opt-in):</strong> the same channel carries SDK calls, but Function IAM replaces
-            the broad permission switch. Protected operations are denied until explicitly granted and reviewed.
-            Function-to-function calls need both a caller grant and target acceptance.
-          </li>
-        </ul>
         <p>
-          Outbound requests to external services still need egress. If your previous installation used
-          internal HTTP for SDK calls, upgrade the server and runtime adapters together. Existing egress
-          functions retain SDK access in default mode; new functions need explicit permission. Upgrading does
-          not enroll an existing instance into managed mode.
+          Function IAM denies protected operations until you grant and review them. Function-to-function calls
+          need both a caller grant and target acceptance. Outbound requests to external services still need
+          egress.
+        </p>
+        <p>
+          Fresh installs use managed serving. To upgrade a legacy instance, stop the old server, take a cold
+          backup and follow the <a class="link" href={`${repo}/blob/main/docs/OPERATIONS.md`}
+            >offline enrollment runbook</a
+          > before starting the new server. Install new deployments explicitly, then review the permissions for
+          the installed generation.
         </p>
 
         <h3>KV</h3>
@@ -415,7 +408,8 @@ def handler(event):
 $ printf %s "$ORVA_KEY" | orva login --endpoint https://orva.example.com --api-key -
 
 $ orva system health
-$ orva deploy ./my-fn --name my-fn --runtime node
+$ orva deploy ./my-fn --name my-fn --runtime node --follow
+$ orva deployments install <deployment-id>
 $ orva invoke my-fn --body '{"hello":"world"}'
 $ orva logs my-fn --follow`}
         />
@@ -519,9 +513,8 @@ $ orva logs my-fn --follow`}
         <h3>Credentials</h3>
         <p>
           With the private worker channel, SDK calls no longer use an SDK bearer token or an internal HTTP
-          route. The channel closes when the worker exits. Function IAM governs SDK operations only on an
-          opted-in managed instance; it does not replace operator authentication, public invocation
-          authentication, or network policy. See the
+          route. The channel closes when the worker exits. Function IAM governs SDK operations. Operator
+          authentication, public invocation authentication, and network policy apply independently. See the
           <a class="link" href={`${repo}/blob/main/docs/API.md#managed-server`}>managed API reference</a>
           and <a class="link" href={`${repo}/blob/main/docs/FUNCTION_IAM_PLAN.md`}>Function IAM plan</a>.
           <a class="link" href={`${repo}/blob/main/docs/SECURITY.md`}>SECURITY.md</a> sets out each credential class
@@ -533,8 +526,8 @@ $ orva logs my-fn --follow`}
       <section id="mcp">
         <h2>MCP</h2>
         <p>
-          Orva exposes <span class="num">73</span> tools over Model Context Protocol, so an agent can operate the
-          default-mode instance the same way you do. A read-only key reaches
+          Orva exposes <span class="num">83</span> tools to an all-permissions key over Model Context Protocol,
+          so an agent can operate the default-mode instance the same way you do. A read-only key reaches
           <span class="num">28</span> of them. Authentication is OAuth 2.1 or a static bearer token.
         </p>
         <CodeBlock
