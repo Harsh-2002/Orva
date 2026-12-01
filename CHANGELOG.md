@@ -14,11 +14,6 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
-### Fixed
-
-- The Alpine/OpenRC installer delegates a cgroup-v2 budget to the service
-  account before starting managed Orva.
-
 ## v2026.12.01
 
 ### Breaking
@@ -30,6 +25,8 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Fixed
 
+- The Alpine/OpenRC installer delegates a cgroup-v2 budget to the service
+  account before starting managed Orva.
 - Managed enrollment retains egress mode and managed workers use the compiled
   firewall policy.
 - Managed serving honors browser origin, proxy and session settings, and serves
