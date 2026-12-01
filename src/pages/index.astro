@@ -84,19 +84,17 @@ const capabilities = [
 ---
 
 <Layout
-  title="Orva, self-hosted functions in a kernel sandbox"
-  description="Self-hosted functions that run in a kernel sandbox. Node, Python and TypeScript on your own hardware, with five enforced boundaries per call. No control plane, no external database, no telemetry."
+  title="Orva — fast, self-hosted Functions as a Service"
+  description="Run your function fast on your own server. Orva is self-hosted Functions as a Service, like AWS Lambda or Cloudflare Workers."
 >
   <!-- 1. Hero ------------------------------------------------------------- -->
   <section class="section hero">
     <div class="container">
       <Brand />
-      <h1 class="display hero__h">Functions that run in a kernel sandbox.</h1>
+      <h1 class="display hero__h">Run your function on your own server.</h1>
       <p class="lead hero__p">
-        Orva deploys JavaScript, TypeScript and Python onto your own hardware and puts five kernel-enforced
-        boundaries between each call and the host. The documented two-vCPU fixtures measured cold starts of
-        <span class="num">~30 to 120 ms</span>, and warm hits of <span class="num">~2 to 15 ms</span>. These
-        are reference measurements, not a guarantee; your function and hardware determine actual latency.
+        Orva is fast, self-hosted Functions as a Service. If you know AWS Lambda or Cloudflare Workers, the
+        idea is familiar: write a function in JavaScript, TypeScript or Python and run it when you need it.
       </p>
       <div class="hero__cta">
         <a class="btn btn--primary" href="#install">Get started</a>
@@ -121,6 +119,10 @@ const capabilities = [
         A self-hosted function runtime for a homelab or a single on-premises box. You write a handler, Orva
         builds it, spawns it inside an <a class="link" href="https://github.com/google/nsjail">nsjail</a>
         sandbox and serves it over HTTP.
+      </p>
+      <p class="muted">
+        In the documented two-vCPU tests, cold starts took <span class="num">~30 to 120 ms</span> and warm calls
+        took <span class="num">~2 to 15 ms</span>. Actual latency depends on your function and hardware.
       </p>
       <p class="muted">
         There is no control plane to run, no external database and no telemetry. State lives in one SQLite
