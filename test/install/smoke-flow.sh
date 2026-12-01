@@ -89,7 +89,9 @@ install_managed_build() {
             succeeded)
                 "${CURL[@]}" -X POST "$BASE/api/v1/deployments/$id/install" >/dev/null
                 return $? ;;
-            failed) return 1 ;;
+            failed)
+                jq -r '.error_message // "managed build failed without a diagnostic"' <<<"$build" >&2
+                return 1 ;;
         esac
         sleep 1
     done

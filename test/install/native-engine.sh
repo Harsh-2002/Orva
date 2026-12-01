@@ -89,7 +89,7 @@ deploy() {
     if [[ "$managed" == 1 ]]; then
         deployment=$("${orva[@]}" deploy "$1" --name "$2" --runtime "$3" --follow -o json |
             jq -er '.deployment_id // .id')
-        "${orva[@]}" deployments install "$deployment"
+        "${orva[@]}" deployments install "$deployment" --yes
     else
         "${orva[@]}" deploy "$1" --name "$2" --runtime "$3" --follow
     fi
