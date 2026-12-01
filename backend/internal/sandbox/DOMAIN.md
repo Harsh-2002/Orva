@@ -69,10 +69,9 @@ FD cleanup and explicit missing-controller denial across all startup paths.
 Fixture children use pipes because the minimal runtime profile has no
 `/dev/null`; the tests do not add a device mount to broaden that profile.
 
-Keep the legacy delegate disabled in the test guest using an invalid explicit
-legacy override, so compatibility tests cannot move the test process through
-legacy setup. This is a test invocation using an existing environment setting,
-not a new production flag. Run ordinary package tests and vet offline, then the
+Run ordinary package tests and vet offline, then run only the real domain
+tests in the guest so compatibility tests do not exercise automatic delegation
+in the same process:
 race-compiled binary directly with the physical-test variables:
 
 ```sh
@@ -81,9 +80,8 @@ go test -race -c -o /sandbox.test ./backend/internal/sandbox
 go vet ./backend/internal/sandbox
 # Via msb exec, without a waiting guest shell:
 env -i PATH=/usr/local/go/bin:/usr/bin:/bin HOME=/tmp \
-  ORVA_CGROUPV2_MOUNT=/invalid-legacy-delegate \
   ORVA_SANDBOX_DOMAIN_TEST=1 ORVA_FENCE_TEST_SCRATCH=disposable-vm \
-  ORVA_SANDBOX_ROOTFS=/runtimes /sandbox.test -test.v
+  ORVA_SANDBOX_ROOTFS=/runtimes /sandbox.test -test.run '^TestDomainReal' -test.v
 ```
 
 Record skips explicitly: an ordinary invocation skips physical cases rather

@@ -1,7 +1,8 @@
 # Configuration
 
-Orva is configured entirely through environment variables. There is no
-config file. The installer and Docker Compose supply the standard paths.
+Orva uses environment variables for startup configuration and stores runtime
+settings in SQLite. The installer and Docker Compose supply the standard
+paths. There is no server config file.
 
 Every variable below has an observable runtime effect. A knob that an
 operator can set with no consequence is worse than no knob at all, so
@@ -11,21 +12,26 @@ names that stopped doing anything are deleted rather than deprecated.
 
 ## Environment variables
 
+### Common server settings
+
 | env | default | what |
 |-----|---------|------|
-| `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (Docker) | Root for SQLite DB, function code, and rootfs trees. DB and rootfs paths are derived automatically. |
+| `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
 | `ORVA_HOST` | `0.0.0.0` | Bind address for the HTTP listener. Set to `127.0.0.1` to listen on loopback only (recommended behind a reverse proxy). |
 | `ORVA_PORT` | `8443` | Listen port — plain HTTP, no TLS. Set to `8080` when a reverse proxy owns 8443. |
 | `ORVA_WRITE_TIMEOUT_SEC` | `60` | Response write timeout. Must exceed your longest function `timeout_ms` for **buffered** responses, or Orva will cut them off. It does **not** bound streaming responses: the write deadline is cleared on the streaming path, which is governed by `stream_max_seconds` (default 300) instead. |
 | `ORVA_CORS_ORIGINS` | `*` | Comma-separated allow-list of browser origins for the API/dashboard. Default allows all; set an explicit list (e.g. `https://orva.example`) to lock it down. With an explicit list Orva echoes back the request's own `Origin` when it is a member and sends `Vary: Origin`; a request from an unlisted origin gets no `Access-Control-Allow-Origin` at all. The same list also gates `/mcp`: a browser request with an unlisted `Origin` is rejected 403 before auth, while requests with no `Origin` (every non-browser MCP client) are always allowed. Narrowing this therefore affects third-party agent-channel consumers too, not just the dashboard. |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
-| `ORVA_SECURE_COOKIES` | `false` | Force the `Secure` flag on session cookies. Orva already sets it automatically when the request arrives over TLS or carries `X-Forwarded-Proto: https`; set this when neither is visible to it. |
 | `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
-| `ORVA_SESSION_DAYS` | `7` | Session cookie lifetime in days. Single-operator instances can set this to `30`. |
+
+### Advanced settings
+
+| env | default | what |
+|-----|---------|------|
+| `ORVA_SECURE_COOKIES` | `false` | Force the `Secure` flag on session cookies. Orva already sets it automatically when the request arrives over TLS or carries `X-Forwarded-Proto: https`. This override does not supply the HTTPS scheme used for OAuth and same-origin checks; configure the proxy to forward that scheme. |
 | `ORVA_PPROF_ADDR` | (unset; direct runtime input) | When set (e.g. `127.0.0.1:6060`), starts a Go `net/http/pprof` debug listener on that address. Bind to loopback only — it exposes goroutine/heap profiles. Off by default. |
-| `ORVA_IMAGE` | (image-stamped; direct runtime input) | The image reference this instance runs from, echoed at `GET /api/v1/system/health` and in Settings → Build info. The published image stamps it; set it yourself only for a mirrored or re-tagged copy. A bare-metal install leaves it unset and reports no image. |
+| `ORVA_IMAGE` | (image-stamped; direct runtime input) | As a Compose substitution, selects the image. Inside the server process it only labels the image in health and Settings → Build info. The shipped Compose file uses the same value for both. |
 | `ORVA_DISABLE_USERNS` | installer-selected; `0` in Docker (direct runtime input) | `0` keeps nsjail's preferred user namespace; `1` uses its file-capability fallback when the host blocks user-namespace setup. The bare-metal installer execution-tests the selected mode as the `orva` service user. Set only `0` or `1`: an explicit choice is verified and fails installation if it cannot run. |
-| `ORVA_CGROUPV2_MOUNT` | (auto-detected; direct runtime input) | Explicit worker cgroup v2 subtree for per-sandbox CPU, memory, and process limits. Normally leave unset: Orva creates `orva.daemon` and `orva.workers` inside its own delegated service/container cgroup and verifies the child limit files. The override must be an absolute, already delegated and writable **child of Orva's own cgroup**; old host-root overrides are rejected. Orva never searches writable ancestors. If no safe subtree is available, health reports `rlimit_only`. |
 
 ### Host storage and delegation
 
@@ -33,12 +39,12 @@ names that stopped doing anything are deleted rather than deprecated.
 |-----|---------|------|
 | `ORVA_MANAGED_WITNESS_PATH` | `/etc/orva/host-witness/witness` (native); `/var/lib/orva-host/witness` (Docker entrypoint) | Absolute path to the pre-provisioned, private host witness. No creation or rotation at serving startup. |
 | `ORVA_MANAGED_BACKUP_DIR` | unset | Additional existing absolute backup root to exclude from witness placement, in addition to `ORVA_DATA_DIR`. Keep all other backup tooling away from the witness too. |
-| `ORVA_MANAGED_WORKLOAD_PARENT` | `orva.workers` beneath the current service/container cgroup | Exact absolute `orva.workers` child of an owned, non-root cgroup-v2 budget. Explicitly set the original path when launching in an already delegated budget's `orva.daemon` leaf. This is not `ORVA_CGROUPV2_MOUNT`. |
+| `ORVA_MANAGED_WORKLOAD_PARENT` | `orva.workers` beneath the current service/container cgroup | Exact absolute `orva.workers` child of an owned, non-root cgroup-v2 budget. Explicitly set the original path when launching in an already delegated budget's `orva.daemon` leaf. |
 
 Managed serving uses the recorded sealed runtime generation or seals an installed
 trusted rootfs before listening. At least one language must have a generation.
 Managed HTTP and MCP honor `ORVA_CORS_ORIGINS`; browser authentication honors
-`ORVA_SECURE_COOKIES` and `ORVA_SESSION_DAYS`. Managed serving also honors
+`ORVA_SECURE_COOKIES`. Managed serving also honors
 `ORVA_TRUSTED_PROXY` when identifying clients.
 
 ---
@@ -80,7 +86,6 @@ nothing read it, so setting it silently did nothing.
 ```yaml
 environment:
   ORVA_WRITE_TIMEOUT_SEC: "90"    # headroom above your longest function timeout
-  ORVA_SESSION_DAYS: "30"         # single-operator instance
 ```
 
 Orva does not terminate TLS. Run a reverse proxy (nginx, Caddy, Traefik) in
@@ -98,6 +103,16 @@ Orva. **Do not set it on a plain-HTTP instance** — a browser will not store a
 LAN address bounces straight back to the login screen.
 
 ---
+
+## Runtime-tunable: browser session lifetime
+
+Set the lifetime in **Settings → Active sessions**. Orva stores it in
+`system_config` as `browser_session_days` and uses it for new and refreshed
+browser sessions without a restart. Existing sessions keep their expiration.
+The default is seven days. The first startup with this version imports a valid
+legacy `ORVA_SESSION_DAYS` value if no lifetime is stored yet. Keep the variable
+for that startup, then remove it after confirming the value in Settings.
+Subsequent changes to the variable do not overwrite the stored value.
 
 ## Runtime-tunable: pool config (per-function)
 

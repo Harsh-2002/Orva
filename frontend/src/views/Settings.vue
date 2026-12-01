@@ -566,6 +566,55 @@
         </span>
       </div>
 
+      <form
+        v-if="sessionDays !== null"
+        class="space-y-2"
+        @submit.prevent="saveSessionLifetime"
+      >
+        <div class="flex flex-wrap items-end gap-3">
+          <Input
+            v-model="sessionDaysDraft"
+            class="max-w-48"
+            label="Session lifetime (days)"
+            type="number"
+            :disabled="savingSessionDays"
+            @update:model-value="sessionDaysSaved = false"
+          />
+          <Button
+            type="submit"
+            :disabled="!validSessionDays || Number(sessionDaysDraft) === sessionDays"
+            :loading="savingSessionDays"
+          >
+            Save session lifetime
+          </Button>
+        </div>
+        <p class="text-xs text-foreground-muted">
+          Applies to new sign-ins and refreshed sessions. Existing sessions keep their expiration.
+        </p>
+        <p
+          v-if="sessionDaysSaved"
+          role="status"
+          class="text-xs text-success-fg"
+        >
+          Session lifetime saved.
+        </p>
+      </form>
+      <p
+        v-if="sessionDaysError"
+        role="alert"
+        class="text-xs text-danger-fg"
+      >
+        {{ sessionDaysError }}
+      </p>
+      <Button
+        v-if="sessionDaysError && sessionDays === null"
+        size="sm"
+        variant="secondary"
+        @click="fetchSessionLifetime"
+      >
+        Retry session settings
+      </Button>
+
       <div
         v-if="sessionsError"
         class="rounded-md border border-danger-ring bg-danger-tint p-3 text-xs text-danger-fg"
@@ -725,6 +774,7 @@ import {
 } from '@lucide/vue'
 import AISettingsPanel from '@/components/ai/AISettingsPanel.vue'
 import Button from '@/components/common/Button.vue'
+import Input from '@/components/common/Input.vue'
 import { useConfirmStore } from '@/stores/confirm'
 import { useAuthStore } from '@/stores/auth'
 import { useSystemStore } from '@/stores/system'
@@ -737,6 +787,8 @@ import {
   revokeConnectedApp,
   removeOAuthApplication,
   listSessions,
+  getSessionLifetime,
+  setSessionLifetime,
   revokeSession,
 } from '@/api/endpoints'
 import { formatRelative } from '@/utils/time'
@@ -1031,6 +1083,40 @@ const scopeBadgeClass = (s) => {
 
 const sessions = ref([])
 const sessionsError = ref('')
+const sessionDays = ref(null)
+const sessionDaysDraft = ref('')
+const savingSessionDays = ref(false)
+const sessionDaysError = ref('')
+const sessionDaysSaved = ref(false)
+const validSessionDays = computed(() => /^[1-9]\d*$/.test(String(sessionDaysDraft.value)) && Number(sessionDaysDraft.value) <= 106751)
+
+async function fetchSessionLifetime() {
+  sessionDaysError.value = ''
+  try {
+    const { data } = await getSessionLifetime()
+    sessionDays.value = data.days
+    sessionDaysDraft.value = String(data.days)
+  } catch (error) {
+    sessionDaysError.value = error.response?.data?.error?.message || 'Could not load the browser session lifetime.'
+  }
+}
+
+async function saveSessionLifetime() {
+  if (!validSessionDays.value || savingSessionDays.value || Number(sessionDaysDraft.value) === sessionDays.value) return
+  savingSessionDays.value = true
+  sessionDaysSaved.value = false
+  sessionDaysError.value = ''
+  try {
+    const { data } = await setSessionLifetime(Number(sessionDaysDraft.value))
+    sessionDays.value = data.days
+    sessionDaysDraft.value = String(data.days)
+    sessionDaysSaved.value = true
+  } catch (error) {
+    sessionDaysError.value = error.response?.data?.error?.message || 'Could not save the browser session lifetime.'
+  } finally {
+    savingSessionDays.value = false
+  }
+}
 const revokingPrefix = ref('')
 
 const fetchSessions = async () => {
@@ -1075,6 +1161,7 @@ const maskPrefix = (p) => {
 
 onMounted(fetchConnectedApps)
 onMounted(fetchSessions)
+onMounted(fetchSessionLifetime)
 
 // downloadBackup just hands the URL to the browser. The session cookie
 // is sent automatically (same-origin), the server replies with

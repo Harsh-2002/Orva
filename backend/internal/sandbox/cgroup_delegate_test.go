@@ -42,14 +42,14 @@ func TestCgroupControllerRequirements(t *testing.T) {
 	}
 }
 
-func TestCgroupOverrideCannotEscapeServiceBudget(t *testing.T) {
+func TestCgroupChildCannotEscapeServiceBudget(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "orva.service")
 	for _, path := range []string{base, filepath.Dir(base), filepath.Join(filepath.Dir(base), "other.service"), "relative/group"} {
-		if err := validateCgroupOverride(base, path); err == nil {
-			t.Fatalf("accepted override outside own delegate: %q", path)
+		if err := validateCgroupChild(base, path); err == nil {
+			t.Fatalf("accepted path outside own delegate: %q", path)
 		}
 	}
-	if err := validateCgroupOverride(base, filepath.Join(base, "workers")); err != nil {
+	if err := validateCgroupChild(base, filepath.Join(base, "workers")); err != nil {
 		t.Fatalf("rejected owned child: %v", err)
 	}
 }

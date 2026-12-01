@@ -28,6 +28,7 @@ type AuthHandler struct {
 	DB                *database.Database
 	SecureCookies     bool // set when Orva is behind an HTTPS reverse proxy
 	SessionMaxAgeSecs int  // 0 → default 7 days
+	SessionLifetime   func() time.Duration
 
 	// InvalidateSession evicts a session token from the auth middleware's
 	// memo. Deleting the sessions row is only half a revocation: the
@@ -61,14 +62,13 @@ func (h *AuthHandler) forgetSession(token string) {
 }
 
 func (h *AuthHandler) sessionMaxAge() int {
+	if h.SessionLifetime != nil {
+		return int(h.SessionLifetime() / time.Second)
+	}
 	if h.SessionMaxAgeSecs > 0 {
 		return h.SessionMaxAgeSecs
 	}
 	return 7 * 24 * 60 * 60 // 604800 — 7 days
-}
-
-func (h *AuthHandler) sessionTTL() time.Duration {
-	return time.Duration(h.sessionMaxAge()) * time.Second
 }
 
 // secureCookie decides the Secure flag for the session cookie.
@@ -239,13 +239,14 @@ func (h *AuthHandler) Onboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create session and set cookie.
-	session, err := h.DB.CreateSession(user.ID, h.sessionTTL())
+	maxAge := h.sessionMaxAge()
+	session, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to create session", "")
 		return
 	}
 
-	h.setSessionCookie(w, r, session.Token, h.sessionMaxAge())
+	h.setSessionCookie(w, r, session.Token, maxAge)
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
@@ -283,13 +284,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := h.DB.CreateSession(user.ID, h.sessionTTL())
+	maxAge := h.sessionMaxAge()
+	session, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to create session", "")
 		return
 	}
 
-	h.setSessionCookie(w, r, session.Token, h.sessionMaxAge())
+	h.setSessionCookie(w, r, session.Token, maxAge)
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
@@ -342,7 +344,8 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid session", "")
 		return
 	}
-	newSession, err := h.DB.CreateSession(user.ID, h.sessionTTL())
+	maxAge := h.sessionMaxAge()
+	newSession, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to create session", "")
 		return
@@ -350,7 +353,7 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	// Best-effort revoke of the old token.
 	h.revokeSession(cookie.Value)
 
-	h.setSessionCookie(w, r, newSession.Token, h.sessionMaxAge())
+	h.setSessionCookie(w, r, newSession.Token, maxAge)
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"expires_at": newSession.ExpiresAt,
 		"user": map[string]any{

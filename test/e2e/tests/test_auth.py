@@ -46,6 +46,11 @@ def main():
         check("me without a session cookie -> 401", mc == 401, f"status {mc}: {str(mbody)[:160]}")
         amc, _ = anon.req("GET", "/api/v1/auth/me", expect=range(200, 599))
         check("anon me -> 401", amc == 401, f"status {amc}")
+        for method, body in (("GET", None), ("PUT", {"days": 7})):
+            setting, _ = c.req(method, "/api/v1/auth/session-lifetime", body,
+                               expect=range(200, 599))
+            check(f"{method} session lifetime rejects API-key-only access",
+                  setting == 401, f"status {setting}")
 
         section("public endpoint reachable without auth")
         # system/health is explicitly skipped by the auth middleware (GET only).

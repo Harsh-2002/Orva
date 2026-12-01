@@ -86,24 +86,33 @@ server settings, set them on the `orva` service or under `environment:` in
 Docker Compose. To change the **host port** in the installer's Compose setup,
 pass `--port` to the installer instead.
 
+### Common server settings
+
 | Server variable | What it controls |
 | --- | --- |
-| `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. The installer uses `/var/lib/orva` by default. |
+| `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. With the standard Docker image, change the host volume or bind mount source and keep the container path `/var/lib/orva`. |
 | `ORVA_HOST` | HTTP bind address (default: `0.0.0.0`). |
 | `ORVA_PORT` | HTTP listen port (default: `8443`). |
 | `ORVA_WRITE_TIMEOUT_SEC` | Write timeout for buffered responses (default: `60` seconds). |
 | `ORVA_CORS_ORIGINS` | Comma-separated browser origins allowed to access the API or MCP (default: `*`). |
 | `ORVA_LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, or `error`. |
-| `ORVA_SECURE_COOKIES` | Require HTTPS for session cookies (default: `false`; automatically enabled when Orva sees HTTPS). |
 | `ORVA_TRUSTED_PROXY` | Trust forwarded client addresses (default: `false`). Enable only behind a trusted proxy that supplies `X-Forwarded-For`. |
-| `ORVA_SESSION_DAYS` | Browser session lifetime (default: `7` days). |
+
+### Advanced deployment and diagnostics
+
+Most installs can leave these at their defaults. See [Configuration](docs/CONFIG.md#advanced-settings) before overriding them.
+
+| Server variable | What it controls |
+| --- | --- |
+| `ORVA_SECURE_COOKIES` | Force secure cookies. Orva already does this when it detects HTTPS. |
 | `ORVA_PPROF_ADDR` | Optional Go profiling listener. Leave unset or bind to loopback. |
 | `ORVA_IMAGE` | Image reference reported in build info. The published container sets it. |
 | `ORVA_DISABLE_USERNS` | Set to `1` only for hosts that require nsjail's file-capability fallback. |
-| `ORVA_CGROUPV2_MOUNT` | Override the worker cgroup subtree. Normally detected automatically. |
 | `ORVA_MANAGED_WITNESS_PATH` | Override the path to the private host witness. |
 | `ORVA_MANAGED_BACKUP_DIR` | Additional backup directory that must not contain the host witness. |
 | `ORVA_MANAGED_WORKLOAD_PARENT` | Override the delegated `orva.workers` cgroup path. |
+
+Set browser session lifetime in **Settings → Active sessions**. The default is seven days.
 
 Installer settings are separate. The Linux installer accepts `ORVA_PORT`,
 `ORVA_DATA_DIR`, `ORVA_PREFIX`, `ORVA_COMPOSE_DIR`, and `ORVA_DOCKER_RUNTIME`

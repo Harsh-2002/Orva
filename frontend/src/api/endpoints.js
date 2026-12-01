@@ -184,6 +184,8 @@ export const removeOAuthApplication = (clientId) => apiClient.delete(`/oauth/cli
 
 // Active sessions (operator's own browser logins)
 export const listSessions = () => apiClient.get('/auth/sessions')
+export const getSessionLifetime = () => apiClient.get('/auth/session-lifetime', { sessionOnly: true })
+export const setSessionLifetime = (days) => apiClient.put('/auth/session-lifetime', { days }, { sessionOnly: true })
 
 export const revokeSession = (prefix) => apiClient.delete(`/auth/sessions/${prefix}`)
 

@@ -345,8 +345,15 @@ Returns `{"has_user": bool}` so the UI knows whether to route to
 
 ### `POST /api/v1/auth/refresh`
 Mints a **new** session token, sets it as the cookie, and revokes the old
-one — the previous cookie value stops working immediately. The lifetime is
-`ORVA_SESSION_DAYS` (default 7).
+one — the previous cookie value stops working immediately. The lifetime uses
+the current browser session setting (default seven days).
+
+### `GET /api/v1/auth/session-lifetime` and `PUT /api/v1/auth/session-lifetime`
+Read or update the browser session lifetime. Both require an admin browser
+session; PUT also requires a same-origin request. GET and PUT return
+`{"days":7}` (example). PUT accepts the same shape, with an integer `days`
+from 1 through 106751. Changes apply to new sign-ins and refreshed sessions;
+existing sessions keep their expiration.
 
 ### `POST /api/v1/auth/logout`
 Invalidates the session.

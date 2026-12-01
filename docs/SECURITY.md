@@ -485,7 +485,9 @@ truncated.
 ## What reaches the browser from your function
 
 Function output is served from the same origin as the dashboard and the API,
-and the dashboard session cookie is `Path=/` with `SameSite=Lax`. `auth_mode`
+and the dashboard session cookie is `Path=/` with `SameSite=Lax`. Browser
+session lifetime changes require a same-origin admin session and leave
+existing session expirations intact. `auth_mode`
 defaults to `none`, so a public function that reflects any part of its input
 would otherwise be same-origin XSS: script in that response could drive
 `/api/v1/keys` with the operator's cookie attached.
@@ -691,8 +693,7 @@ Per-function caps are enforced in two places:
 - **Per-process**: `--rlimit_as max` preserves the service user's existing
   hard address-space limit; it is a fallback, not the declared function
   memory budget.
-- **Per-cgroup** (when cgroup v2 delegation is available — the
-  `cgroupv2Delegate()` branch of `sandbox.go`'s `buildArgs()`):
+- **Per-cgroup** (inside the managed workload's owned cgroup-v2 budget):
   - `memory.max` at **1.5×** the declared `memory_mb`. The 0.5×
     headroom lets the kernel reclaim via PSI pressure before OOM-killing.
     The 1.5× factor matches the autoscaler's per-worker admission budget.
@@ -701,26 +702,13 @@ Per-function caps are enforced in two places:
     500 ms of CPU per 1000 ms wall — fractional CPU as bandwidth, not
     affinity, so the scheduler can load-balance freely).
 
-When cgroup controllers are not delegated, Orva deliberately refuses to pass
-invalid cgroup arguments to nsjail and falls back to `rlimit_as`. It reports
-`sandbox.resource_limits: "rlimit_only"` plus a warning in health and Settings.
-`--rlimit_as max` only preserves a hard limit the service user already had, and
-the shipped systemd unit sets `LimitAS=infinity` — so on an undelégated host
-there is **no hard memory bound**; the pool's admission accounting is the only
-brake. Delegate cgroup v2 controllers for a real memory, pid, and CPU boundary.
-
-Automatic detection stays inside the daemon's own service/container cgroup.
-Orva moves only itself into `orva.daemon`, enables the delegated controllers on
-the now-empty parent, and puts nsjail children under `orva.workers`. It does
-not climb to a writable host ancestor or create worker groups outside the
-service/container budget. If the visible cgroup is `/`, contains another
-process, or lacks writable child limit files, it reports `rlimit_only` instead
-of claiming hard enforcement. `ORVA_CGROUPV2_MOUNT` is an explicit operator
-override and must point at an already delegated worker subtree **inside that
-same service/container cgroup**; a host-root or sibling override is rejected.
-The Docker entrypoint first moves its known `tini` parent and CLI bootstrap
-helper into a sibling `orva.supervisor` leaf inside that same container cgroup;
-otherwise they would occupy the parent and prevent controller enablement.
+Managed serving refuses startup without a usable cgroup-v2 delegation. Orva
+moves itself into `orva.daemon`, enables controllers on the empty parent, and
+places workers below `orva.workers`. It never searches writable ancestors.
+Custom launchers can specify the exact `orva.workers` child using
+[`ORVA_MANAGED_WORKLOAD_PARENT`](CONFIG.md#host-storage-and-delegation).
+The Docker entrypoint moves its known `tini` parent into the sibling
+`orva.supervisor` leaf so it does not block controller enablement.
 
 The host-wide concurrency cap (`cfg.Sandbox.MaxConcurrent`, see the
 `TOO_MANY_REQUESTS` error) is enforced at the Go layer in

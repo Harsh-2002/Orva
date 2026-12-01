@@ -665,6 +665,12 @@ silently rejects writes outside HTTPS or `localhost`.
 **Fix.** Put a TLS terminator in front (see [DEPLOYMENT.md](DEPLOYMENT.md))
 or access via `localhost`/`127.0.0.1` from the host itself.
 
+## Browser session lifetime
+
+Change it in **Settings → Active sessions**. New sign-ins and session refreshes
+use the saved value immediately. Existing expirations stay unchanged; use the
+session list to revoke a login if it needs to end sooner.
+
 ## Symptom: containers won't start (auth flicker, redirected to /onboarding)
 
 **Diagnosis.** Browser localStorage shows `orva.hasUser=false` from a
