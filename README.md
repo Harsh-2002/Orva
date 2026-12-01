@@ -1,156 +1,58 @@
 # Orva
 
-[![Release](https://img.shields.io/github/v/release/Harsh-2002/Orva?style=flat-square&label=release&color=7c5cbf)](https://github.com/Harsh-2002/Orva/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Harsh-2002/Orva/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Harsh-2002/Orva/actions/workflows/ci.yml)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fharsh--2002%2Forva-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/Harsh-2002/Orva/pkgs/container/orva)
-[![License](https://img.shields.io/badge/license-Apache%202.0-green?style=flat-square)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
-[![Node](https://img.shields.io/badge/Node.js-26-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
-[![Python](https://img.shields.io/badge/Python-3.15-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
+Run JavaScript, TypeScript, and Python functions on your own server. Use Orva
+for webhooks, small APIs, and scheduled tasks without a cloud account.
 
-**Self-hosted Functions-as-a-Service for your homelab or on-prem server.**
+[Website](https://harsh-2002.github.io/Orva/) ·
+[Latest release](https://github.com/Harsh-2002/Orva/releases/latest) ·
+[Documentation](https://harsh-2002.github.io/Orva/docs/)
 
-Write a JavaScript, TypeScript, or Python function, hit deploy — Orva runs it in an
-isolated nsjail sandbox and serves it over HTTP. One Docker container gives you the
-runtime, a dashboard, a CLI, an MCP server, and a built-in AI assistant. It's for the
-Lambda/Workers workflow — write a function, invoke it over HTTP, schedule it, chain it —
-on hardware you control (a Pi, a homelab box, a VPS, bare metal). No cloud account, no
-per-invocation billing.
+## What you get
 
-> **Active development.** Solid for homelabs, side-projects, and internal tools.
-> Not recommended for customer-facing production yet.
+- A web dashboard and CLI to deploy functions, read logs, and roll back changes.
+- Isolated functions that run when called over HTTP, on a schedule, or as background jobs.
+- Built-in storage, secrets, and permissions for each function.
+- Optional dashboard Chat and an MCP endpoint for tools like Claude Code and Cursor.
 
-![Orva dashboard showing system health, activity, host resources, builds, and sandbox metrics](docs/assets/orva-dashboard.png)
+Orva uses Node.js 26 and Python 3.15.
+It is under active development and best suited to homelabs and internal tools.
 
----
+## Get started
 
-## Features
+With Docker and Docker Compose installed:
 
-- **Two runtimes** — `node` (Node.js 26, also runs TypeScript) and `python` (Python 3.15).
-- **Real isolation** — every function runs in its own nsjail sandbox: user namespace, chroot, cgroup v2 limits, and a seccomp syscall allowlist. → [Security](docs/SECURITY.md)
-- **Warm pools** — idle workers stay resident per function, so repeat calls skip cold start.
-- **Built-in primitives** — per-function KV store, background jobs (retries + backoff), cron schedules, function-to-function calls, encrypted secrets, custom routes, and signed inbound webhooks.
-- **Distributed tracing** — every HTTP → F2F → job chain shares one trace, with a waterfall view and zero code changes.
-- **Versioning** — content-hashed deploys with one-click (or one-command) rollback and side-by-side diffs.
-- **MCP + AI** — a 73-tool operator MCP server at `/mcp` and a built-in agentic AI assistant in the dashboard that operate your instance with your own provider key. → [AI & MCP](#ai--mcp)
-- **Templates** — 21 starters (Stripe/GitHub webhooks, JWT/OAuth, CSV→JSON, URL shortener, …) in the editor.
-
----
-
-## Quick start
-
-**Docker Compose** (recommended for persistent setups):
-
-```bash
+```sh
 curl -fsSL https://raw.githubusercontent.com/Harsh-2002/Orva/main/docker-compose.yml -o docker-compose.yml
 docker compose up -d
 ```
 
-Compose publishes on **http://localhost:3000** (it maps `3000:8443`), not
-`:8443`. Open it and finish the short onboarding flow.
+Open **http://localhost:3000** and create your administrator account. For a
+Linux install without Docker, see the [deployment guide](docs/DEPLOYMENT.md).
+For the standalone CLI, see the [CLI installation guide](docs/CLI.md#install).
 
-**Bare metal / VM** (systemd or OpenRC):
+**Upgrading an older installation?** If it still uses legacy mode, follow the
+[offline enrollment guide](docs/OPERATIONS.md#offline-legacy-enrollment)
+before starting the new version.
 
-```bash
-curl -fsSL https://github.com/Harsh-2002/Orva/releases/latest/download/install.sh | sh
-```
+## Run your first function
 
-The installer supports Debian/Ubuntu, Fedora/RHEL/Rocky/Alma, Alpine, Arch, and
-openSUSE. It verifies a real sandbox as the unprivileged `orva` service user and
-stops with a host-specific diagnosis if the kernel cannot run Orva securely.
-
-**CLI only** (operator laptop or CI runner):
-
-```bash
-curl -fsSL https://github.com/Harsh-2002/Orva/releases/latest/download/install-cli.sh | sh   # macOS / Linux
-irm  https://github.com/Harsh-2002/Orva/releases/latest/download/install-cli.ps1 | iex        # Windows
-```
-
-Installers are idempotent — re-run to upgrade; pin a version with `ORVA_VERSION=vYYYY.MM.DD`.
-TLS, reverse proxy, and backup guidance: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-After onboarding, connect the CLI and deploy:
-
-```bash
-orva login http://localhost:3000
-orva deploy ./src --name my-fn --runtime node   # runtimes: node | python
-orva invoke my-fn --body '{"name":"world"}'
-orva logs my-fn --follow
-```
-
-CLI reference: [docs/CLI.md](docs/CLI.md).
-
----
-
-## Environment variables
-
-Defaults work out of the box. These are all supported server environment variables:
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `ORVA_DATA_DIR` | `~/.orva` from a source binary; `/var/lib/orva` in packaged installs | Database, function code, runtime rootfs, and other persistent data. |
-| `ORVA_HOST` | `0.0.0.0` | HTTP bind address. Use `127.0.0.1` behind a local reverse proxy. |
-| `ORVA_PORT` | `8443` | Plain-HTTP listen port. |
-| `ORVA_WRITE_TIMEOUT_SEC` | `60` | Buffered-response write timeout in seconds. |
-| `ORVA_CORS_ORIGINS` | `*` | Comma-separated browser and MCP Origin allow-list. |
-| `ORVA_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
-| `ORVA_SECURE_COOKIES` | `false` | Force secure session cookies when Orva cannot observe TLS or `X-Forwarded-Proto`. |
-| `ORVA_TRUSTED_PROXY` | `false` | Trust proxy client-IP headers; enable only behind a proxy that rewrites them. |
-| `ORVA_SESSION_DAYS` | `7` | Session-cookie lifetime in days. |
-| `ORVA_PPROF_ADDR` | unset | Optional loopback-only Go diagnostics listener, for example `127.0.0.1:6060`. |
-| `ORVA_IMAGE` | image-stamped; unset on bare metal | Image identity reported by health and Settings. |
-| `ORVA_DISABLE_USERNS` | installer-selected; `0` in Docker | `0` uses user namespaces; `1` uses the installer-verified capability fallback. |
-| `ORVA_CGROUPV2_MOUNT` | auto-detected | Delegated cgroup v2 subtree used for hard CPU, memory, and process limits. |
-
-See [docs/CONFIG.md](docs/CONFIG.md) for validation rules, security implications, and examples.
-
----
-
-## Write a function
-
-The `orva` SDK is preinstalled in every sandbox — KV, function-to-function invoke, and
-background jobs, with nothing to install:
+Create a Node function in the dashboard and paste this into `handler.js`:
 
 ```js
-// Node — Python uses the same shape: from orva import kv, invoke, jobs
-const { kv, invoke, jobs } = require('orva')
-
-exports.handler = async (event) => {
-  await kv.put('hits', (await kv.get('hits') || 0) + 1)
-  await invoke('send-notification', { msg: 'hello' })   // child span in the same trace
-  await jobs.enqueue('audit-log', { at: Date.now() })   // async, retried on failure
-  return { statusCode: 200, body: { ok: true } }
-}
+exports.handler = async () => ({
+  statusCode: 200,
+  body: 'Hello from Orva!',
+})
 ```
 
-Enable **Allow Orva SDK** in the function settings (API: `sdk: true`, CLI:
-`--sdk`). New functions default to disabled. Current adapters use a private
-worker channel, so SDK calls work with the default `network_mode: none`;
-outbound networking is a separate permission needed for external API calls.
-SDK calls require a compatible installed adapter and the private channel;
-refresh the runtime adapters when upgrading. No SDK HTTP fallback is used.
+Click **Deploy**, wait for the build, then click **Install build**. Use **Run**
+in the editor or call the function's URL. For storage or calls to other functions,
+enable the SDK and review the permissions the function needs.
 
-Handler contract, event shape, and streaming: [docs/RUNTIMES.md](docs/RUNTIMES.md).
+## Learn more
 
----
+- [Write functions and use the SDK](docs/RUNTIMES.md)
+- [CLI commands](docs/CLI.md) and [API and MCP reference](docs/reference.md)
+- [Settings](docs/CONFIG.md), [security](docs/SECURITY.md), and [backups and upgrades](docs/OPERATIONS.md)
 
-## AI & MCP
-
-The dashboard's **AI** section operates the instance using your own OpenAI,
-Anthropic, or OpenAI-compatible provider key, with optional approval before writes.
-External AI agents can operate Orva through its MCP endpoint.
-
-To use an external MCP client such as Claude Code or Cursor, add:
-
-```
-https://your-orva-instance/mcp
-```
-
-The MCP server can create and deploy functions, invoke them, read logs, manage secrets,
-and browse KV. See the [Orva reference](docs/reference.md).
-
----
-
-## License
-
-Apache-2.0
+Licensed under [Apache 2.0](LICENSE).

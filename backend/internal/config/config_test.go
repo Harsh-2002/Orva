@@ -69,17 +69,16 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 		"ORVA_PPROF_ADDR",
 	)
 
-	for _, path := range []string{"../../../README.md", "../../../docs/CONFIG.md"} {
-		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		text := string(body)
-		for _, name := range all {
-			needle := "| `" + name + "` |"
-			if got := strings.Count(text, needle); got != 1 {
-				t.Errorf("%s: want exactly one table row for %s, got %d", path, name, got)
-			}
+	const path = "../../../docs/CONFIG.md"
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	text := string(body)
+	for _, name := range all {
+		needle := "| `" + name + "` |"
+		if got := strings.Count(text, needle); got != 1 {
+			t.Errorf("%s: want exactly one table row for %s, got %d", path, name, got)
 		}
 	}
 }
