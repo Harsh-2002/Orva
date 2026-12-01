@@ -166,6 +166,31 @@ func TestManagedServiceTwoOwnerPinnedRolloutAndOverlap(t *testing.T) {
 	}
 }
 
+func TestManagedPolicyChangeEventFollowsCommit(t *testing.T) {
+	f := managedFixtureForTest(t, false)
+	var count int
+	f.service.registry.PublishEvent = func(event string, data any) {
+		count++
+		if event != "iam.policy" || data != (struct{}{}) {
+			t.Errorf("unexpected policy event: %s %v", event, data)
+		}
+		rows, err := f.db.ListIAMManagedPolicies(t.Context(), 0)
+		if err != nil || len(rows) != 1 || rows[0].Name != "event-reader" {
+			t.Errorf("policy not committed when event was sent: %v %v", rows, err)
+		}
+	}
+	p := f.create(t, "event-reader", sourceReader)
+	if count != 1 {
+		t.Fatalf("committed create emitted %d events, want 1", count)
+	}
+	_, err := f.service.MutateManaged(t.Context(), f.ref, database.IAMManagedMutation{
+		Operation: "update", PolicyID: p.ID, DefinitionRevision: p.DefinitionRevision + 1, PolicyJSON: []byte(sourceReader),
+	})
+	if !errors.Is(err, database.ErrIAMConflict) || count != 1 {
+		t.Fatalf("conflicting update: err=%v, events=%d", err, count)
+	}
+}
+
 func TestManagedServiceBatchArtifactConflictIsAllOrNone(t *testing.T) {
 	f := managedFixtureForTest(t, false)
 	p := f.create(t, "reader", sourceReader)

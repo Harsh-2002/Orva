@@ -1165,6 +1165,8 @@ Server-sent events stream of:
 - `event: metrics` — periodic 5-second snapshots
 - `event: execution` — every new invocation
 - `event: deployment` — every status / phase change
+- `event: iam.policy` — managed reusable policy or attachment changed; `data: {}`
+  invalidates cached policy reads after a committed mutation.
 
 Browser EventSource automatically reconnects. Cookie auth (API-key
 auth not supported on EventSource — browsers can't set custom

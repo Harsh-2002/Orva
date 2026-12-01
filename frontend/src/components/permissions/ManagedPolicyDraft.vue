@@ -76,7 +76,7 @@
         </Button>
         <Button
           v-if="reviewing"
-          :disabled="disabled"
+          :disabled="disabled || saveDisabled"
           :loading="disabled"
           @click="$emit('save', { name, policy: draft })"
         >
@@ -105,12 +105,6 @@
       >
         Review the complete policy above. This version is immutable after saving. Attachment and rollout require a separate review.
       </p>
-      <details class="border-t border-border pt-4">
-        <summary class="cursor-pointer text-sm text-link">
-          Advanced: read-only JSON
-        </summary>
-        <pre class="mt-3 overflow-x-auto text-xs">{{ JSON.stringify(draft, null, 2) }}</pre>
-      </details>
     </template>
   </section>
 </template>
@@ -123,7 +117,13 @@ import PermissionWizard from './PermissionWizard.vue'
 import StatementList from './StatementList.vue'
 import { validatePolicy } from '@/utils/permissionsModel.js'
 
-const props = defineProps({ initial: { type: Object, default: () => ({ schema_version: 1, allow: [], inbound: [] }) }, targets: { type: Array, default: () => [] }, existing: Boolean, disabled: Boolean })
+const props = defineProps({
+  initial: { type: Object, default: () => ({ schema_version: 1, allow: [], inbound: [] }) },
+  targets: { type: Array, default: () => [] },
+  existing: Boolean,
+  disabled: Boolean,
+  saveDisabled: Boolean,
+})
 defineEmits(['save', 'cancel'])
 const name = ref('')
 const draft = ref(JSON.parse(JSON.stringify(props.initial)))
