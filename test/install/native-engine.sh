@@ -29,8 +29,7 @@ report_service_state() {
 # matrix waits for health, so give the native service the same bounded gate.
 ready=0
 for _ in $(seq 1 60); do
-    if [[ -s "$admin_key_file" ]] &&
-       curl -fsS "$endpoint/api/v1/system/health" >/dev/null 2>&1; then
+    if curl -fsS "$endpoint/api/v1/system/health" >/dev/null 2>&1; then
         ready=1
         break
     fi
@@ -42,7 +41,13 @@ if [[ "$ready" != "1" ]]; then
     exit 1
 fi
 
-api_key=$(< "$admin_key_file")
+managed=0
+if [[ -d /var/lib/orva/orva.db ]]; then
+    managed=1
+    api_key=$(python3 "$repo_root/test/e2e/bootstrap.py" "$endpoint")
+else
+    api_key=$(< "$admin_key_file")
+fi
 workdir=$(mktemp -d /tmp/orva-native-engine.XXXXXX)
 cleanup() {
     /opt/orva/bin/orva functions delete ci-native-node --yes --endpoint "$endpoint" --api-key "$api_key" >/dev/null 2>&1 || true
@@ -79,7 +84,18 @@ def handler(event):
 EOF
 
 orva=(/opt/orva/bin/orva --quiet --endpoint "$endpoint" --api-key "$api_key")
-"${orva[@]}" deploy "$workdir/node" --name ci-native-node --runtime node --follow
+deploy() {
+    local deployment
+    if [[ "$managed" == 1 ]]; then
+        deployment=$("${orva[@]}" deploy "$1" --name "$2" --runtime "$3" --follow -o json |
+            jq -er '.deployment_id // .id')
+        "${orva[@]}" deployments install "$deployment"
+    else
+        "${orva[@]}" deploy "$1" --name "$2" --runtime "$3" --follow
+    fi
+}
+
+deploy "$workdir/node" ci-native-node node
 node_error="$workdir/node-invoke.stderr"
 if ! node_body=$("${orva[@]}" invoke ci-native-node --body '{}' 2>"$node_error"); then
     printf 'Node invocation failed:\n' >&2
@@ -91,7 +107,7 @@ if ! jq -e '. == {runtime:"node", ok:true}' <<<"$node_body" >/dev/null; then
     exit 1
 fi
 
-"${orva[@]}" deploy "$workdir/python" --name ci-native-python --runtime python --follow
+deploy "$workdir/python" ci-native-python python
 python_error="$workdir/python-invoke.stderr"
 if ! python_body=$("${orva[@]}" invoke ci-native-python --body '{}' 2>"$python_error"); then
     printf 'Python invocation failed:\n' >&2
@@ -154,7 +170,7 @@ def handler(event):
     }
 EOF
 
-"${orva[@]}" deploy "$workdir/node-deps" --name ci-native-node-deps --runtime node --follow
+deploy "$workdir/node-deps" ci-native-node-deps node
 if ! deps_body=$("${orva[@]}" invoke ci-native-node-deps --body '{}' 2>"$workdir/node-deps.stderr"); then
     printf 'Node dependency invocation failed:\n' >&2
     cat "$workdir/node-deps.stderr" >&2
@@ -165,7 +181,7 @@ if ! jq -e '. == {runtime:"node", valid:"1.2.3"}' <<<"$deps_body" >/dev/null; th
     exit 1
 fi
 
-"${orva[@]}" deploy "$workdir/python-deps" --name ci-native-python-deps --runtime python --follow
+deploy "$workdir/python-deps" ci-native-python-deps python
 if ! pydeps_body=$("${orva[@]}" invoke ci-native-python-deps --body '{}' 2>"$workdir/python-deps.stderr"); then
     printf 'Python dependency invocation failed:\n' >&2
     cat "$workdir/python-deps.stderr" >&2

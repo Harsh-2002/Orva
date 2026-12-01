@@ -94,6 +94,11 @@ also accept `ORVA_ENDPOINT`/`ORVA_API_KEY` and fall back to `~/.orva/config.yaml
 
 ## Notes
 
+- Installer checks can target the previous published release or working-tree
+  managed artifacts. Managed checks use dashboard onboarding and explicitly
+  install successful builds. Reinstall verifies that the original operator
+  key still lists the pre-uninstall functions.
+
 - Tests are additive and idempotent where possible — they create resources with unique names and clean up after themselves.
 - **Enrollment process-kill coverage has two layers.** `servingmode.TestEnrollmentPublicationProcessKill` runs in `make test` and kills a real process at every publication boundary (`intent` … `mode_staged`); `cmd/orva.TestManagedEnrollProcessKill` covers artifact production and needs a disposable VM, because owner capture precedes every boundary after `intent`. `test/managed-enroll-kill.sh` runs that second layer. Two harness facts, both learned by failing in a VM: each case needs its **own** budget cgroup (a killed case leaves controller-enabled children, and cgroup v2 then refuses a new process there with `printf: I/O error` on `cgroup.procs`), and the fixture's witness directory and data directory must be **created at exactly 0700** — a setgid temp area makes them 2700, which `ProvisionOwnerWitness` and `builder.NewOutputOwner` reject after an earlier boundary has already passed. `TestManagedEnrollWitnessPlacement` pins both on every host; details in `docs/TESTING.md` §3.6.
 - `egress-test.sh` asserts the per-function `network_mode` toggle. Isolation is per-sandbox: nsjail's NSTUN userspace stack applies the compiled egress policy inside each worker. No host firewall is involved, and `--use_pasta` is long gone — an `egress` function needs only nsjail and `/dev/net/tun`.

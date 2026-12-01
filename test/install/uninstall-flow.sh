@@ -83,9 +83,7 @@ else
         # behind (hello-cli's build may have errored out in nested
         # containers, but its row should still exist in the DB if the
         # deploy reached the queue).
-        admin_key=$(read_admin_key "$CONTAINER" 30)
-        if [[ -n "$admin_key" ]]; then
-            list=$(curl -s -H "X-Orva-API-Key: $admin_key" "$BASE_URL/api/v1/functions" || echo '{"functions":[]}')
+        if list=$(docker exec "$CONTAINER" /usr/local/bin/orva functions list -o json); then
             # Response shape: {"functions":[{name, ...}], "total": N}
             count=$(echo "$list" | jq -r '.functions[]? .name // empty' 2>/dev/null | grep -cE '^hello-(api|cli)$' || true)
             if [[ "$count" -ge 1 ]]; then
@@ -96,7 +94,7 @@ else
                 FAIL=$((FAIL+1))
             fi
         else
-            fail "could not read admin key after reinstall"
+            fail "existing operator credentials could not list functions after reinstall"
             FAIL=$((FAIL+1))
         fi
     else

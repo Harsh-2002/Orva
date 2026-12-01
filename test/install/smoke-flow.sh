@@ -50,39 +50,60 @@ contains() {
 # ╰──────────────────────────────────────────────────────────────────────╯
 log "API leg: bootstrap + onboarding + deploy + invoke"
 
-ADMIN_KEY=$(read_admin_key "$CONTAINER" 30) \
-    || die "could not read /var/lib/orva/.admin-key"
-dim "admin key: ${ADMIN_KEY:0:12}..."
+managed=0
+if docker exec "$CONTAINER" test -d /var/lib/orva/orva.db; then
+    managed=1
+    API_KEY=$(python3 "$HERE/../e2e/bootstrap.py" "$BASE") \
+        || die "managed dashboard onboarding failed"
+    ok "onboarded admin user and minted a scratch API key"
+    PASS=$((PASS+1))
+else
+    ADMIN_KEY=$(read_admin_key "$CONTAINER" 30) \
+        || die "could not read /var/lib/orva/.admin-key"
 
-# Onboard the admin user. 200 = created; 409 = already onboarded (e.g.
-# from a previous run inside the same data volume). Either is fine.
-# Payload is {username, password} — see backend/internal/server/handlers/auth.go.
-code=$(curl -s -o /tmp/onboard.json -w '%{http_code}' -X POST "$BASE/api/v1/auth/onboard" \
-    -H 'Content-Type: application/json' \
-    -d '{"username":"admin","password":"correct-horse-battery-staple-9001"}' || echo 000)
-case "$code" in
-    200|201|409) ok "onboard admin user ($code)"; PASS=$((PASS+1)) ;;
-    *) fail "onboard failed: HTTP $code"; FAIL=$((FAIL+1)) ;;
-esac
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/onboard" \
+        -H 'Content-Type: application/json' \
+        -d '{"username":"admin","password":"correct-horse-battery-staple-9001"}' || echo 000)
+    case "$code" in
+        200|201|409) ok "onboard admin user ($code)"; PASS=$((PASS+1)) ;;
+        *) fail "onboard failed: HTTP $code"; FAIL=$((FAIL+1)) ;;
+    esac
 
-# Mint a long-lived API key for the rest of the API + CLI flow.
-API_KEY=$(curl -s -X POST -H "X-Orva-API-Key: $ADMIN_KEY" \
-    -H 'Content-Type: application/json' \
-    -d '{"name":"smoke-test"}' "$BASE/api/v1/keys" \
-    | jq -r '.key // .api_key // empty')
-if [[ -z "$API_KEY" ]]; then
-    # Fall back to using the bootstrap admin key directly.
-    warn "could not mint API key — using admin bootstrap key"
-    API_KEY="$ADMIN_KEY"
+    API_KEY=$(curl -s -X POST -H "X-Orva-API-Key: $ADMIN_KEY" \
+        -H 'Content-Type: application/json' \
+        -d '{"name":"smoke-test"}' "$BASE/api/v1/keys" \
+        | jq -r '.key // .api_key // empty')
+    if [[ -z "$API_KEY" ]]; then
+        API_KEY="$ADMIN_KEY"
+    fi
 fi
-contains "API key obtained" "orva_" "$API_KEY" || true   # informational; soft
 
 CURL=(curl -sf -H "X-Orva-API-Key: $API_KEY")
 
+install_managed_build() {
+    local id="$1" build
+    [[ -n "$id" ]] || return 1
+    for _ in $(seq 1 30); do
+        build=$("${CURL[@]}" "$BASE/api/v1/deployments/$id") || return 1
+        case "$(jq -r '.status' <<<"$build")" in
+            succeeded)
+                "${CURL[@]}" -X POST "$BASE/api/v1/deployments/$id/install" >/dev/null
+                return $? ;;
+            failed) return 1 ;;
+        esac
+        sleep 1
+    done
+    return 1
+}
+
 # Create hello-api function.
+create_body='{"name":"hello-api","runtime":"node"}'
+if [[ "$managed" == 0 ]]; then
+    create_body='{"name":"hello-api","runtime":"node","memory_mb":128}'
+fi
 create=$("${CURL[@]}" -X POST "$BASE/api/v1/functions" \
     -H 'Content-Type: application/json' \
-    -d '{"name":"hello-api","runtime":"node","memory_mb":128}') \
+    -d "$create_body") \
     || { fail "POST /functions failed"; FAIL=$((FAIL+1)); }
 fid=$(echo "$create" | jq -r '.id // empty')
 if [[ -n "$fid" ]]; then
@@ -97,6 +118,10 @@ deploy_response=$("${CURL[@]}" -X POST "$BASE/api/v1/functions/$fid/deploy-inlin
     -d "$(jq -n '{code:"exports.handler = async () => ({statusCode:200, body:\"hello-api\"});", filename:"handler.js"}')") \
     || { fail "deploy-inline failed"; FAIL=$((FAIL+1)); }
 deployment_id=$(jq -r '.deployment_id // empty' <<<"$deploy_response" 2>/dev/null || true)
+if [[ "$managed" == 1 ]] && ! install_managed_build "$deployment_id"; then
+    fail "managed hello-api build or installation failed"
+    FAIL=$((FAIL+1))
+fi
 
 # Wait for active (up to 30s).
 status=""
@@ -181,12 +206,17 @@ EOF
 EOF
 '
 
-if docker exec "$CONTAINER" /usr/local/bin/orva deploy /tmp/hello-cli \
-        --name hello-cli --runtime node >>/tmp/cli-deploy.log 2>&1; then
+if deployed=$(docker exec "$CONTAINER" /usr/local/bin/orva deploy /tmp/hello-cli \
+        --name hello-cli --runtime node -o json 2>/tmp/cli-deploy.log); then
     ok "orva deploy hello-cli"; PASS=$((PASS+1))
+    if [[ "$managed" == 1 ]] &&
+        ! install_managed_build "$(jq -r '.deployment_id // .id // empty' <<<"$deployed")"; then
+        fail "managed hello-cli build or installation failed"
+        FAIL=$((FAIL+1))
+    fi
 else
     fail "orva deploy hello-cli failed"; FAIL=$((FAIL+1))
-    docker exec "$CONTAINER" tail -20 /tmp/cli-deploy.log >&2 || true
+    tail -20 /tmp/cli-deploy.log >&2 || true
 fi
 
 # Wait for hello-cli to be active.
