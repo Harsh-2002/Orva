@@ -610,7 +610,7 @@ install_prereqs() {
     if [ "$NO_PKG" = "1" ]; then log "skipping package install (--no-pkg)"; return; fi
     case "$DISTRO_ID" in
         ubuntu|debian)                            ip_nsjail="libcap2-bin" ;;
-        alpine)                                  ip_nsjail="libcap" ;;
+        alpine)                                  ip_nsjail="libcap setpriv" ;;
         fedora)                                   ip_nsjail="libcap util-linux-user" ;;
         rhel|centos|rocky|almalinux|amzn)        ip_nsjail="libcap" ;;
         arch|manjaro|endeavouros)                ip_nsjail="libcap" ;;
@@ -995,9 +995,8 @@ EOF
     cat > "$PREFIX/share/orva/scripts/orva.openrc" <<EOF
 #!/sbin/openrc-run
 description="Orva self-hosted serverless platform"
-command="${PREFIX}/bin/orva"
-command_args="serve"
-command_user="${SERVICE_USER}:${SERVICE_USER}"
+command="${PREFIX}/share/orva/scripts/orva-openrc-launch"
+command_args="${SERVICE_USER} ${PREFIX}/bin/orva"
 # supervise-daemon respawns; start-stop-daemon does not. 'orva backup restore'
 # exits 70 on purpose to force a restart, so without a supervisor a successful
 # restore left the host down. respawn_max=0 = unlimited, as systemd effectively is.
@@ -1018,13 +1017,42 @@ depend() {
 }
 
 start_pre() {
+    [ -x /usr/bin/setpriv ] || { eerror "Orva requires the util-linux setpriv package for OpenRC delegation"; return 1; }
+    local base=/sys/fs/cgroup/openrc.orva
+    local budget=\$base/orva.budget
+    local current
+    current=\$(sed -n 's/^0:://p' /proc/self/cgroup)
+    if [ "\$current" != "/openrc.orva" ] &&
+       { [ ! -d "\$base/orva.supervisor" ] || [ ! -d "\$budget" ]; }; then
+        eerror "OpenRC has not provided its unified Orva service cgroup"
+        return 1
+    fi
+    mkdir -p "\$base/orva.supervisor" || return 1
+    printf '%s\n' 0 > "\$base/orva.supervisor/cgroup.procs" || return 1
+    printf '%s\n' '+cpu +memory +pids' > "\$base/cgroup.subtree_control" || return 1
+    mkdir -p "\$budget/orva.daemon" "\$budget/orva.workers" || return 1
+    chown ${SERVICE_USER}:${SERVICE_USER} "\$budget" "\$budget/cgroup.procs" \
+        "\$budget/cgroup.subtree_control" "\$budget/orva.daemon" \
+        "\$budget/orva.daemon/cgroup.procs" "\$budget/orva.workers" \
+        "\$budget/orva.workers/cgroup.procs" "\$budget/orva.workers/cgroup.subtree_control" || return 1
     checkpath -d -m 0755 -o ${SERVICE_USER}:${SERVICE_USER} ${DATA_DIR}
     checkpath -d -m 0755 -o ${SERVICE_USER}:${SERVICE_USER} ${DATA_DIR}/functions
     checkpath -d -m 0755 -o ${SERVICE_USER}:${SERVICE_USER} ${DATA_DIR}/rootfs
     checkpath -f -m 0644 -o ${SERVICE_USER}:${SERVICE_USER} /var/log/orva.log
 }
 EOF
-    chmod 0755 "$PREFIX/share/orva/scripts/orva.openrc"
+    cat > "$PREFIX/share/orva/scripts/orva-openrc-launch" <<'EOF'
+#!/bin/sh
+set -eu
+base=/sys/fs/cgroup/openrc.orva
+budget=$base/orva.budget
+[ "$(sed -n 's/^0:://p' /proc/self/cgroup)" = /openrc.orva/orva.supervisor ]
+printf '%s\n' '+cpu +memory +pids' > "$budget/cgroup.subtree_control"
+printf '%s\n' 0 > "$budget/orva.daemon/cgroup.procs"
+export ORVA_MANAGED_WORKLOAD_PARENT="$budget/orva.workers"
+exec /usr/bin/setpriv --reuid "$1" --regid "$1" --init-groups -- "$2" serve
+EOF
+    chmod 0755 "$PREFIX/share/orva/scripts/orva.openrc" "$PREFIX/share/orva/scripts/orva-openrc-launch"
     write_uninstall_script
     write_install_record
 }

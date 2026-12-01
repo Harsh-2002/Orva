@@ -32,6 +32,10 @@ Support scripts for deployment and installation. None of these are called by the
   managed startup requires delegation and must not fall back to `rlimit_only`.
 - `install.sh` embeds the systemd/OpenRC units and `uninstall.sh`; the bare-metal install writes them to `$PREFIX/share/orva/scripts/` and the generated uninstaller to the same path. Edit the heredocs in `install.sh` — there is no separate unit file.
 - The systemd unit prevents restarts on exit 78 (layout refusal) and forces restart on 70 (restore). OpenRC has no per-status filter and retries indefinitely until stopped.
+- The OpenRC installer delegates a child of its own unified service cgroup
+  and keeps the supervisor outside that budget. The launch wrapper moves
+  itself into the delegated daemon leaf and drops to the service user with
+  `setpriv` before executing Orva.
 - `install.sh` records the installed release in `rootfs/<runtime>/.orva-rootfs-version`; `orva upgrade` compares that with the target release to refuse a binary-only upgrade across a rootfs release. It is separate from both the interpreter stamp and content revision above.
 - `install.sh` also writes `/etc/orva/install.conf` (`DATA_DIR=...`, overridable with `ORVA_INSTALL_RECORD` for tests). `orva upgrade` reads it because a CLI process cannot see the unit's `Environment=ORVA_DATA_DIR`; without it a custom `--data-dir` install looks unstamped and the rootfs guard passes. The uninstaller removes it.
 - `install.sh --cli-only` installs only the `orva` CLI binary to `/usr/local/bin/orva` — no systemd unit, no rootfs, no service user. Use this on operator laptops or CI runners that talk to a remote Orva over HTTPS.
