@@ -35,8 +35,13 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 base="https://github.com/$repo/releases/download/$tag"
-curl -fsSL --retry 3 --retry-delay 2 "$base/$asset" -o "$tmp/$asset"
-curl -fsSL --retry 3 --retry-delay 2 "$base/checksums.txt" -o "$tmp/checksums.txt"
+if ! curl -fsSL --retry 3 --retry-delay 2 "$base/$asset" -o "$tmp/$asset" ||
+   ! curl -fsSL --retry 3 --retry-delay 2 "$base/checksums.txt" -o "$tmp/checksums.txt"; then
+    # A cached GitHub web redirect can point at an expired download URL.
+    # Fetch the same tagged assets through the API and still require checksums.
+    gh release download "$tag" --repo "$repo" --pattern "$asset" \
+        --pattern checksums.txt --dir "$tmp" --clobber
+fi
 
 [ -s "$tmp/$asset" ] || { echo "release asset missing or empty: $asset" >&2; exit 1; }
 [ -s "$tmp/checksums.txt" ] || { echo "release checksums.txt missing or empty" >&2; exit 1; }

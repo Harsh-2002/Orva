@@ -81,7 +81,7 @@ fi
 CURL=(curl -sf -H "X-Orva-API-Key: $API_KEY")
 
 install_managed_build() {
-    local id="$1" build
+    local id="$1" build build_error
     [[ -n "$id" ]] || return 1
     for _ in $(seq 1 30); do
         build=$("${CURL[@]}" "$BASE/api/v1/deployments/$id") || return 1
@@ -90,7 +90,12 @@ install_managed_build() {
                 "${CURL[@]}" -X POST "$BASE/api/v1/deployments/$id/install" >/dev/null
                 return $? ;;
             failed)
-                jq -r '.error_message // "managed build failed without a diagnostic"' <<<"$build" >&2
+                build_error=$(jq -r '.error_message // "managed build failed without a diagnostic"' <<<"$build")
+                if [[ "${ORVA_REQUIRE_SANDBOX:-0}" != 1 && "$build_error" == *"clone(flags="* &&
+                      "$build_error" == *"failed: Operation not permitted"* ]]; then
+                    return 2
+                fi
+                printf '%s\n' "$build_error" >&2
                 return 1 ;;
         esac
         sleep 1
@@ -120,19 +125,28 @@ deploy_response=$("${CURL[@]}" -X POST "$BASE/api/v1/functions/$fid/deploy-inlin
     -d "$(jq -n '{code:"exports.handler = async () => ({statusCode:200, body:\"hello-api\"});", filename:"handler.js"}')") \
     || { fail "deploy-inline failed"; FAIL=$((FAIL+1)); }
 deployment_id=$(jq -r '.deployment_id // empty' <<<"$deploy_response" 2>/dev/null || true)
-if [[ "$managed" == 1 ]] && ! install_managed_build "$deployment_id"; then
-    fail "managed hello-api build or installation failed"
-    FAIL=$((FAIL+1))
+build_blocked_by_nested_ns=0
+if [[ "$managed" == 1 ]]; then
+    install_status=0
+    install_managed_build "$deployment_id" || install_status=$?
+    case "$install_status" in
+        0) ;;
+        2)
+            warn "managed hello-api sandbox coverage skipped: nested nsjail clone denied"
+            build_blocked_by_nested_ns=1 ;;
+        *)
+            fail "managed hello-api build or installation failed"
+            FAIL=$((FAIL+1)) ;;
+    esac
 fi
 
 # Wait for active (up to 30s).
 status=""
 for _ in $(seq 1 30); do
     status=$("${CURL[@]}" "$BASE/api/v1/functions/$fid" | jq -r '.status' 2>/dev/null || echo unknown)
-    [[ "$status" == "active" || "$status" == "error" ]] && break
+    [[ "$managed" == 1 || "$status" == "active" || "$status" == "error" ]] && break
     sleep 1
 done
-build_blocked_by_nested_ns=0
 if [[ "$status" == "error" && -n "$deployment_id" ]]; then
     deployment=$("${CURL[@]}" "$BASE/api/v1/deployments/$deployment_id" || true)
     build_error=$(jq -r '.error_message // empty' <<<"$deployment" 2>/dev/null || true)
@@ -160,10 +174,9 @@ body=$(curl -s -X POST -H "X-Orva-API-Key: $API_KEY" "$BASE/fn/$short_id/" -d '{
 # differently (timeouts, different SLUG codes).
 if [[ "$build_blocked_by_nested_ns" == "1" && "$body" == *"NOT_ACTIVE"* ]]; then
     warn "invoke hello-api: build was blocked by the verified nested-container nsjail denial"
-    PASS=$((PASS+1))
 elif [[ "$body" == *"hello-api"* ]]; then
     ok "invoke hello-api returns expected body"; PASS=$((PASS+1))
-elif [[ "$body" == *"WORKER_CRASHED"* || "$body" == *"SANDBOX_ERROR"* ]]; then
+elif [[ "$managed" == 0 && ( "$body" == *"WORKER_CRASHED"* || "$body" == *"SANDBOX_ERROR"* ) ]]; then
     # Both signatures are nested-container symptoms:
     #   WORKER_CRASHED — nsjail child can't construct mount NS (alpine
     #                    + musl in particular surfaces this once nsjail
@@ -208,13 +221,22 @@ EOF
 EOF
 '
 
+cli_build_blocked=0
 if deployed=$(docker exec "$CONTAINER" /usr/local/bin/orva deploy /tmp/hello-cli \
         --name hello-cli --runtime node -o json 2>/tmp/cli-deploy.log); then
     ok "orva deploy hello-cli"; PASS=$((PASS+1))
-    if [[ "$managed" == 1 ]] &&
-        ! install_managed_build "$(jq -r '.deployment_id // .id // empty' <<<"$deployed")"; then
-        fail "managed hello-cli build or installation failed"
-        FAIL=$((FAIL+1))
+    if [[ "$managed" == 1 ]]; then
+        install_status=0
+        install_managed_build "$(jq -r '.deployment_id // .id // empty' <<<"$deployed")" || install_status=$?
+        case "$install_status" in
+            0) ;;
+            2)
+                warn "managed hello-cli sandbox coverage skipped: nested nsjail clone denied"
+                cli_build_blocked=1 ;;
+            *)
+                fail "managed hello-cli build or installation failed"
+                FAIL=$((FAIL+1)) ;;
+        esac
     fi
 else
     fail "orva deploy hello-cli failed"; FAIL=$((FAIL+1))
@@ -225,7 +247,7 @@ fi
 for _ in $(seq 1 30); do
     s=$(docker exec "$CONTAINER" /usr/local/bin/orva functions get hello-cli 2>/dev/null \
         | grep -iE '^status' | awk '{print $2}' || true)
-    [[ "$s" == "active" ]] && break
+    [[ "$managed" == 1 || "$s" == "active" ]] && break
     sleep 1
 done
 
@@ -235,7 +257,9 @@ invoke_out=$(docker exec "$CONTAINER" /usr/local/bin/orva invoke hello-cli --bod
 # that the CLI deploy was wrong.
 if [[ "$invoke_out" == *"hello-cli"* ]]; then
     ok "orva invoke hello-cli returns expected body"; PASS=$((PASS+1))
-elif [[ "$invoke_out" == *"NOT_ACTIVE"* || "$invoke_out" == *"WORKER_CRASHED"* ]]; then
+elif [[ "$cli_build_blocked" == 1 && "$invoke_out" == *"NOT_ACTIVE"* ]]; then
+    warn "invoke hello-cli: sandbox coverage skipped after the verified nested-container nsjail denial"
+elif [[ "$managed" == 0 && ( "$invoke_out" == *"NOT_ACTIVE"* || "$invoke_out" == *"WORKER_CRASHED"* ) ]]; then
     warn "orva invoke hello-cli: build/invoke hit the nested-container limitation; treat as environment-specific. Validate on a real VM."
     PASS=$((PASS+1))
 else
