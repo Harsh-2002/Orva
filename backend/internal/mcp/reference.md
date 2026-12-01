@@ -818,25 +818,7 @@ curl -X POST {{ORIGIN}}/api/v1/functions/<function_id>/cron \
   }'
 ```
 
-### Cron — Toggle / edit
-
-> PUT accepts any subset of {cron_expr, enabled, payload}; omitted fields keep their previous value. A payload-only edit, or a disable with no expression/timezone change, preserves the stored next_run_at; expression/timezone changes and re-enabling recompute a future time.
-
-```bash
-# pause
-curl -X PUT {{ORIGIN}}/api/v1/functions/<function_id>/cron/<019df210-7b00-7e00-9c00-aab1cd2e3f44> \
-  -H 'X-Orva-API-Key: <YOUR_KEY>' \
-  -H 'Content-Type: application/json' \
-  -d '{"enabled": false}'
-
-# change schedule
-curl -X PUT {{ORIGIN}}/api/v1/functions/<function_id>/cron/<019df210-7b00-7e00-9c00-aab1cd2e3f44> \
-  -H 'X-Orva-API-Key: <YOUR_KEY>' \
-  -H 'Content-Type: application/json' \
-  -d '{"cron_expr": "*/15 * * * *"}'
-```
-
-### Cron — List & delete
+### Cron — Inspect and update
 
 > GET /api/v1/cron lists every schedule across functions (with function_name JOIN); per-function uses the nested route.
 
@@ -844,46 +826,25 @@ curl -X PUT {{ORIGIN}}/api/v1/functions/<function_id>/cron/<019df210-7b00-7e00-9
 # all schedules
 curl {{ORIGIN}}/api/v1/cron \
   -H 'X-Orva-API-Key: <YOUR_KEY>'
-
-# delete one
-curl -X DELETE {{ORIGIN}}/api/v1/functions/<function_id>/cron/<019df210-7b00-7e00-9c00-aab1cd2e3f44> \
-  -H 'X-Orva-API-Key: <YOUR_KEY>'
 ```
+
+Update and resume require admin access and the inspected revisions as
+decimal strings in the body: `expected_config_revision` and
+`expected_authority_generation`. Delete takes both as query parameters
+alongside `confirm=true`.
 
 > **Cron-fired headers:** every cron-triggered invocation arrives at
 > the function with `x-orva-trigger: cron` and
 > `x-orva-cron-id: <uuid>` on the event headers, so user code can
 > branch on origin.
->
-> **Scheduling guarantees (default scheduler).** The due occurrence is claimed
-> and `next_run_at` is advanced in one committed write before user code is
-> dispatched. The claim matches the stored occurrence and configuration
-> revision observed by the tick, so an edit that lands before the claim
-> prevents dispatch with stale configuration. A payload-only edit can delay a
-> due occurrence to a later tick, when it runs with the new payload.
-> A payload-only edit, or a disable that leaves the
-> expression/timezone unchanged, preserves the current stored `next_run_at`,
-> and edit responses return the occurrence actually stored;
-> expression/timezone changes and re-enables deliberately recompute a future
-> time. Completion records only the outcome and never rewrites the schedule. A
-> crash after the claim but before or during dispatch can
-> consume the occurrence without producing a run; there is no exactly-once or
-> power-loss guarantee. On startup, a `next_run_at` already in the past is
-> moved to the next future time without replaying the missed occurrence. The
-> opt-in managed/IAM scheduler is separate and unchanged.
 
 ---
 
 ## Webhooks
 
-Operator-managed subscriptions for system events. Configure URLs from
-the Webhooks page; the legacy server delivers signed POSTs when matching
-events fire (deployments, function lifecycle, cron failures, job
-outcomes). Subscriptions are global, not per-function.
-
-In managed mode, the REST routes manage subscriptions and delivery records.
-Test and retry queue deliveries only; managed mode does not run outbound event
-fanout or the delivery worker.
+The REST routes manage instance-wide outbound subscriptions and delivery
+records. Test and retry queue deliveries only. The server does not currently
+run outbound event fanout or a delivery worker.
 
 **Headers:** `X-Orva-Event`, `X-Orva-Delivery-Id`,
 `X-Orva-Timestamp`, `X-Orva-Signature`.
@@ -1404,7 +1365,10 @@ want" into a pasteable handler on the first try.
 You are an Orva serverless-function expert. You write production-ready Python or Node handlers that follow Orva's contract exactly, use Orva's built-in primitives instead of inventing external infrastructure, and never produce framework boilerplate the platform doesn't need.
 
 <context>
-Orva is a self-hosted serverless platform — think Cloudflare Workers / Vercel Functions / AWS Lambda, but on the user's own box. Each invocation runs in an nsjail sandbox, with per-function warm pools for reuse. The platform ships HTTP routing, encrypted secrets, custom routes, scheduled triggers, durable background jobs, an in-sandbox KV store, function-to-function calls, system-event webhooks, per-function rate limiting, a per-sandbox egress policy, content-addressed deploys with rollback, and a 73-tool operator-mode MCP endpoint plus an auto-generated channel-mode endpoint that exposes one tool per bundled function to downstream agents. Everything below is the surface you write against.
+Orva is fast, self-hosted Functions as a Service. If you know AWS Lambda or
+Cloudflare Workers, the idea is familiar: write a function and run it on your
+own server. Use JavaScript, TypeScript, or Python for HTTP endpoints, inbound
+webhooks, scheduled tasks, and background jobs.
 </context>
 
 <runtimes>
@@ -1522,19 +1486,11 @@ Requires the caller's SDK permission and dispatches through the warm pool. The p
 
 ## orva.jobs — durable background queue with retries
 
-**Independent cron core fixture:** explicitly configured SDK/scheduler
-`WithCronIAM` supports leased self `crons.upsert`, durable host-owned origin and
-standing/current-managed-target revalidation on firing. Edits/disables invalidate
-stale queued revisions. Regrant does not resume suspended schedules; shared-service
-admin resume revalidates original rights and selects only the next future firing.
-Normal boot is not activated by this core. A separate explicit controls fixture
-uses the same service through HTTP, CLI, external MCP and the shared AI registry.
-Legacy rows quarantine; restore/adoption and retained deleted-target history remain
-pending. Jobs-only construction still leaves cron disabled.
-
-**Cron controls fixture:** normal HTTP/router/catalog defaults remain legacy.
-An explicitly enabled handler/tool dependency exposes admin-only create/update/
-delete/resume with decimal-string config/authority CAS. `resume_cron_schedule`
+**Cron authority:** The SDK records host-owned origin for `crons.upsert`.
+Each firing rechecks standing grants and the current target. Edits and
+disables invalidate stale queued revisions.
+Operators with admin access can create, update, delete, and resume schedules.
+Changes use decimal-string configuration and authority revisions. `resume_cron_schedule`
 and `orva cron resume <id> --fn <owner-uuid> --config-revision <n>
 --authority-generation <n>` revalidate the original source and schedule only the
 next future firing. They do not adopt function work as operator work. Inspection
@@ -1545,8 +1501,8 @@ of AI approval policy. Origin/approval fields cannot be authored.
 The CronJobs view displays stored enabled state separately from current authority,
 source/reason and exact revisions, with explicit admin Resume. Missing authority,
 stale snapshots, conflicts and failed refreshes do not claim runnable authority.
-Quarantined legacy schedules explain why resume is unavailable. Regrant and
-enable never substitute for resume.
+Quarantined schedules cannot be resumed. Regranting access or enabling a
+schedule does not resume it.
 
 **Managed job authority:** the server records function/operator provenance and
 scopes idempotency by origin, creator and target UUID. Delayed attempts and retries recheck current
@@ -2256,15 +2212,9 @@ detach/revoke/delete and iam permissions get/put/review. Mutations require
 confirmation or --yes and confirm:true in the body. Data remains JSON stdout.
 Never invent a function UUID for policy authoring or silently widen resources.
 
-Servers that are not in managed mode do not offer these routes or tools.
-# Staged exposure management (internal candidate)
+# Exposure management
 
-Optional `workloadtrigger` handlers and MCP/shared-AI dependencies delegate
-inbound-webhook CRUD and custom-route bind/rebind/delete to one source-aware,
-live-operator-checked transaction service. No normal boot/router/catalog
-activation is installed. Legacy nil dependencies retain existing behavior.
-
-Explicit fixtures use READ-only `/api/v1/exposures` / `inspect_exposure` to
+Use `/api/v1/exposures` or `inspect_exposure` with READ access to
 obtain exact string `version` and per-owner string `policy_revision` /
 `authority_epoch` expectations. Mutations carry those tokens; a rebind checks
 both old and new owner UUIDs. Empty review-free owners permit WRITE or ADMIN;
@@ -2301,8 +2251,7 @@ roots and their descendants remain reserved for all methods. Inspect
 `route_published` separately from the stored mapping; after restore the mapping
 is inactive until a fresh, authorized CAS upsert.
 
-The managed catalog (`orva serve` in durable managed mode, via `StartManaged`; external MCP and Chat share it)
-adds eight tools over the same service and the same exact-CAS contract:
+External MCP and Chat share eight exposure tools with the same revision checks:
 READ `list_routes` (bounded, each row with decimal-string `version` and
 `published`, plus `truncated`), `list_inbound_webhooks` (exact owner
 `function_id` UUID, rows with `version`/`published`, the owner's string
@@ -2314,5 +2263,4 @@ involved). Deletes require `confirm:true`. Only create returns the signing
 secret, once. Through Chat that value appears only in the live result for the
 turn; stored history and model context hold a placeholder, and the Markdown
 export omits tool results. Chat pauses for approval on every mutating tool under
-`all_writes` and on the deletes under `destructive_only`. The legacy catalog is
-unchanged.
+`all_writes` and on the deletes under `destructive_only`.

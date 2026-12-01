@@ -11,17 +11,15 @@ rejects witness aliases among archive inputs. Integrity checks are not
 producer authentication; trust the archive's transport and custody. Portable
 restore creates a new local Owner, keeps old policy text for review but clears
 artifact approval, quarantines standing work, and removes route/webhook
-publication. An incomplete layout denies both serving paths.
+publication. An incomplete layout prevents startup.
 
-The opt-in managed server uses the same Authority for the sealed pool,
+The server uses the same Authority for the sealed pool,
 private SDK, job/cron admission, and protected writes. Startup holds admission
 closed while verifying the exact committed pair and pause state. Restore
 quarantine denies retained approvals; a normal same-boot restart retains only
-approval for the verified unchanged generation. The managed mux and shared
-MCP/Chat catalog are allowlists, not wrappers that fall through to legacy
-mutations. Session-backed mutations require a live UUID-backed session and
-a same-origin browser request. No environment variable selects managed mode in
-`orva serve`; only the durable mode record does.
+approval for the verified unchanged generation. REST, MCP and Chat expose
+allowlisted operations. Session-backed mutations require a live UUID-backed
+session and a same-origin browser request.
 Configuration writes preserve the exact sealed pair in the same transaction
 as the successor generation, inactive status and review-required deny. A
 restart cannot install a pending generation or grant its retained policy.
@@ -1179,10 +1177,9 @@ If you find a security issue please open a private security advisory
 on the GitHub repository (Settings → Security → Advisories) rather
 than a public issue.
 
-## Opt-in managed Function IAM
+## Function IAM
 
-The named-policy service and schema are available only in managed serving or
-explicit fixtures, not in default serving. Immutable versions are attached by explicit
+Immutable named-policy versions are attached by explicit
 pin, never followed automatically. Effective authority is a union of separately
 retained inline and managed sources. Detach and terminal global revoke remove
 only their own contribution; overlapping grants can remain.
@@ -1196,21 +1193,20 @@ unknown current artifacts; they never approve different code. Cancellation
 callbacks run after IAM and owner locks are released and before acknowledgement.
 
 Managed policy management is not a migration, restore, or approval of new code.
-The legacy inline-only HTTP adapter refuses managed mode. See
-[`IAM_MANAGEMENT.md`](IAM_MANAGEMENT.md) for the operator contract.
+See [`IAM_MANAGEMENT.md`](IAM_MANAGEMENT.md) for the operator contract.
 
 ## Source-aware management adapters
 
-The optional named-policy adapters reject duplicate/unknown raw fields on both
+The named-policy adapters reject duplicate/unknown raw fields on both
 external MCP and in-process agent paths before generic decoding discards
 evidence. Live read is required before inspection; live read plus admin are
 rechecked inside the final mutation transaction. Tool visibility and confirm
 flags are not authority. Function responses keep editable inline policy separate
-from read-only effective union and attributed version pins. These adapters are
-not mounted in default serving.
-# Staged public exposure writer boundary
+from read-only effective union and attributed version pins.
 
-The optional `workloadtrigger` candidate serializes inbound-webhook CRUD and
+## Public exposure writer boundary
+
+The exposure service serializes inbound-webhook CRUD and
 custom-route create/rebind/delete under sorted owner locks → IAM → database.
 It requires literal UUID owners, exact policy/source/epoch and exposure-version
 CAS, and live token-free operator credential checks in the mutation transaction.
@@ -1226,12 +1222,10 @@ Audit retains 32 immutable actor/digest entries per owner without secrets/bodies
 Exposure is not SDK inbound acceptance. These edits do not advance policy epoch,
 bind approval, change grant sources, replace Factories or mint SDK access.
 Queued code still must recheck canonical epoch, current source-aware privilege
-and credential validity at its own ordered publication boundary; that writer
-cut-over is not implemented here. This is not a claim about legacy queued safety.
-Normal boot/router/catalog construction remains inactive. Signature-secret
+and credential validity at its own ordered publication boundary. Signature-secret
 rotation stays delete/recreate and secrets are returned only once on create.
 
-The opt-in managed listener considers only route rows with an exact
+The listener considers only route rows with an exact
 transactional publication for their version, owner and methods. A version
 high-water mark alone is not proof: legacy updates and recreations remove
 publication, and preexisting rows are not adopted. Selection precedes method
@@ -1250,11 +1244,3 @@ Managed restore removes route and webhook publications in the durable quarantine
 transaction before admission opens; a backed-up grant is not a fresh decision
 to expose a function publicly. Inspection and explicit CAS republication do
 not change SDK policy or target admission.
-
-Legacy restore validates manifest paths and database-supplied function
-identities before promotion. It rejects SQLite sidecars in archives and
-unexpected destination file types. Upload only stages the candidate. The
-boot resolver promotes it under the layout lock before opening SQLite; it
-refuses ambiguous state before serving. That lock does not fence external
-SQLite writers, old binaries, filesystem administrators, or prove power-loss
-durability.

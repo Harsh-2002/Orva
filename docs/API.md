@@ -599,10 +599,8 @@ Errors:
   functions, or aren't in status `succeeded`.
 - 404 `VERSION_NOT_FOUND` if either deployment ID is unknown; details
   include the requested ID.
-- 410 `VERSION_GCD` if either version's source tree was pruned by the
-  GC. `details.available_hashes` lists the surviving on-disk versions
-  in legacy mode. In managed mode this also covers history without retained
-  sealed source, including versions not rebuilt during portable restore.
+- 410 `VERSION_GCD` if either deployment lacks retained sealed source,
+  including versions not rebuilt during portable restore.
 
 ### `GET /api/v1/functions/{id}/deployments`
 Deployment history for a function. Optional `?limit=N` (default 50).
@@ -719,13 +717,6 @@ secrets). For writes, use the managed `PUT` and `DELETE`
 `/api/v1/functions/{id}/configuration/secrets` routes. A successful write
 leaves the function inactive until installation, with review separate.
 
-### `POST /api/v1/functions/{id}/secrets`
-Legacy only. Upsert. Body: `{"key": "STRIPE_KEY", "value": "sk_..."}`. Triggers a
-pool refresh so the next invocation sees the new value.
-
-### `DELETE /api/v1/functions/{id}/secrets/{key}`
-Legacy only. Remove. Triggers a pool refresh.
-
 ## Function data, fixtures, and schedules
 
 Operator-facing function resources use the normal API-key/session auth:
@@ -774,17 +765,7 @@ are not counted against that cap.
 The public jobs API below still requires ordinary operator authentication;
 legacy SDK tokens are not accepted.
 
-## Jobs
-
-### Default-mode cron scheduling
-
-`PUT /api/v1/functions/{fn_id}/cron/{id}` returns the stored `next_run_at`.
-Payload-only edits and disables that leave the timetable unchanged preserve it,
-even if the scheduler advanced it concurrently. Expression or timezone changes
-and re-enables compute a new future occurrence. A create or reschedule that
-cannot produce a future occurrence returns `400 VALIDATION`.
-
-### Managed cron controls
+## Cron schedules
 
 The server exposes `GET /cron`, `GET|POST /functions/{fn_id}/cron`,
 `PUT|DELETE /functions/{fn_id}/cron/{id}`, and
@@ -813,6 +794,8 @@ admission revisions, authority generation and config revision (decimal strings).
 Unknown historic schedules quarantine. The dashboard distinguishes Enabled from
 current authority, and disables mutations on stale/failed snapshots. A conflict
 requires an explicit refresh/review; refresh never acknowledges a failed mutation.
+
+## Jobs
 
 - `POST /api/v1/jobs` — enqueue a background job. An idempotent replay in the
   same provenance scope returns the stored job with `"replayed": true` and
@@ -1110,17 +1093,10 @@ the firewall **reads** (`GET /firewall/rules`, `/firewall/status`,
 > sandbox's resolver. Breaking for write-scoped automation touching these
 > endpoints.
 
-- `GET /api/v1/backup` — admin gzip-tar download. Managed mode returns v2
+- `GET /api/v1/backup` — admin v2 gzip-tar download
   (SQLite, available keys and current authored source; no host-bound stores
-  or witness). Legacy mode keeps the existing archive format.
-- `POST /api/v1/restore` — legacy only. The upload must contain a standalone
-  SQLite snapshot, not a WAL-mode database or SQLite sidecars. Unsafe archive
-  paths and function identities return `400 BAD_ARCHIVE`; an incompatible live
-  layout or a live rollback journal returns `500 RESTORE_FAILED` before
-  promotion. HTTP 200 returns `{"status":"restore_pending","restore_id":"<uuid>","next":"restart"}`
-  after staging, not after application. Another restore in progress returns
-  `409 RESTORE_PENDING`. The daemon restarts and applies the archive before
-  opening the HTTP listener. Managed v2 restore is [offline](OPERATIONS.md#managed-mode-portable-recovery).
+  or witness). Use the [offline restore procedure](OPERATIONS.md#managed-mode-portable-recovery)
+  on the destination server.
 - `GET /api/v1/system/storage` — inspect disk/database usage.
 - `POST /api/v1/system/vacuum` — compact the SQLite database: one
   `PRAGMA wal_checkpoint(TRUNCATE)` and `VACUUM` on the same connection. A
@@ -1360,14 +1336,14 @@ are immutable; rotation remains delete/recreate. Create returns the existing
 the existing row projection; route and delete acknowledgments retain their shapes.
 No plaintext secret is serialized by update/get/list.
 
-When explicitly enabled, external MCP/shared AI use the same core and existing
+External MCP and Chat use the same revision-checked service for
 `set_route`, `delete_route`, `create_inbound_webhook`, `delete_inbound_webhook`
 names with this CAS contract. They additionally expose `inspect_exposure` and
 `update_inbound_webhook`. MCP arguments are flat: include `function_id` for
 inbound operations and `id` for update/delete; route delete includes `path`.
-Delete requires `confirm:true`. Normal catalogs are unchanged.
+Delete requires `confirm:true`.
 
-The staged MCP/shared-AI adapter preserves the legacy MCP result projection:
+For MCP and Chat, inbound webhook
 create returns exactly `inbound_webhook` (an `InboundWebhookView`, including
 `function_name` and nested relative `trigger_url`) plus the one-time `secret`;
 there is no top-level `trigger_url`. Update returns only `inbound_webhook` with
@@ -1390,13 +1366,10 @@ or fallback. Requests are bounded to 32 KiB and revisions stay decimal strings.
 Never retry automatically after conflict: inspect and explicitly resubmit.
 
 These are public exposure edits, not SDK policy changes: revision/epoch,
-artifact approval, grant sources and current Factories are preserved. Queued
-publication, status/rollback, full lifecycle and production cut-over remain
-separate unimplemented/unqualified boundaries; see the package README.
+artifact approval, grant sources and current Factories are preserved.
 
-## Custom routes on the internal managed listener
+## Custom route publication
 
-`StartManaged` mounts the staged route and inbound-webhook REST subset above:
 `GET /api/v1/exposures` takes `kind=route` with a literal `key`, or
 `kind=inbound` with a literal owner `function_id` (omit `key` to obtain the
 create-time expectations). `POST /api/v1/routes` and
@@ -1405,10 +1378,9 @@ returns `route_published` / `inbound_published` separately from the stored
 mapping (which may be `null`). They describe publication only, not the target's
 runtime readiness. `GET /api/v1/routes` lists up to 256 mappings, each with its
 `version` (decimal string) and `published`, and a `truncated` flag; it needs
-live READ. Normal serving is unchanged.
+live READ.
 
-The managed catalog (`orva serve` in durable managed mode, via `StartManaged`; external MCP and Chat share it)
-adds eight tools over the same service and the same exact-CAS contract:
+External MCP and Chat share eight exposure tools with the same revision checks:
 READ `list_routes` (bounded, each row with decimal-string `version` and
 `published`, plus `truncated`), `list_inbound_webhooks` (exact owner
 `function_id` UUID, rows with `version`/`published`, the owner's string
@@ -1418,7 +1390,7 @@ READ `list_routes` (bounded, each row with decimal-string `version` and
 (the service still requires live ADMIN where grants, review or quarantine are
 involved). Deletes require `confirm:true`. Only create returns the signing
 secret, once. Chat pauses for approval on every mutating tool under `all_writes`
-and on the deletes under `destructive_only`. The legacy catalog is unchanged.
+and on the deletes under `destructive_only`.
 
 Inbound webhooks use `/api/v1/functions/{fn_id}/inbound-webhooks` with exact
 canonical lowercase owner and trigger UUIDs (names and any other UUID spelling,

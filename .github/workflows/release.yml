@@ -485,6 +485,9 @@ jobs:
           body: |
             ## Orva ${{ steps.v.outputs.tag }}
 
+            Run your function fast on your own server. Orva is self-hosted Functions as a Service,
+            like AWS Lambda or Cloudflare Workers.
+
             ### Install
 
             **Docker:**
@@ -502,10 +505,10 @@ jobs:
               ghcr.io/harsh-2002/orva:latest
             ```
 
-            Existing legacy installations must follow the [offline enrollment
-            procedure](https://github.com/Harsh-2002/Orva/blob/main/docs/OPERATIONS.md#offline-legacy-enrollment)
-            before starting the new daemon. Keep both the data and witness
-            volumes when replacing a managed container.
+            Upgrading an existing installation? Read the
+            [upgrade guide](https://github.com/Harsh-2002/Orva/blob/main/docs/OPERATIONS.md#offline-legacy-enrollment)
+            before starting the new version. Keep both the data and witness
+            volumes when replacing a container.
 
             **Bare Linux server (POSIX installer works on Debian/Ubuntu/Fedora/Alpine/Arch/openSUSE):**
             ```

@@ -1,11 +1,10 @@
 # Orva CLI
 
-On the internal managed server only, `orva functions create --managed --name
-NAME --runtime node|python` creates a fresh unbound function. Do not combine
-`--managed` with legacy SDK or resource flags. `orva deployments install
+`orva functions create --managed --name NAME --runtime node|python` creates a
+function with no installed deployment. Set execution resources and SDK access
+through the function configuration commands. `orva deployments install
 DEPLOYMENT_UUID` installs the exact published generation without approving
-policy, releasing standing work, or changing deployment history. There is no
-legacy fallback for either command.
+policy, releasing standing work, or changing deployment history.
 
 The `orva` CLI is a slim HTTP client for any Orva server. Same Cobra command
 surface as the daemon binary's CLI side, but ~70 % smaller because it doesn't
@@ -524,51 +523,24 @@ a failed job resets attempts and waits for the next scheduler tick.
 
 ### Backup + restore
 
-The single-file snapshot includes the DB, every deployed function
-version, the secrets master key, and the bootstrap admin key — restore
-on a fresh host and the install boots up byte-faithful.
+The v2 archive includes the database, available keys, and current authored
+source. Download requires read and admin authority. Treat the archive as
+sensitive: it can contain the secrets master key.
 
 ```bash
 # Download a snapshot. Default filename: orva-backup-<RFC3339>.tar.gz.
 orva backup download
 orva backup download /backups/orva.tar.gz
 orva backup download -f /backups/orva-$(date +%F).tar.gz
-
-# Restore. --yes is mandatory; the bare command refuses with a prompt.
-orva backup restore /backups/orva-2026-05-15.tar.gz --yes
 ```
 
-`backup download` also works against a managed instance with admin authority
-and writes a managed v2 archive. The online `backup restore` command is legacy
-only. With the **server binary** on a stopped destination, run
+With the **server binary** on a stopped destination, run
 `orva managed restore --archive FILE [--data-dir DIR]` for a dry run and add
 `--confirm` to rebuild into a fresh local Owner. Add `--same-owner` only when
 replaying on the original instance with its sealed stores intact. See the
 [managed backup and restore runbook](OPERATIONS.md#managed-mode-portable-recovery).
 
 Supply either a positional download path or `--file`, not both.
-
-After accepting a pending restore, the server exits with status **70** so its supervisor
-(systemd / OpenRC / Docker with `restart: unless-stopped`) starts it again.
-The HTTP response confirms acceptance, not application. If the connection is
-lost before a response, check the server log before retrying.
-
-> ⚠️ **Non-zero on purpose.** It used to exit 0, and systemd's
-> `Restart=on-failure` reads 0 as "the job finished" and leaves the service
-> **down** — so a successful restore was an outage on bare metal. Docker's
-> `restart: unless-stopped` hides this. The shipped unit now carries
-> `RestartForceExitStatus=70`; a unit created before that needs the line
-> added, or re-run `install.sh`. On Alpine/OpenRC the equivalent is
-> `supervisor="supervise-daemon"` in `/etc/init.d/orva` — `start-stop-daemon`
-> never respawns, so the same restore left the host down there too. Check with
-
-> The downloaded archive is written mode `0600`, because it contains the
-> database, every function version, the secrets master key and the bootstrap
-> admin key.
-
-> ⚠️ Backup archives contain `keys/master.key`. Treat the file as
-> sensitive (encrypted disk, S3 + SSE, etc.). Same posture as a password
-> manager export.
 
 ### Compare past versions
 

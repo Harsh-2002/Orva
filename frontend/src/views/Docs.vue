@@ -1200,7 +1200,7 @@
             <code class="doc-chip">managed</code>.
           </p>
           <p class="doc-lede">
-            For managed mode, <code class="doc-chip">orva backup download</code>
+            <code class="doc-chip">orva backup download</code>
             saves the database, available keys and current source, not the witness
             or sealed stores. On the stopped destination, run
             <code class="doc-chip">orva managed restore --archive FILE</code>
@@ -1208,11 +1208,6 @@
             to rebuild it into a fresh local Owner. The destination needs
             access to any npm or pip registries used by the source. Review
             restored permissions before re-enabling protected work.
-          </p>
-          <p class="doc-lede">
-            For legacy restore, use an Orva backup archive, not a raw SQLite
-            database or WAL files. The upload stages the archive; Orva applies
-            it on restart before serving requests. Keep a separate recovery copy.
           </p>
         </div>
       </div>
@@ -2067,7 +2062,6 @@ const errorCodes = [
 
 const cliIndex = [
   { cmd: 'login',      subs: EMPTY,                                purpose: 'Save endpoint + API key to ~/.orva/config.yaml' },
-  { cmd: 'init',       subs: EMPTY,                              purpose: 'Full server only: write the legacy orva.yaml template' },
   { cmd: 'deploy',     subs: '[path]',                           purpose: 'Package a directory and deploy as a function' },
   { cmd: 'invoke',     subs: '[name|id]',                        purpose: 'POST to /fn/<id>/ and print the response' },
   { cmd: 'logs',       subs: '[name|id] [--follow]',             purpose: 'List recent executions; --follow streams live via SSE' },

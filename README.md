@@ -32,10 +32,6 @@ Open **http://localhost:3000** and create your administrator account. For a
 Linux install without Docker, see the [deployment guide](docs/DEPLOYMENT.md).
 For the standalone CLI, see the [CLI installation guide](docs/CLI.md#install).
 
-**Upgrading an older installation?** If it still uses legacy mode, follow the
-[offline enrollment guide](docs/OPERATIONS.md#offline-legacy-enrollment)
-before starting the new version.
-
 ## Run your first function
 
 Create a Node function in the dashboard and paste this into `handler.js`:
