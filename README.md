@@ -9,28 +9,40 @@ JavaScript, TypeScript, or Python for webhooks, small APIs, and scheduled tasks.
 [Latest release](https://github.com/Harsh-2002/Orva/releases/latest) ·
 [Documentation](https://harsh-2002.github.io/Orva/docs/)
 
-## What you get
+## Install Orva
 
-- A web dashboard and CLI to deploy functions, read logs, and roll back changes.
-- Isolated functions that run when called over HTTP, on a schedule, or as background jobs.
-- Built-in storage, secrets, and permissions for each function.
-- Optional dashboard Chat and an MCP endpoint for tools like Claude Code and Cursor.
-
-Orva uses Node.js 26 and Python 3.15.
-It is under active development and best suited to homelabs and internal tools.
-
-## Get started
-
-With Docker and Docker Compose installed:
+Run this on the Linux machine where you want to host Orva:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Harsh-2002/Orva/main/docker-compose.yml -o docker-compose.yml
-docker compose up -d
+curl -fsSL https://github.com/Harsh-2002/Orva/releases/latest/download/install.sh | sh
 ```
 
-Open **http://localhost:3000** and create your administrator account. For a
-Linux install without Docker, see the [deployment guide](docs/DEPLOYMENT.md).
-For the standalone CLI, see the [CLI installation guide](docs/CLI.md#install).
+The installer detects your setup. In a terminal, it offers **Docker Compose**
+when available, **native Linux** (systemd or OpenRC), and **CLI only**. Without
+a terminal, it defaults to Docker Compose if available, otherwise native Linux.
+To choose explicitly, add `-s -- --docker`, `-s -- --bare-metal`, or
+`-s -- --cli-only` after `sh`.
+
+Once the server is running, open the URL printed by the installer (port **8443**
+by default) and create your administrator account.
+
+### Just the CLI
+
+To connect to an existing Orva server, install the CLI on Linux or macOS:
+
+```sh
+curl -fsSL https://github.com/Harsh-2002/Orva/releases/latest/download/install-cli.sh | sh
+```
+
+On Windows, use PowerShell:
+
+```powershell
+irm https://github.com/Harsh-2002/Orva/releases/latest/download/install-cli.ps1 | iex
+```
+
+The server and CLI are available for amd64 and arm64. See the
+[deployment guide](docs/DEPLOYMENT.md) or the [CLI guide](docs/CLI.md#install)
+for more options.
 
 ## Run your first function
 
@@ -46,6 +58,16 @@ exports.handler = async () => ({
 Click **Deploy**, wait for the build, then click **Install build**. Use **Run**
 in the editor or call the function's URL. For storage or calls to other functions,
 enable the SDK and review the permissions the function needs.
+
+## What you get
+
+- A web dashboard and CLI to deploy functions, read logs, and roll back changes.
+- Isolated functions that run when called over HTTP, on a schedule, or as background jobs.
+- Built-in storage, secrets, and permissions for each function.
+- Optional dashboard Chat and an MCP endpoint for tools like Claude Code and Cursor.
+
+Orva uses Node.js 26 and Python 3.15.
+It is under active development and best suited to homelabs and internal tools.
 
 ## Learn more
 
