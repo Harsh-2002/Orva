@@ -1,7 +1,9 @@
 # Orva
 
-Run JavaScript, TypeScript, and Python functions on your own server. Use Orva
-for webhooks, small APIs, and scheduled tasks without a cloud account.
+If you know AWS Lambda or Cloudflare Workers, the idea is familiar: write a
+function and run it when you need it. Orva is a fast, self-hosted
+Functions-as-a-Service platform. Run your function on your own server in
+JavaScript, TypeScript, or Python for webhooks, small APIs, and scheduled tasks.
 
 [Website](https://harsh-2002.github.io/Orva/) ·
 [Latest release](https://github.com/Harsh-2002/Orva/releases/latest) ·
