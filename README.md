@@ -1,9 +1,12 @@
 # Orva
 
-If you know AWS Lambda or Cloudflare Workers, the idea is familiar: write a
-function and run it when you need it. Orva is a fast, self-hosted
-Functions-as-a-Service platform. Run your function on your own server in
-JavaScript, TypeScript, or Python for webhooks, small APIs, and scheduled tasks.
+**Run your functions fast on a Linux server you control.** Orva is open-source
+Functions as a Service (FaaS). If you've used AWS Lambda or Cloudflare Workers,
+the workflow is familiar: write a function, deploy it, and run it on demand.
+
+Use JavaScript, TypeScript, or Python to handle webhooks, build small APIs, or
+automate scheduled tasks. Manage deployments and see what ran from the built-in
+dashboard or CLI.
 
 [Website](https://harsh-2002.github.io/Orva/) ·
 [Latest release](https://github.com/Harsh-2002/Orva/releases/latest) ·
@@ -46,7 +49,8 @@ for more options.
 
 ## Run your first function
 
-Create a Node function in the dashboard and paste this into `handler.js`:
+In the dashboard, create a Node.js function named `hello` and paste this into
+`handler.js`:
 
 ```js
 exports.handler = async () => ({
@@ -55,9 +59,15 @@ exports.handler = async () => ({
 })
 ```
 
-Click **Deploy**, wait for the build, then click **Install build**. Use **Run**
-in the editor or call the function's URL. For storage or calls to other functions,
-enable the SDK and review the permissions the function needs.
+1. Click **Deploy** and wait for the build to finish.
+2. Click **Install build** to make the function available.
+3. Click **Run** or call the function's URL. You should get `200 OK` with
+   `Hello from Orva!`.
+
+For built-in storage or calls to other functions, enable the SDK and review the
+permissions the function needs.
+
+![Orva dashboard showing recent invocations, response times, host capacity, and build activity](docs/images/orva-dashboard.png)
 
 ## What you get
 
@@ -69,10 +79,46 @@ enable the SDK and review the permissions the function needs.
 Orva uses Node.js 26 and Python 3.15.
 It is under active development and best suited to homelabs and internal tools.
 
+## Environment variables
+
+The default install does not require any environment variables. To change
+server settings, set them on the `orva` service or under `environment:` in
+Docker Compose. To change the **host port** in the installer's Compose setup,
+pass `--port` to the installer instead.
+
+| Server variable | What it controls |
+| --- | --- |
+| `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. The installer uses `/var/lib/orva` by default. |
+| `ORVA_HOST` | HTTP bind address (default: `0.0.0.0`). |
+| `ORVA_PORT` | HTTP listen port (default: `8443`). |
+| `ORVA_WRITE_TIMEOUT_SEC` | Write timeout for buffered responses (default: `60` seconds). |
+| `ORVA_CORS_ORIGINS` | Comma-separated browser origins allowed to access the API or MCP (default: `*`). |
+| `ORVA_LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, or `error`. |
+| `ORVA_SECURE_COOKIES` | Require HTTPS for session cookies (default: `false`; automatically enabled when Orva sees HTTPS). |
+| `ORVA_TRUSTED_PROXY` | Trust forwarded client addresses (default: `false`). Enable only behind a trusted proxy that supplies `X-Forwarded-For`. |
+| `ORVA_SESSION_DAYS` | Browser session lifetime (default: `7` days). |
+| `ORVA_PPROF_ADDR` | Optional Go profiling listener. Leave unset or bind to loopback. |
+| `ORVA_IMAGE` | Image reference reported in build info. The published container sets it. |
+| `ORVA_DISABLE_USERNS` | Set to `1` only for hosts that require nsjail's file-capability fallback. |
+| `ORVA_CGROUPV2_MOUNT` | Override the worker cgroup subtree. Normally detected automatically. |
+| `ORVA_MANAGED_WITNESS_PATH` | Override the path to the private host witness. |
+| `ORVA_MANAGED_BACKUP_DIR` | Additional backup directory that must not contain the host witness. |
+| `ORVA_MANAGED_WORKLOAD_PARENT` | Override the delegated `orva.workers` cgroup path. |
+
+Installer settings are separate. The Linux installer accepts `ORVA_PORT`,
+`ORVA_DATA_DIR`, `ORVA_PREFIX`, `ORVA_COMPOSE_DIR`, and `ORVA_DOCKER_RUNTIME`
+for the applicable install mode. The standalone CLI installers accept
+`ORVA_VERSION` and `ORVA_REPO`; use `ORVA_CLI_PATH` on Linux/macOS or
+`ORVA_CLI_DIR` on Windows to change the destination.
+
+See [Configuration](docs/CONFIG.md#environment-variables) for exact defaults
+and examples, or pass `-s -- --help` after `sh` for all Linux installer options.
+
 ## Learn more
 
 - [Write functions and use the SDK](docs/RUNTIMES.md)
 - [CLI commands](docs/CLI.md) and [API and MCP reference](docs/reference.md)
 - [Settings](docs/CONFIG.md), [security](docs/SECURITY.md), and [backups and upgrades](docs/OPERATIONS.md)
+- [Contribute](docs/CONTRIBUTING.md) or [report an issue](https://github.com/Harsh-2002/Orva/issues)
 
 Licensed under [Apache 2.0](LICENSE).
