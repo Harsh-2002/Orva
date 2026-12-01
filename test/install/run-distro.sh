@@ -45,7 +45,7 @@ PORT_BASE=19443
 PORT_IDX=$(awk -F '\t' '/^[^#]/ {if ($1=="'"$DISTRO"'") print NR-1; }' "$DISTROS_TSV" | head -1)
 [[ -z "$PORT_IDX" ]] && die "distro '$DISTRO' not in $DISTROS_TSV"
 PORT=$((PORT_BASE + PORT_IDX))
-BASE_URL="http://localhost:${PORT}"
+BASE_URL="http://127.0.0.1:${PORT}"
 
 INSTALL_LOG="$LOGS_DIR/${DISTRO}-install.log"
 SMOKE_LOG="$LOGS_DIR/${DISTRO}-smoke.log"

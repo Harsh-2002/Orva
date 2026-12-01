@@ -1154,7 +1154,13 @@ jobs:
           test "$label_version" = "$expected"
           test "$label_commit" = "$short_commit"
 
-          docker run -d --name orva-released -p 127.0.0.1:18443:8443 "$IMAGE"
+          docker run -d --name orva-released -p 127.0.0.1:18443:8443 \
+            --cgroupns=host --pid=host --cap-add SYS_ADMIN \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            -v orva-released-data:/var/lib/orva -v orva-released-witness:/var/lib/orva-host \
+            "$IMAGE"
           for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:18443/api/v1/system/health > "$RUNNER_TEMP/orva-health.json"; then
               break
@@ -1169,3 +1175,4 @@ jobs:
         run: |
           docker logs orva-released 2>&1 || true
           docker rm -f orva-released >/dev/null 2>&1 || true
+          docker volume rm orva-released-data orva-released-witness >/dev/null 2>&1 || true

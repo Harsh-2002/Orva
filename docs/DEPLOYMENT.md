@@ -332,6 +332,11 @@ restore needs `supervisor="supervise-daemon"` in `/etc/init.d/orva`
 (`start-stop-daemon` never respawns); verify with
 `grep supervise-daemon /etc/init.d/orva`.
 
+OpenRC must mount unified cgroup v2 with CPU, memory and PID controllers
+available to `openrc.orva`. The installer delegates a child budget there,
+keeps the supervisor in a separate leaf, and uses `setpriv` to drop the
+daemon to the service account before Orva starts.
+
 New systemd units also set `RestartPreventExitStatus=78`. An exit 78 is a
 [startup configuration refusal](OPERATIONS.md#serving-startup-exits-78), not a
 crash to restart. Re-run the installer to refresh older units. OpenRC's
