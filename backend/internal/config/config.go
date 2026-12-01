@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Supported env vars — printed at startup so operators can confirm their
-// environment is being picked up. Alphabetical order.
+// Environment variables read by Load. Alphabetical order.
 var SupportedEnvVars = []string{
 	"ORVA_CORS_ORIGINS",
 	"ORVA_DATA_DIR",
@@ -88,7 +87,7 @@ func Load() (*Config, error) {
 }
 
 // applyEnvOverrides applies the supported env vars (SupportedEnvVars) and
-// returns the names of those that were found set (for startup logging).
+// returns the names of the overrides it accepted.
 // Every var here must have an observable runtime effect — a knob an operator
 // can set with no consequence is worse than no knob at all.
 func applyEnvOverrides(cfg *Config) []string {

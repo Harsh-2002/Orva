@@ -628,10 +628,8 @@ var (
 	cgroupErr   error
 )
 
-// cgroupv2Delegate returns only an explicitly configured delegate or a
-// worker subtree beneath this process's own cgroup. Never walk writable
-// ancestors: root inside a container can often write the host cgroup tree,
-// but doing so would place sandboxes outside the container/service budget.
+// cgroupv2Delegate only prepares a worker subtree in the process's own cgroup.
+// Walking writable ancestors could put sandboxes outside the service budget.
 func cgroupv2Delegate() string {
 	cgroupOnce.Do(func() {
 		data, err := os.ReadFile("/proc/self/cgroup")
@@ -642,16 +640,6 @@ func cgroupv2Delegate() string {
 		base, err := selfCgroupBase("/sys/fs/cgroup", string(data))
 		if err != nil {
 			cgroupErr = err
-			return
-		}
-		if v := os.Getenv("ORVA_CGROUPV2_MOUNT"); v != "" {
-			if err := validateCgroupOverride(base, v); err != nil {
-				cgroupErr = err
-			} else if isWritableDir(v) {
-				cgroupMount = v
-			} else {
-				cgroupErr = fmt.Errorf("ORVA_CGROUPV2_MOUNT=%q is not a writable delegate with memory, cpu and pids controls", v)
-			}
 			return
 		}
 		cgroupMount, cgroupErr = prepareOwnedCgroup(base)
@@ -697,16 +685,13 @@ func selfCgroupBase(root, cgroupFile string) (string, error) {
 	return "", errors.New("no unified cgroup-v2 membership in /proc/self/cgroup")
 }
 
-// An explicit override is still inside the daemon's own budget. Rejecting an
-// ancestor or sibling prevents an old host-root override from silently moving
-// sandboxes outside Docker's or systemd's limits.
-func validateCgroupOverride(base, override string) error {
-	if !filepath.IsAbs(override) {
-		return errors.New("ORVA_CGROUPV2_MOUNT must be an absolute path")
+func validateCgroupChild(base, child string) error {
+	if !filepath.IsAbs(child) {
+		return errors.New("cgroup path must be absolute")
 	}
-	rel, err := filepath.Rel(base, override)
+	rel, err := filepath.Rel(base, child)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("ORVA_CGROUPV2_MOUNT=%q must be a child of the daemon cgroup %q", override, base)
+		return fmt.Errorf("cgroup %q must be a child of %q", child, base)
 	}
 	return nil
 }
@@ -785,7 +770,7 @@ func PrepareManagedServingCgroup(parent string) error {
 		return err
 	}
 	base := filepath.Dir(parent)
-	if base == "/sys/fs/cgroup" || validateCgroupOverride("/sys/fs/cgroup", base) != nil ||
+	if validateCgroupChild("/sys/fs/cgroup", base) != nil ||
 		parent != filepath.Join(base, "orva.workers") ||
 		(current != base && current != filepath.Join(base, "orva.daemon")) {
 		return errors.New("invalid managed serving cgroup geometry")

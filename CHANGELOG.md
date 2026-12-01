@@ -14,6 +14,13 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
+### Upgrade notes
+
+- Remove `ORVA_CGROUPV2_MOUNT` from old service definitions. It no longer
+  selects a cgroup. Managed serving already used its own delegated budget;
+  custom managed launchers should continue to use `ORVA_MANAGED_WORKLOAD_PARENT`
+  where required.
+
 ## v2026.12.01
 
 ### Breaking
