@@ -149,6 +149,14 @@ as inline-only; an empty inline source never implies empty effective access.
 Standalone guided permissions retain their existing appearance. Creating inline
 permissions and creating a reusable policy are explicitly different actions.
 
+The Policies page opens a saved policy separately from the list. Its detail
+shows the latest definition, each function's pinned version, and recent
+policy events. **Attach to functions** is for new attachments; **Update
+attached functions** changes existing pins. Both preview the combined policy
+before submitting the change. Check the linked function's Permissions page
+for approval and current access. Permanently revoked policies appear under
+**Revoked policies** and show their former permissions for reference.
+
 The effective/source inspector has its own owner-correlated read snapshot,
 separate from the inline draft baseline. Every local mutation invalidates current
 authority immediately without aborting its write lane. Failure, including a

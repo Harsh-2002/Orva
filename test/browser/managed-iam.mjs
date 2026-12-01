@@ -98,12 +98,9 @@ async function reusablePolicy(page, context) {
   const name = 'browser-review-fixture'
   const button = (label) => page.getByRole('button', { name: label, exact: true })
   const draft = page.getByRole('region', { name: 'Managed policy draft' })
-  const versionSummary = page.getByRole('region', { name: 'Policy details' }).locator('summary').filter({ hasText: /^\s*Versions\s*$/ })
-  const versions = versionSummary.locator('..')
+  const detail = page.getByRole('region', { name: 'Policy details' })
   const verifyVersion = async (version) => {
-    await versionSummary.waitFor()
-    if (await versions.getAttribute('open') === null) await versionSummary.click()
-    await versions.getByText(new RegExp(`Latest verified version ${version}\\.`)).waitFor()
+    await detail.getByText(`Latest version: v${version}`, { exact: true }).waitFor()
   }
   await button('New policy').click()
   await draft.getByRole('heading', { name: 'Create a reusable policy' }).waitFor()
@@ -115,7 +112,7 @@ async function reusablePolicy(page, context) {
   await verifyVersion(1)
   const id = page.url().split('/').at(-1)
   assert.match(id, /^[0-9a-f-]{36}$/)
-  await button('Create new version').click()
+  await button('Edit permissions').click()
   await draft.getByRole('heading', { name: 'Create a new version' }).waitFor()
   await addRead(page, 'browser-v2')
   await draft.getByRole('button', { name: 'Review and save', exact: true }).click()
@@ -135,14 +132,18 @@ async function reusablePolicy(page, context) {
   }
   const pin = async () => (await read()).attachments.find((entry) => entry.policy_id === id)
   const attach = async (version, previous) => {
-    await page.getByLabel('Pinned version', { exact: true }).fill(version)
-    await page.getByRole('checkbox', { name: 'managed-node', exact: true }).check()
-    await button('Attach…').click()
-    const confirm = button('Attach reviewed version')
+    await button(previous ? 'Update attached functions' : 'Attach to functions').click()
+    if (!previous) {
+      await button('Choose another version').click()
+      await page.getByLabel('Policy version', { exact: true }).fill(version)
+    }
+    await page.getByRole('checkbox', { name: /^managed-node/ }).check()
+    await button('Review changes').click()
+    const confirm = button(previous ? 'Update selected functions' : 'Attach selected functions')
     await confirm.waitFor()
     assert.equal((await pin())?.version, previous, 'preview changed the pinned version')
     await confirm.click()
-    await page.getByText(`managed-node · Version ${version} · Enabled`, { exact: true }).waitFor()
+    await detail.getByRole('region', { name: 'Functions' }).getByText(`v${version} · Attached`, { exact: true }).waitFor()
     assert.equal((await pin()).version, version)
   }
   const before = (await read()).inline_policy

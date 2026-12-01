@@ -105,12 +105,6 @@
       >
         Review the complete policy above. This version is immutable after saving. Attachment and rollout require a separate review.
       </p>
-      <details class="border-t border-border pt-4">
-        <summary class="cursor-pointer text-sm text-link">
-          Advanced: read-only JSON
-        </summary>
-        <pre class="mt-3 overflow-x-auto text-xs">{{ JSON.stringify(draft, null, 2) }}</pre>
-      </details>
     </template>
   </section>
 </template>
