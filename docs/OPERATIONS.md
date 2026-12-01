@@ -41,7 +41,8 @@ remains in use. The dashboard and MCP expose firewall rule editing to admins.
    Use the same instance path and service user for all steps. A stopped
    modern legacy daemon leaves the lock file the command needs; if it is
    absent, first finish a normal legacy startup and clean shutdown using the
-   current, lock-aware binary. Recover any rollback journal in legacy mode.
+   previous lock-aware release. Finish any pending restore or rollback using
+   that release before enrollment.
 2. Prepare the same [host cgroup delegation and witness](DEPLOYMENT.md#managed-serving)
    as for managed serving. Provision the witness once with
    `orva setup --managed-witness PATH` if absent. Do **not** run
@@ -872,90 +873,6 @@ To replay on A with the same witness, Owner and sealed outputs still present,
 stop the daemon and use `orva managed restore --same-owner --archive
 /safe/path/orva-managed.tar.gz --confirm`. This uses guarded same-Owner recovery
 and its existing quarantine; it does not rebuild or overwrite sealed stores.
-The legacy HTTP upload and online restart path below do not apply to managed mode.
-
-### Legacy mode
-
-`orva backup download` writes an archive containing the SQLite database,
-every deployed function version, the secrets master key, and the bootstrap
-admin API key. It is written mode `0600` — treat it as the credential it is.
-
-A version directory is captured whole, dotfiles included. Older archives
-skipped them, which lost both the `.orva-ready` completeness marker and any
-`.env` / `.npmrc` / `.python-version` the author deployed — `orva deploy` packs
-hidden *files*, it only skips hidden *directories*. Restore recreates a missing
-marker, so an old archive comes back usable; files that were never archived
-cannot be recovered from it, so **re-take any backup you are keeping as a
-restore point.**
-
-Legacy backup archives omit symlinks, including links inside dependency trees.
-If a function relies on these links, keep its deployable source and dependency
-inputs so it can be redeployed; verify the restored invocation, not only
-whether the archive was accepted.
-
-Restore from an Orva backup, not a raw copy of a WAL-mode database. Legacy
-restore rejects archived SQLite sidecars, unsafe paths and invalid destination
-types before promotion. If the destination has a rollback journal, do not
-delete it: recover the old SQLite database before retrying. Validation is not
-an atomic restore guarantee; retain an independent recovery copy of the
-original database, keys, and function code.
-
-`orva backup restore` stages the archive and accepts a pending restore; it
-does not replace files during the upload. The daemon exits with **status 70**.
-On restart, Orva holds the data-directory lock before it moves any live files
-and before it opens SQLite. Check the server log for `legacy restore applied`
-and the restore ID. A large restore may need a longer startup-health grace
-period. Deployed functions must have their code and entrypoints in the archive;
-restore never substitutes a live code tree for missing archive content.
-
-Keep the private `.orva-legacy-restore-rollback-<id>/` directory until the new
-instance is verified. It holds the displaced database and its sidecars, old
-function trees, replaced keys and recovery records. Unchanged keys are not
-duplicated. It contains credentials and is not a standalone backup. Allow
-disk space for both generations. Retain an independently tested backup.
-Use one filesystem that reports stable file identities across renames. A
-container overlay that reports different device IDs for the data directory
-and its files can refuse restore; use a dedicated data volume instead.
-Legacy serving accepts a symlinked data-directory alias. Managed tools use
-the canonical directory and reject symlinked path components.
-
-If startup refuses recovery (exit 78), stop the supervisor/container, including
-any restart loop, and preserve a private copy of the whole data directory and
-server logs. Do not remove the intent, move sidecars, downgrade, or start
-managed enrollment over the same directory. Recover under a matching version
-or restore an independent known-good backup into a separate instance. Process
-restart tests do not qualify power-loss durability.
-Pending plans from development builds that used an older control format are
-not applied. An incomplete bundle or missing live database with completed
-restore evidence also refuses startup. If the promotion plan exceeds its
-16 MiB control-file limit, Orva rejects the restore before moving live files.
-
-The unit the installer ships now carries:
-
-```ini
-Restart=on-failure
-RestartForceExitStatus=70
-```
-
-**If your unit predates this**, add that line — or re-run `install.sh`, which
-rewrites the unit — or your server will stay down after a restore. Check
-with:
-
-```bash
-systemctl cat orva | grep RestartForceExitStatus
-```
-
-**Alpine / OpenRC.** OpenRC has no per-exit-status restart filter, so the
-equivalent is running the daemon under a supervisor. The shipped init script
-sets `supervisor="supervise-daemon"`, which respawns on **any** unexpected
-exit — a superset of `Restart=on-failure`, and it covers exit 70. A script
-predating this used `start-stop-daemon`, which never respawns: a successful
-restore left the host down exactly as an un-patched systemd unit did. Re-run
-`install.sh` to pick it up, and check with:
-
-```bash
-grep supervise-daemon /etc/init.d/orva
-```
 
 ## Logs
 
