@@ -493,11 +493,19 @@ jobs:
               -p 8443:8443 --pid=host \
               --cap-add SYS_ADMIN \
               --security-opt seccomp=unconfined \
+              --security-opt apparmor=unconfined \
+              --security-opt systempaths=unconfined \
               --cgroupns=host --device /dev/net/tun \
               -v orva-data:/var/lib/orva \
+              -v orva-host-witness:/var/lib/orva-host \
               -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
               ghcr.io/harsh-2002/orva:latest
             ```
+
+            Existing legacy installations must follow the [offline enrollment
+            procedure](https://github.com/Harsh-2002/Orva/blob/main/docs/OPERATIONS.md#offline-legacy-enrollment)
+            before starting the new daemon. Keep both the data and witness
+            volumes when replacing a managed container.
 
             **Bare Linux server (POSIX installer works on Debian/Ubuntu/Fedora/Alpine/Arch/openSUSE):**
             ```
