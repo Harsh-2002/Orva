@@ -15,7 +15,7 @@
           <h1
             ref="heading"
             tabindex="-1"
-            class="break-words text-xl font-semibold text-foreground-strong"
+            class="wrap-anywhere text-xl font-semibold tracking-tight text-foreground-strong"
           >
             {{ state.data.value.policy.name }}
           </h1>
@@ -29,13 +29,6 @@
             Read only. An administrator must change permissions.
           </p>
         </div>
-        <Button
-          variant="secondary"
-          :disabled="state.busy.value"
-          @click="reviewed = null; state.refresh()"
-        >
-          Refresh policy
-        </Button>
       </header>
       <div
         v-if="state.data.value.policy.revoked"
@@ -53,7 +46,7 @@
         role="status"
         class="text-sm text-warning-fg"
       >
-        {{ state.loading.value ? 'Checking the latest policy state…' : 'Showing last known policy details. Refresh before making changes.' }}
+        {{ state.loading.value || state.busy.value ? 'Checking the latest policy state…' : 'Showing last known policy details. Changes are unavailable until the policy loads.' }}
       </p>
       <p
         v-if="state.error.value"
@@ -62,12 +55,27 @@
       >
         {{ state.error.value }}
       </p>
+      <Button
+        v-if="state.error.value && !state.fresh.value && !state.loading.value && !state.busy.value"
+        variant="secondary"
+        @click="state.refresh()"
+      >
+        Retry
+      </Button>
+      <p
+        v-if="editing && staleDraft"
+        role="status"
+        class="text-sm text-warning-fg"
+      >
+        A newer version was saved. This draft is kept for reference. Cancel and reopen the editor to start from the latest version.
+      </p>
       <ManagedPolicyDraft
         v-if="editing && canEdit"
         :initial="state.data.value.version.policy"
         :targets="targets"
         existing
         :disabled="!!changeReason"
+        :save-disabled="staleDraft"
         @save="update"
         @cancel="editing = false"
       />
@@ -123,7 +131,7 @@
             </h2>
             <div
               v-if="canEdit && !mode && !reviewed"
-              class="flex flex-wrap gap-2"
+              class="flex flex-wrap gap-3"
             >
               <Button
                 v-if="attachable.length"
@@ -160,7 +168,7 @@
             >
               <RouterLink
                 :to="`/functions/${owner.owner_id}/permissions`"
-                class="min-w-0 break-words text-link underline-offset-4 hover:underline"
+                class="min-w-0 wrap-anywhere text-link underline-offset-4 hover:underline"
               >
                 {{ label(owner.owner_id) }}
               </RouterLink>
@@ -177,7 +185,11 @@
           </p>
           <template v-if="canEdit && mode && !reviewed">
             <div class="space-y-3 rounded-lg border border-border p-4">
-              <h3 class="text-sm font-semibold text-foreground-strong">
+              <h3
+                ref="selectionHeading"
+                tabindex="-1"
+                class="text-sm font-semibold text-foreground-strong"
+              >
                 {{ mode === 'rollout' ? 'Update attached functions' : 'Attach to functions' }}
               </h3>
               <fieldset
@@ -213,9 +225,9 @@
                     v-model="selected"
                     type="checkbox"
                     :value="fn.id"
-                    class="h-4 w-4 accent-primary"
+                    class="h-4 w-4 shrink-0 accent-primary"
                   >
-                  <span class="min-w-0 break-words">{{ fn.name }}<template v-if="mode === 'rollout'"> · currently v{{ pins.get(fn.id).version }}</template></span>
+                  <span class="min-w-0 wrap-anywhere">{{ fn.name }}<template v-if="mode === 'rollout'"> · currently v{{ pins.get(fn.id).version }}</template></span>
                 </label>
                 <Button
                   :disabled="!selected.length || !!changeReason"
@@ -265,33 +277,46 @@
           </template>. Check the Permissions page for current access and any required approval.
         </p>
         <details
-          v-if="state.data.value.can_manage && !mode && !reviewed"
-          class="space-y-3 border-t border-border pt-4"
+          v-if="state.data.value.can_manage"
+          v-show="!mode && !reviewed"
+          class="group border-t border-border pt-4"
         >
-          <summary class="touch-expand-row flex min-h-8 cursor-pointer items-center text-sm text-link">
+          <summary
+            ref="actionsSummary"
+            class="touch-expand-row flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-semibold text-foreground-strong focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              class="h-3.5 w-3.5 shrink-0 text-foreground-muted group-open:rotate-90"
+            />
             Policy actions
           </summary>
-          <Button
-            v-if="!state.data.value.policy.revoked"
-            variant="danger"
-            :disabled="!!changeReason"
-            :title="changeReason"
-            @click="prepare('revoke')"
+          <div
+            v-if="!state.data.value.policy.revoked || !state.data.value.attachments.length"
+            class="mt-3 flex flex-wrap gap-3"
           >
-            Permanently revoke everywhere…
-          </Button>
-          <Button
-            v-if="!state.data.value.attachments.length"
-            variant="danger"
-            :disabled="!!changeReason"
-            :title="changeReason"
-            @click="reviewed = { operation: 'delete', body: { definition_revision: state.data.value.policy.definition_revision, membership_revision: state.data.value.policy.membership_revision, confirm: true }, impact: null }"
-          >
-            Delete unattached policy…
-          </Button>
+            <Button
+              v-if="!state.data.value.policy.revoked"
+              variant="secondary"
+              :disabled="!!changeReason"
+              :title="changeReason"
+              @click="prepare('revoke')"
+            >
+              Revoke policy…
+            </Button>
+            <Button
+              v-if="!state.data.value.attachments.length"
+              variant="secondary"
+              :disabled="!!changeReason"
+              :title="changeReason"
+              @click="reviewDelete"
+            >
+              Delete policy…
+            </Button>
+          </div>
           <p
-            v-else
-            class="text-sm text-foreground-muted"
+            v-if="state.data.value.attachments.length"
+            class="mt-3 text-sm text-foreground-muted"
           >
             Detach this policy from every function before deleting it. Disabled attachments count too.
           </p>
@@ -301,13 +326,13 @@
           class="space-y-4 rounded-lg border border-border p-4"
           aria-label="Review policy change"
         >
-          <h3
+          <h2
             ref="reviewHeading"
             tabindex="-1"
             class="text-sm font-semibold text-foreground-strong"
           >
             {{ reviewed.operation === 'attach' ? 'Preview permission changes' : reviewed.operation === 'revoke' ? 'Review permanent revocation' : 'Review deletion' }}
-          </h3>
+          </h2>
           <p class="text-sm text-foreground-muted">
             {{ reviewed.operation === 'revoke' ? 'This policy will never grant access again. Other policies and function-specific permissions remain.' : reviewed.operation === 'attach' ? 'This preview does not approve any deployment. Check each function’s Permissions page after applying.' : 'This removes the policy and its versions. It has no attached functions.' }}
           </p>
@@ -322,9 +347,9 @@
                 · {{ pins.has(owner.function_id) ? `v${pins.get(owner.function_id).version} → v${reviewed.body.version}` : `attach v${reviewed.body.version}` }}
               </template>
             </p>
-            <h4 class="text-xs font-semibold text-foreground-muted">
+            <h3 class="text-xs font-semibold text-foreground-muted">
               Combined permissions after this change
-            </h4>
+            </h3>
             <p
               v-if="!permissionChanges(owner).length"
               class="text-sm text-foreground-muted"
@@ -352,22 +377,24 @@
               :targets="targets"
             />
           </div>
-          <Button
-            :variant="reviewed.operation === 'attach' ? 'primary' : 'danger'"
-            :loading="state.busy.value"
-            :disabled="!!changeReason"
-            :title="changeReason"
-            @click="apply"
-          >
-            {{ reviewed.operation === 'attach' ? mode === 'rollout' ? 'Update selected functions' : 'Attach selected functions' : reviewed.operation === 'revoke' ? 'Revoke policy permanently' : 'Delete unattached policy' }}
-          </Button>
-          <Button
-            variant="ghost"
-            :disabled="state.busy.value"
-            @click="reviewed = null"
-          >
-            {{ reviewed.operation === 'attach' ? 'Back to selection' : 'Cancel' }}
-          </Button>
+          <div class="flex flex-wrap gap-3">
+            <Button
+              variant="ghost"
+              :disabled="state.busy.value"
+              @click="cancelReview"
+            >
+              {{ reviewed.operation === 'attach' ? 'Back to selection' : 'Cancel' }}
+            </Button>
+            <Button
+              :variant="reviewed.operation === 'attach' ? 'primary' : 'danger'"
+              :loading="state.busy.value"
+              :disabled="!!changeReason"
+              :title="changeReason"
+              @click="apply"
+            >
+              {{ reviewed.operation === 'attach' ? mode === 'rollout' ? 'Update selected functions' : 'Attach selected functions' : reviewed.operation === 'revoke' ? 'Revoke policy permanently' : 'Delete unattached policy' }}
+            </Button>
+          </div>
         </section>
         <section
           class="space-y-3 border-t border-border pt-4"
@@ -386,7 +413,7 @@
             <li
               v-for="event in state.data.value.history"
               :key="event.sequence"
-              class="flex flex-wrap items-baseline justify-between gap-x-3"
+              class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-x-4"
             >
               <span>{{ historyLabels[event.operation] || 'Policy changed' }}</span>
               <time
@@ -402,12 +429,16 @@
             No history was returned for this policy.
           </p>
         </section>
-        <details class="border-t border-border pt-4">
-          <summary class="touch-expand-row flex min-h-8 cursor-pointer items-center text-sm text-link">
+        <details class="group border-t border-border pt-4">
+          <summary class="touch-expand-row flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-semibold text-foreground-strong focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              class="h-3.5 w-3.5 shrink-0 text-foreground-muted group-open:rotate-90"
+            />
             Policy ID
           </summary>
           <div class="mt-2 flex flex-wrap items-center gap-2">
-            <code class="break-all text-xs">Policy ID: {{ policyId }}</code>
+            <code class="min-w-0 wrap-anywhere text-xs">{{ policyId }}</code>
             <Button
               size="xs"
               variant="secondary"
@@ -446,6 +477,7 @@
 <script setup>
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { ChevronRight } from '@lucide/vue'
 import Button from '@/components/common/Button.vue'
 import Input from '@/components/common/Input.vue'
 import StatementList from '@/components/permissions/StatementList.vue'
@@ -455,7 +487,12 @@ import { sourceExpectation } from '@/api/managedPolicies.js'
 import { useIAMResource } from '@/composables/useIAMResource.js'
 import { parseCounter, statementSummary } from '@/utils/permissionsModel.js'
 import { copyText } from '@/utils/clipboard'
-const props = defineProps({ policyId: { type: String, required: true }, api: { type: Object, required: true }, functions: { type: Array, default: () => [] } })
+const props = defineProps({
+  policyId: { type: String, required: true },
+  api: { type: Object, required: true },
+  functions: { type: Array, default: () => [] },
+  policyChange: { type: Number, default: 0 },
+})
 const emit = defineEmits(['deleted', 'changed', 'back'])
 const state = useIAMResource(() => props.policyId, (id, signal) => props.api.get(id, signal))
 const heading = ref()
@@ -473,8 +510,7 @@ const candidates = computed(() => mode.value === 'rollout' ? attachedFunctions.v
 const changeReason = computed(() => {
   if (!state.data.value?.can_manage) return 'Read only. An administrator must change this policy.'
   if (state.busy.value || state.loading.value) return 'A permissions operation is in progress. Wait for the current revision.'
-  if (!state.fresh.value) return 'Current policy state is unverified. Refresh before changing it.'
-  if (state.error.value) return 'Refresh this policy and review the current revision before changing it.'
+  if (!state.fresh.value) return 'Current policy state is unverified.'
   return ''
 })
 const selected = ref([])
@@ -492,8 +528,31 @@ watch(
   { immediate: true }
 )
 const reviewed = ref(null)
+watch(() => props.policyChange, () => {
+  if (!state.busy.value && reviewed.value) void cancelReview()
+  void state.refresh()
+})
+const actionsSummary = ref()
+const reviewHeading = ref()
+const selectionHeading = ref()
+watch(reviewHeading, (element) => element?.focus(), { flush: 'post' })
+watch(selectionHeading, (element) => element?.focus(), { flush: 'post' })
+function reviewDelete() {
+  if (changeReason.value || pins.value.size) return
+  const { definition_revision, membership_revision } = state.data.value.policy
+  reviewed.value = { operation: 'delete', body: { definition_revision, membership_revision, confirm: true }, impact: null }
+}
+async function cancelReview() {
+  const operation = reviewed.value?.operation
+  reviewed.value = null
+  if (operation !== 'attach') {
+    await nextTick()
+    actionsSummary.value?.focus()
+  }
+}
 const editing = ref(false)
 const editingRevision = ref('')
+const staleDraft = computed(() => editingRevision.value !== state.data.value?.policy.definition_revision)
 const copied = ref(false)
 async function copyPolicyId() { copied.value = await copyText(props.policyId) }
 const attached = ref([])
@@ -564,7 +623,7 @@ function startEdit() {
 const label = (id) => props.functions.find((f) => f.id === id)?.name || id
 watch(() => props.policyId, () => { resetSelection(); reviewed.value = null; editing.value = false; copied.value = false; attached.value = [] })
 async function update({ policy }) {
-  if (changeReason.value) return
+  if (changeReason.value || staleDraft.value) return
   const result = await state.mutate((signal) => props.api.mutate(props.policyId, 'update', { definition_revision: editingRevision.value, policy }, signal))
   if (result) { editing.value = false; emit('changed') }
 }
@@ -574,6 +633,7 @@ async function prepare(operation) {
   attached.value = []
   selectionError.value = ''
   const p = state.data.value.policy
+  const change = props.policyChange
   const chosen = version.value
   const ids = operation === 'revoke' ? state.data.value.attachments.map((a) => a.owner_id) : [...selected.value]
   if (operation === 'attach') {
@@ -599,13 +659,10 @@ async function prepare(operation) {
     const impact = await props.api.mutate(props.policyId, 'impact', { operation, ...body }, signal)
     return { operation, body, impact }
   })
-  if (result && state.fresh.value) {
+  if (result && state.fresh.value && change === props.policyChange) {
     reviewed.value = result
-    await nextTick()
-    reviewHeading.value?.focus()
   }
 }
-const reviewHeading = ref()
 async function apply() {
   if (changeReason.value || !reviewed.value) return
   const plan = reviewed.value

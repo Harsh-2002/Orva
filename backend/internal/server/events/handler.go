@@ -39,13 +39,13 @@ func (h *Hub) Handler() http.HandlerFunc {
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK)
 
+		sub := h.subscribe()
+		defer h.unsubscribe(sub)
+
 		// Send a sentinel so the client knows the stream is open before
 		// any real events arrive (helpful for tests / connection-state UI).
 		fmt.Fprint(w, ": connected\n\n")
 		flusher.Flush()
-
-		sub := h.subscribe()
-		defer h.unsubscribe(sub)
 
 		ctx := r.Context()
 		ticker := time.NewTicker(15 * time.Second)

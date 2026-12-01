@@ -124,6 +124,9 @@ func (s *Service) MutateManaged(ctx context.Context, ref database.OperatorCreden
 	for _, c := range changes {
 		out.Owners = append(out.Owners, c.After)
 	}
+	if s.registry.PublishEvent != nil && request.Operation != "inline" && request.Operation != "review" {
+		s.registry.PublishEvent("iam.policy", struct{}{})
+	}
 	return out, nil
 }
 

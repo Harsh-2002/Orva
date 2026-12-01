@@ -76,7 +76,7 @@
         </Button>
         <Button
           v-if="reviewing"
-          :disabled="disabled"
+          :disabled="disabled || saveDisabled"
           :loading="disabled"
           @click="$emit('save', { name, policy: draft })"
         >
@@ -117,7 +117,13 @@ import PermissionWizard from './PermissionWizard.vue'
 import StatementList from './StatementList.vue'
 import { validatePolicy } from '@/utils/permissionsModel.js'
 
-const props = defineProps({ initial: { type: Object, default: () => ({ schema_version: 1, allow: [], inbound: [] }) }, targets: { type: Array, default: () => [] }, existing: Boolean, disabled: Boolean })
+const props = defineProps({
+  initial: { type: Object, default: () => ({ schema_version: 1, allow: [], inbound: [] }) },
+  targets: { type: Array, default: () => [] },
+  existing: Boolean,
+  disabled: Boolean,
+  saveDisabled: Boolean,
+})
 defineEmits(['save', 'cancel'])
 const name = ref('')
 const draft = ref(JSON.parse(JSON.stringify(props.initial)))

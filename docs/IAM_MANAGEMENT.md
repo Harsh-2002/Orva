@@ -155,7 +155,11 @@ policy events. **Attach to functions** is for new attachments; **Update
 attached functions** changes existing pins. Both preview the combined policy
 before submitting the change. Check the linked function's Permissions page
 for approval and current access. Permanently revoked policies appear under
-**Revoked policies** and show their former permissions for reference.
+**Revoked policies** and show their former permissions for reference. Open
+**Policy actions** to review revocation or, for an unattached policy, deletion.
+The review shows the consequence before you confirm.
+The list and open policy update from the dashboard event stream and reload on
+reconnect. A failed read offers Retry.
 
 The effective/source inspector has its own owner-correlated read snapshot,
 separate from the inline draft baseline. Every local mutation invalidates current

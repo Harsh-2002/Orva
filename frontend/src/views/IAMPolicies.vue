@@ -6,6 +6,7 @@
       :policy-id="policyId"
       :api="api"
       :functions="functions"
+      :policy-change="policyChange"
       @back="$emit('select', '')"
       @changed="list.refresh()"
       @deleted="$emit('select', ''); list.refresh()"
@@ -20,23 +21,13 @@
             Define reusable permissions and attach them to functions.
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            v-if="list.data.value?.can_manage && !creating"
-            :disabled="!list.fresh.value || list.loading.value || list.busy.value || !!list.error.value"
-            :title="list.loading.value || list.busy.value ? 'Wait for the current policy list.' : list.error.value ? 'Refresh policies before creating a reusable policy.' : ''"
-            @click="creating = true"
-          >
-            New policy
-          </Button>
-          <Button
-            variant="secondary"
-            :disabled="list.loading.value"
-            @click="list.refresh"
-          >
-            Refresh policies
-          </Button>
-        </div>
+        <Button
+          v-if="list.data.value?.can_manage && !creating"
+          :disabled="!list.fresh.value || list.loading.value || list.busy.value"
+          @click="creating = true"
+        >
+          New policy
+        </Button>
       </header>
       <p
         v-if="list.error.value"
@@ -45,6 +36,13 @@
       >
         {{ list.error.value }}
       </p>
+      <Button
+        v-if="list.error.value && !list.fresh.value && !list.loading.value"
+        variant="secondary"
+        @click="list.refresh()"
+      >
+        Retry
+      </Button>
       <p
         v-if="list.loading.value"
         role="status"
@@ -55,7 +53,7 @@
       <ManagedPolicyDraft
         v-if="creating && list.data.value?.can_manage"
         :targets="targets"
-        :disabled="list.busy.value"
+        :disabled="list.busy.value || !list.fresh.value"
         @save="create"
         @cancel="creating = false"
       />
@@ -99,21 +97,27 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Button from '@/components/common/Button.vue'
 import ManagedPolicyDraft from '@/components/permissions/ManagedPolicyDraft.vue'
 import { rowAction } from '@/utils/rowNav'
 import IAMPolicyDetail from './IAMPolicyDetail.vue'
 import { useIAMResource } from '@/composables/useIAMResource.js'
-const props = defineProps({ policyId: { type: String, default: '' }, api: { type: Object, required: true }, functions: { type: Array, default: () => [] } })
+const props = defineProps({
+  policyId: { type: String, default: '' },
+  api: { type: Object, required: true },
+  functions: { type: Array, default: () => [] },
+  policyChange: { type: Number, default: 0 },
+})
 const emit = defineEmits(['select'])
 const creating = ref(false)
 const showRevoked = ref(false)
 const targets = computed(() => props.functions.map((f) => ({ id: f.id, label: f.name, state: 'resolved' })))
 const list = useIAMResource(() => 'policies', (_, signal) => props.api.list(signal))
+watch(() => props.policyChange, () => { void list.refresh() })
 const visiblePolicies = computed(() => (list.data.value?.items || []).filter((item) => !!item.revoked === showRevoked.value))
 async function create(value) {
-  if (!list.data.value?.can_manage || list.loading.value || list.busy.value || list.error.value) return
+  if (!list.data.value?.can_manage || !list.fresh.value || list.loading.value || list.busy.value) return
   const result = await list.mutate((signal) => props.api.create(value, signal))
   if (result) { creating.value = false; emit('select', result.policy.id) }
 }

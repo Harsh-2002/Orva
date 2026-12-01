@@ -77,7 +77,7 @@ export function useIAMResource(scope, load) {
       if (current()) {
         busy.value = false
         fresh.value = false
-        error.value = e.status === 409 ? 'Permissions changed. Refresh and review again before saving.' : (e.message || 'The change failed. Retry.')
+        error.value = e.status === 409 ? 'Permissions changed. Review the latest state before saving again.' : (e.message || 'The change failed. Retry.')
         await nextTick()
         if (current()) await refresh(true)
       }

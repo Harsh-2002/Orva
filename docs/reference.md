@@ -36,6 +36,9 @@
 > consent, issuance, refresh and revocation are available in managed serving.
 > See
 > `docs/API.md` "Managed operator surfaces".
+> The authenticated dashboard event stream (`GET /api/v1/events`) emits
+> `iam.policy` with `data: {}` after a committed reusable-policy or attachment
+> change. Read the relevant policy endpoints again to get the new state.
 > Managed REST, MCP and Chat keep the legacy operator KV tiers: `read` for
 > `kv_get` and `kv_list`; `write` for `kv_put`, `kv_delete`, `kv_incr` and
 > `kv_cas`. Tools recheck the operator's current credential and required tier
