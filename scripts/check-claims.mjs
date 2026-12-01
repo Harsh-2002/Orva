@@ -72,11 +72,12 @@ const CLAIMS = [
     site: /83<\/span> tools|83 tools/,
   },
   {
-    what: 'Serving requires managed state and legacy data must be enrolled offline',
+    what: 'Deployments are installed before permissions review',
     file: 'docs/API.md',
-    want: /orva serve` always mounts this composition\.[\s\S]{0,180}offline enrollment/,
-    site: /Fresh installs use managed serving/,
-    forbidSite: /Managed mode \(opt-in\)|ORVA_MAX_BODY_BYTES|ORVA_SECCOMP_POLICY/,
+    want: /deployments\/\{id\}\/install[\s\S]{0,180}Installation does not review or grant authority/,
+    site: /Install a deployment after its build succeeds, then review/,
+    forbidSite:
+      /legacy instance|offline enrollment|Managed mode \(opt-in\)|ORVA_MAX_BODY_BYTES|ORVA_SECCOMP_POLICY/,
   },
   {
     what: 'Documented two-vCPU fixtures have ~30 to 120 ms cold starts and ~2 to 15 ms warm hits',
@@ -143,10 +144,10 @@ for (const name of SERVER_ENVIRONMENT) {
   });
 }
 
-/** Read a path from main: local git first, then the network, then give up. */
+/** Read the latest fetched main, or use GitHub in a shallow Pages checkout. */
 async function fromMain(path) {
   try {
-    return execFileSync('git', ['show', `main:${path}`], {
+    return execFileSync('git', ['show', `origin/main:${path}`], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       maxBuffer: 32 * 1024 * 1024,

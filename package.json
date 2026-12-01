@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/check-claims.mjs && astro build",
+    "build": "astro build && node scripts/check-claims.mjs",
     "preview": "astro preview",
     "check": "astro check",
     "format": "prettier --write .",

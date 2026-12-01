@@ -14,7 +14,7 @@ interface Props {
 const {
   title,
   noindex = false,
-  description = 'Self-hosted functions that run in a kernel sandbox. Node, Python and TypeScript on your own hardware, with five enforced boundaries per call. No control plane, no external database, no telemetry.',
+  description = 'Run your function fast on your own server. Orva is self-hosted Functions as a Service, like AWS Lambda or Cloudflare Workers.',
 } = Astro.props;
 
 const site = Astro.site ?? new URL('https://harsh-2002.github.io/');
@@ -46,7 +46,7 @@ const ldJson = {
       url: canonical,
       image: ogImage,
       applicationCategory: 'DeveloperApplication',
-      applicationSubCategory: 'Serverless Runtime',
+      applicationSubCategory: 'Functions as a Service',
       operatingSystem: 'Linux',
       // Apache-2.0. The repository LICENSE has always been Apache 2.0; this
       // field said MIT, and unlike the prose on the page it is machine-readable

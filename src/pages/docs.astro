@@ -302,11 +302,7 @@ def handler(event):
           egress.
         </p>
         <p>
-          Fresh installs use managed serving. To upgrade a legacy instance, stop the old server, take a cold
-          backup and follow the <a class="link" href={`${repo}/blob/main/docs/OPERATIONS.md`}
-            >offline enrollment runbook</a
-          > before starting the new server. Install new deployments explicitly, then review the permissions for
-          the installed generation.
+          Install a deployment after its build succeeds, then review the installed deployment's permissions.
         </p>
 
         <h3>KV</h3>
