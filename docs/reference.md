@@ -34,6 +34,9 @@
 > accepts channel tokens at `/mcp`
 > as an invoke-only catalog dispatched through the managed pool. OAuth discovery,
 > consent, issuance, refresh and revocation are available in managed serving.
+> Admin browser sessions can read or save the browser session lifetime (days)
+> at `GET` or same-origin `PUT /api/v1/auth/session-lifetime` using `{"days":7}`
+> as an example. Existing session expirations do not change.
 > See
 > `docs/API.md` "Managed operator surfaces".
 > The authenticated dashboard event stream (`GET /api/v1/events`) emits

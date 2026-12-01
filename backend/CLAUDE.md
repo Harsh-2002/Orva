@@ -36,7 +36,9 @@ over `workload_inbound_publications` (triggers unpublish any non-managed write;
 restore clears them), the existing signature verifiers, and only the managed
 Factory path; `InboundTriggerHandler.Managed` has no legacy fallback.
 Managed custom routes use one published-mapping lookup in `InvokeHandler`.
-Managed password changes use the shared browser authentication handler with a
+Managed browser session lifetime is stored in `system_config`; startup seeds it
+once from the legacy environment or the default. Issuance uses one lifetime for
+both the cookie and database row. Managed password changes use the shared browser authentication handler with a
 live same-origin session and the session invalidation callback.
 Managed MCP/Chat route and inbound-webhook tools (`tools_managed_exposures_linux.go`)
 register only with `Deps.Triggers`, delegate to `workloadtrigger.Service` and share

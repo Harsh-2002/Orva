@@ -603,6 +603,8 @@ func TestEveryManagedRouteMatchesTheLegacyTier(t *testing.T) {
 	// Routes with no legacy counterpart may demand more than a method's default.
 	stricter := map[string]string{
 		"POST /api/v1/deployments/{id}/install": "installing a Factory is a managed-only admin act",
+		"GET /api/v1/auth/session-lifetime":     "browser session policy is managed-only account configuration",
+		"PUT /api/v1/auth/session-lifetime":     "changing instance-wide session policy requires a browser administrator",
 	}
 	rank := map[managedTier]int{managedRead: 1, managedWrite: 2, managedAdmin: 3}
 	for pattern, tier := range recorded {

@@ -16,6 +16,10 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Browser session lifetime is stored in **Settings → Active sessions**.
+  Keep `ORVA_SESSION_DAYS` for the first startup after upgrading, then verify
+  the imported value in Settings and remove it from the service definition.
+  Fresh installations default to seven days.
 - Remove `ORVA_CGROUPV2_MOUNT` from old service definitions. It no longer
   selects a cgroup. Managed serving already used its own delegated budget;
   custom managed launchers should continue to use `ORVA_MANAGED_WORKLOAD_PARENT`

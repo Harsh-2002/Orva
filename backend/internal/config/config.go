@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Environment variables read by Load. Alphabetical order.
+// Supported server environment variables. Alphabetical order.
 var SupportedEnvVars = []string{
 	"ORVA_CORS_ORIGINS",
 	"ORVA_DATA_DIR",
@@ -14,7 +14,6 @@ var SupportedEnvVars = []string{
 	"ORVA_LOG_LEVEL",
 	"ORVA_PORT",
 	"ORVA_SECURE_COOKIES",
-	"ORVA_SESSION_DAYS",
 	"ORVA_TRUSTED_PROXY",
 	"ORVA_WRITE_TIMEOUT_SEC",
 }
@@ -144,6 +143,7 @@ func applyEnvOverrides(cfg *Config) []string {
 		active = append(active, "ORVA_TRUSTED_PROXY")
 		cfg.Security.TrustedProxy = true
 	}
+	// Accepted for first-boot import into the stored setting.
 	if v := os.Getenv("ORVA_SESSION_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			active = append(active, "ORVA_SESSION_DAYS")

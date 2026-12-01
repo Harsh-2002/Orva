@@ -34,7 +34,7 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestSupportedEnvVars(t *testing.T) {
-	const expected = 9
+	const expected = 8
 	if len(SupportedEnvVars) != expected {
 		t.Errorf("SupportedEnvVars: want %d entries, got %d (%v)", expected, len(SupportedEnvVars), SupportedEnvVars)
 	}
@@ -45,7 +45,6 @@ func TestSupportedEnvVars(t *testing.T) {
 		"ORVA_LOG_LEVEL":         true,
 		"ORVA_PORT":              true,
 		"ORVA_SECURE_COOKIES":    true,
-		"ORVA_SESSION_DAYS":      true,
 		"ORVA_TRUSTED_PROXY":     true,
 		"ORVA_WRITE_TIMEOUT_SEC": true,
 	}
@@ -96,7 +95,6 @@ var validSample = map[string]string{
 	"ORVA_LOG_LEVEL":         "debug",
 	"ORVA_PORT":              "7070",
 	"ORVA_SECURE_COOKIES":    "true",
-	"ORVA_SESSION_DAYS":      "30",
 	"ORVA_TRUSTED_PROXY":     "true",
 	"ORVA_WRITE_TIMEOUT_SEC": "120",
 }

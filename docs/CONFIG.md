@@ -1,7 +1,8 @@
 # Configuration
 
-Orva is configured entirely through environment variables. There is no
-config file. The installer and Docker Compose supply the standard paths.
+Orva uses environment variables for startup configuration and stores runtime
+settings in SQLite. The installer and Docker Compose supply the standard
+paths. There is no server config file.
 
 Every variable below has an observable runtime effect. A knob that an
 operator can set with no consequence is worse than no knob at all, so
@@ -28,7 +29,6 @@ names that stopped doing anything are deleted rather than deprecated.
 | env | default | what |
 |-----|---------|------|
 | `ORVA_SECURE_COOKIES` | `false` | Force the `Secure` flag on session cookies. Orva already sets it automatically when the request arrives over TLS or carries `X-Forwarded-Proto: https`. This override does not supply the HTTPS scheme used for OAuth and same-origin checks; configure the proxy to forward that scheme. |
-| `ORVA_SESSION_DAYS` | `7` | Session cookie lifetime in days. Single-operator instances can set this to `30`. |
 | `ORVA_PPROF_ADDR` | (unset; direct runtime input) | When set (e.g. `127.0.0.1:6060`), starts a Go `net/http/pprof` debug listener on that address. Bind to loopback only — it exposes goroutine/heap profiles. Off by default. |
 | `ORVA_IMAGE` | (image-stamped; direct runtime input) | As a Compose substitution, selects the image. Inside the server process it only labels the image in health and Settings → Build info. The shipped Compose file uses the same value for both. |
 | `ORVA_DISABLE_USERNS` | installer-selected; `0` in Docker (direct runtime input) | `0` keeps nsjail's preferred user namespace; `1` uses its file-capability fallback when the host blocks user-namespace setup. The bare-metal installer execution-tests the selected mode as the `orva` service user. Set only `0` or `1`: an explicit choice is verified and fails installation if it cannot run. |
@@ -44,7 +44,7 @@ names that stopped doing anything are deleted rather than deprecated.
 Managed serving uses the recorded sealed runtime generation or seals an installed
 trusted rootfs before listening. At least one language must have a generation.
 Managed HTTP and MCP honor `ORVA_CORS_ORIGINS`; browser authentication honors
-`ORVA_SECURE_COOKIES` and `ORVA_SESSION_DAYS`. Managed serving also honors
+`ORVA_SECURE_COOKIES`. Managed serving also honors
 `ORVA_TRUSTED_PROXY` when identifying clients.
 
 ---
@@ -86,7 +86,6 @@ nothing read it, so setting it silently did nothing.
 ```yaml
 environment:
   ORVA_WRITE_TIMEOUT_SEC: "90"    # headroom above your longest function timeout
-  ORVA_SESSION_DAYS: "30"         # single-operator instance
 ```
 
 Orva does not terminate TLS. Run a reverse proxy (nginx, Caddy, Traefik) in
@@ -104,6 +103,16 @@ Orva. **Do not set it on a plain-HTTP instance** — a browser will not store a
 LAN address bounces straight back to the login screen.
 
 ---
+
+## Runtime-tunable: browser session lifetime
+
+Set the lifetime in **Settings → Active sessions**. Orva stores it in
+`system_config` as `browser_session_days` and uses it for new and refreshed
+browser sessions without a restart. Existing sessions keep their expiration.
+The default is seven days. The first startup with this version imports a valid
+legacy `ORVA_SESSION_DAYS` value if no lifetime is stored yet. Keep the variable
+for that startup, then remove it after confirming the value in Settings.
+Subsequent changes to the variable do not overwrite the stored value.
 
 ## Runtime-tunable: pool config (per-function)
 

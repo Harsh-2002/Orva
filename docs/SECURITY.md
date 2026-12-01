@@ -485,7 +485,9 @@ truncated.
 ## What reaches the browser from your function
 
 Function output is served from the same origin as the dashboard and the API,
-and the dashboard session cookie is `Path=/` with `SameSite=Lax`. `auth_mode`
+and the dashboard session cookie is `Path=/` with `SameSite=Lax`. Browser
+session lifetime changes require a same-origin admin session and leave
+existing session expirations intact. `auth_mode`
 defaults to `none`, so a public function that reflects any part of its input
 would otherwise be same-origin XSS: script in that response could drive
 `/api/v1/keys` with the operator's cookie attached.

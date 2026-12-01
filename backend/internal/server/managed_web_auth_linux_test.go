@@ -7,7 +7,77 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Harsh-2002/Orva/backend/internal/config"
 )
+
+func TestManagedSessionLifetime(t *testing.T) {
+	f := newManagedOpsFixture(t)
+	_, err := f.db.WriteDB().Exec(`ALTER TABLE sessions ADD COLUMN id TEXT; CREATE UNIQUE INDEX idx_sessions_identity ON sessions(id)`)
+	managedMust(t, err)
+	user, err := f.db.CreateUser("lifetime-fixture", "test-password")
+	managedMust(t, err)
+	current, err := f.db.CreateSession(user.ID, time.Hour)
+	managedMust(t, err)
+	ops := &managedRouteDeps{Security: config.SecurityConfig{SessionDays: 30}}
+	mux := http.NewServeMux()
+	mountManagedWebAuth(mux, f.db, ops)
+	const route = "/api/v1/auth/session-lifetime"
+	send := func(method, path, origin, body string, useSession bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Origin", origin)
+		if useSession {
+			req.AddCookie(&http.Cookie{Name: "session_token", Value: current.Token})
+		}
+		resp := httptest.NewRecorder()
+		mux.ServeHTTP(resp, req)
+		if resp.Code != want {
+			t.Fatalf("%s %s returned %d, want %d", method, path, resp.Code, want)
+		}
+		return resp
+	}
+	const sameOrigin = "http://example.com"
+	send("GET", route, "", "", false, 401)
+	if resp := send("GET", route, "", "", true, 200); strings.TrimSpace(resp.Body.String()) != `{"days":30}` {
+		t.Fatal("legacy fallback not reported")
+	}
+	send("PUT", route, "https://elsewhere.invalid", `{"days":3}`, true, 401)
+	for _, invalid := range []string{`{"days":0}`, `{"days":106752}`, `{"days":1.5}`, `{"days":3} {}`} {
+		send("PUT", route, sameOrigin, invalid, true, 400)
+	}
+	send("PUT", route, sameOrigin, `{"days":3}`, true, 200)
+	managedMust(t, seedSessionLifetime(t.Context(), f.db, ops.Security.SessionDays))
+	mux = http.NewServeMux()
+	mountManagedWebAuth(mux, f.db, ops)
+	if resp := send("GET", route, "", "", true, 200); strings.TrimSpace(resp.Body.String()) != `{"days":3}` {
+		t.Fatal("saved lifetime did not win after remount")
+	}
+	unchanged, err := f.db.GetSession(current.Token)
+	managedMust(t, err)
+	if !unchanged.ExpiresAt.Equal(current.ExpiresAt) {
+		t.Fatal("saving policy changed an existing expiration")
+	}
+	resp := send("POST", "/api/v1/auth/refresh", sameOrigin, "", true, 200)
+	cookies := resp.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].MaxAge != 3*24*60*60 {
+		t.Fatal("refreshed cookie did not use the saved lifetime")
+	}
+	refreshed, err := f.db.GetSession(cookies[0].Value)
+	managedMust(t, err)
+	if remaining := time.Until(refreshed.ExpiresAt); remaining < 3*day-time.Minute || remaining > 3*day {
+		t.Fatalf("unexpected refreshed TTL %s", remaining)
+	}
+}
+
+func TestSeedSessionLifetimePreservesLegacySetting(t *testing.T) {
+	f := newManagedOpsFixture(t)
+	managedMust(t, seedSessionLifetime(t.Context(), f.db, 30))
+	managedMust(t, seedSessionLifetime(t.Context(), f.db, 7))
+	if got := f.db.GetSystemConfigInt(sessionLifetimeKey, 0); got != 30 {
+		t.Fatalf("stored lifetime = %d, want imported value 30", got)
+	}
+}
 
 func TestManagedChangePassword(t *testing.T) {
 	f := newManagedOpsFixture(t)

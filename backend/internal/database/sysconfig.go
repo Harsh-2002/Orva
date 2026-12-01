@@ -50,6 +50,14 @@ func (db *Database) SetSystemConfig(key, value string) error {
 	return err
 }
 
+func (db *Database) SeedSystemConfig(ctx context.Context, key, value string) error {
+	_, err := db.write.ExecContext(ctx, `
+		INSERT INTO system_config (key, value, updated_at)
+		VALUES (?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO NOTHING`, key, value)
+	return err
+}
+
 func (db *Database) SetSandboxDNSConfig(ctx context.Context, servers, search, records string) error {
 	_, err := db.write.ExecContext(ctx, `
 		INSERT INTO system_config (key, value, updated_at)
