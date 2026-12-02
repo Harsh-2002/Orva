@@ -665,6 +665,15 @@ silently rejects writes outside HTTPS or `localhost`.
 **Fix.** Put a TLS terminator in front (see [DEPLOYMENT.md](DEPLOYMENT.md))
 or access via `localhost`/`127.0.0.1` from the host itself.
 
+## HTTP responses cut off during long operations
+
+If a long MCP call or backup disconnects without a complete reply, check the
+client and reverse-proxy limits as well as the server's 60-second default.
+Increase the server budget with `orva serve --write-timeout=90s`. For buffered
+function invocations, replay, and inbound webhooks, the write budget starts
+after the function is ready to reply. Change the function timeout separately
+if execution itself is timing out.
+
 ## Browser session lifetime
 
 For HTTPS deployments, verify the reverse proxy forwards the original scheme;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run against a disposable loopback instance with ORVA_WRITE_TIMEOUT_SEC=1."""
+"""Run against a disposable loopback instance with serve --write-timeout=1s."""
 import hashlib
 import hmac
 import json

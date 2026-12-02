@@ -53,6 +53,7 @@ func newServeCmd() *cobra.Command {
 	}
 	cmd.Flags().Int("port", 0, "listen port (overrides ORVA_PORT)")
 	cmd.Flags().Int("pprof-port", 0, "optional Go profiling port on 127.0.0.1 (0 disables profiling)")
+	cmd.Flags().Duration("write-timeout", config.DefaultWriteTimeout, "HTTP response write timeout (positive duration, e.g. 90s or 2m)")
 	return cmd
 }
 
@@ -64,6 +65,11 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		fmt.Fprintln(cmd.ErrOrStderr(), "--pprof-port must be between 0 and 65535")
 		return exitConfig
 	}
+	writeTimeout, _ := cmd.Flags().GetDuration("write-timeout")
+	if writeTimeout <= 0 {
+		fmt.Fprintln(cmd.ErrOrStderr(), "--write-timeout must be a positive duration")
+		return exitConfig
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
@@ -72,6 +78,7 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	if port, _ := cmd.Flags().GetInt("port"); port != 0 {
 		cfg.Server.Port = port
 	}
+	cfg.Server.WriteTimeout = writeTimeout
 	setupLogger(cfg.Logging)
 	cfg.Data.Dir, err = filepath.Abs(cfg.Data.Dir)
 	if err != nil {

@@ -21,6 +21,7 @@ services:
         - orva:local
     container_name: orva
     restart: unless-stopped
+    command: ["/usr/local/bin/orva", "serve", "--write-timeout=90s"]
 
     ports:
       - "3000:8443"
@@ -57,9 +58,6 @@ services:
     # /dev/net/tun. No capability substitutes for the device node.
     devices:
       - /dev/net/tun:/dev/net/tun
-
-    environment:
-      ORVA_WRITE_TIMEOUT_SEC: "90"
 
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8443/api/v1/system/health"]

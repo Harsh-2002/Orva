@@ -997,6 +997,9 @@ EOF
 description="Orva self-hosted serverless platform"
 command="${PREFIX}/share/orva/scripts/orva-openrc-launch"
 command_args="${SERVICE_USER} ${PREFIX}/bin/orva"
+if [ -n "\${orva_write_timeout:-}" ]; then
+    command_args="\$command_args --write-timeout=\$orva_write_timeout"
+fi
 # supervise-daemon respawns; start-stop-daemon does not. 'orva backup restore'
 # exits 70 on purpose to force a restart, so without a supervisor a successful
 # restore left the host down. respawn_max=0 = unlimited, as systemd effectively is.
@@ -1050,7 +1053,10 @@ budget=$base/orva.budget
 printf '%s\n' '+cpu +memory +pids' > "$budget/cgroup.subtree_control"
 printf '%s\n' 0 > "$budget/orva.daemon/cgroup.procs"
 export ORVA_MANAGED_WORKLOAD_PARENT="$budget/orva.workers"
-exec /usr/bin/setpriv --reuid "$1" --regid "$1" --init-groups -- "$2" serve
+user=$1
+binary=$2
+shift 2
+exec /usr/bin/setpriv --reuid "$user" --regid "$user" --init-groups -- "$binary" serve "$@"
 EOF
     chmod 0755 "$PREFIX/share/orva/scripts/orva.openrc" "$PREFIX/share/orva/scripts/orva-openrc-launch"
     write_uninstall_script

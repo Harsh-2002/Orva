@@ -4,6 +4,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Supported server environment variables. Alphabetical order.
@@ -14,7 +15,6 @@ var SupportedEnvVars = []string{
 	"ORVA_LOG_LEVEL",
 	"ORVA_PORT",
 	"ORVA_TRUSTED_PROXY",
-	"ORVA_WRITE_TIMEOUT_SEC",
 }
 
 type Config struct {
@@ -31,11 +31,11 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	Host            string
-	Port            int
-	ReadTimeoutSec  int
-	WriteTimeoutSec int
-	MaxBodyBytes    int64
+	Host           string
+	Port           int
+	ReadTimeoutSec int
+	WriteTimeout   time.Duration
+	MaxBodyBytes   int64
 }
 
 type DatabaseConfig struct {
@@ -121,12 +121,6 @@ func applyEnvOverrides(cfg *Config) []string {
 		if len(origins) > 0 {
 			active = append(active, "ORVA_CORS_ORIGINS")
 			cfg.Security.CORSOrigins = origins
-		}
-	}
-	if v := os.Getenv("ORVA_WRITE_TIMEOUT_SEC"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			active = append(active, "ORVA_WRITE_TIMEOUT_SEC")
-			cfg.Server.WriteTimeoutSec = n
 		}
 	}
 	if v := os.Getenv("ORVA_LOG_LEVEL"); v != "" {
