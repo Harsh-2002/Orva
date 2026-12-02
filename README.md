@@ -9,9 +9,9 @@ Live: <https://harsh-2002.github.io/Orva/>
 ## Run
 
 ```bash
-npm install
+npm ci
 npm run dev                              # http://localhost:4321/Orva
-npm run build                            # runs check-claims, then astro build
+npm run build                            # builds Astro, then checks published claims
 npm run lint                             # what CI gates on: types, eslint, format
 npm run eslint                           # eslint on its own
 npm run serve                            # built site on :3000, all interfaces

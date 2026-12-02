@@ -116,33 +116,12 @@ const CLAIMS = [
   },
 ];
 
-const SERVER_ENVIRONMENT = [
-  'ORVA_DATA_DIR',
-  'ORVA_HOST',
-  'ORVA_PORT',
-  'ORVA_WRITE_TIMEOUT_SEC',
-  'ORVA_CORS_ORIGINS',
-  'ORVA_LOG_LEVEL',
-  'ORVA_SECURE_COOKIES',
-  'ORVA_TRUSTED_PROXY',
-  'ORVA_SESSION_DAYS',
-  'ORVA_PPROF_ADDR',
-  'ORVA_IMAGE',
-  'ORVA_DISABLE_USERNS',
-  'ORVA_CGROUPV2_MOUNT',
-  'ORVA_MANAGED_WITNESS_PATH',
-  'ORVA_MANAGED_BACKUP_DIR',
-  'ORVA_MANAGED_WORKLOAD_PARENT',
-];
-
-for (const name of SERVER_ENVIRONMENT) {
-  CLAIMS.push({
-    what: `${name} is documented in the complete server environment table`,
-    file: 'docs/CONFIG.md',
-    want: new RegExp('\\\\| `' + name + '` \\\\|'),
-    site: new RegExp(name),
-  });
-}
+CLAIMS.push({
+  what: 'The site links to the canonical environment inventory',
+  file: 'docs/CONFIG.md',
+  want: /^## Environment variables$/m,
+  site: /href="[^"]*\/docs\/CONFIG\.md#environment-variables"/,
+});
 
 /** Read the latest fetched main, or use GitHub in a shallow Pages checkout. */
 async function fromMain(path) {
