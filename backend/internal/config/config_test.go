@@ -52,6 +52,8 @@ func TestSupportedEnvVars(t *testing.T) {
 func TestServerEnvDocumentationIsComplete(t *testing.T) {
 	all := append([]string{}, SupportedEnvVars...)
 	all = append(all,
+		"ORVA_HOST",
+		"ORVA_PORT",
 		"ORVA_DISABLE_USERNS",
 		"ORVA_MANAGED_BACKUP_DIR",
 		"ORVA_MANAGED_WITNESS_PATH",

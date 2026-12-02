@@ -1142,6 +1142,8 @@ This does not change a function's execution timeout.
 connections. The default is `0.0.0.0:8443`. `--host` accepts an IP address or
 resolvable hostname; use unbracketed IPv6 such as `--host=::1`.
 `--port` accepts ports from `1` to `65535`.
+You can also set `ORVA_HOST` and `ORVA_PORT`; an explicit flag overrides its
+corresponding variable.
 
 ---
 

@@ -16,6 +16,8 @@ names that stopped doing anything are deleted rather than deprecated.
 
 | env | default | what |
 |-----|---------|------|
+| `ORVA_HOST` | `0.0.0.0` | HTTP bind address. An explicit `serve --host` takes precedence. |
+| `ORVA_PORT` | `8443` | HTTP listen port. An explicit `serve --port` takes precedence. |
 | `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
 | `ORVA_CORS_ORIGINS` | `*` | Comma-separated allow-list of browser origins for the API/dashboard. Default allows all; set an explicit list (e.g. `https://orva.example`) to lock it down. With an explicit list Orva echoes back the request's own `Origin` when it is a member and sends `Vary: Origin`; a request from an unlisted origin gets no `Access-Control-Allow-Origin` at all. The same list also gates `/mcp`: a browser request with an unlisted `Origin` is rejected 403 before auth, while requests with no `Origin` (every non-browser MCP client) are always allowed. Narrowing this therefore affects third-party agent-channel consumers too, not just the dashboard. |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
@@ -82,9 +84,11 @@ accepts an IP address or resolvable hostname; IPv6 addresses are unbracketed.
 `--port` must be between 1 and 65535. In Docker, prefer adjusting the published
 host address and port while leaving the container listener at its default.
 
-`ORVA_HOST` and `ORVA_PORT` no longer configure `serve`. If either is still
-set, `serve` refuses startup unless the corresponding flag is explicit.
-The Linux installer still accepts `ORVA_PORT` as an install-time input.
+The same loopback setup can use `ORVA_HOST=127.0.0.1 ORVA_PORT=8080 orva serve`.
+For each setting, the order is explicit flag, nonempty environment variable,
+then default. An invalid effective setting refuses startup. At install time,
+the Linux installer's `ORVA_PORT` configures the service port on bare metal or
+the published host port for Docker.
 
 ## HTTP write timeout
 

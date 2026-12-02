@@ -51,14 +51,44 @@ func newServeCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().String("host", "0.0.0.0", "HTTP bind address (IP address or hostname)")
-	cmd.Flags().Int("port", 8443, "HTTP listen port (1–65535)")
+	cmd.Flags().String("host", "0.0.0.0", "HTTP bind address (IP address or hostname; overrides ORVA_HOST)")
+	cmd.Flags().Int("port", 8443, "HTTP listen port (1–65535; overrides ORVA_PORT)")
 	cmd.Flags().Int("pprof-port", 0, "optional Go profiling port on 127.0.0.1 (0 disables profiling)")
 	cmd.Flags().Duration("write-timeout", config.DefaultWriteTimeout, "HTTP response write timeout (positive duration, e.g. 90s or 2m)")
 	return cmd
 }
 
 const exitConfig = 78
+
+func serveListenAddr(cmd *cobra.Command) (*net.TCPAddr, error) {
+	host, _ := cmd.Flags().GetString("host")
+	hostSource := "--host"
+	if value := os.Getenv("ORVA_HOST"); value != "" && !cmd.Flags().Changed("host") {
+		host, hostSource = value, "ORVA_HOST"
+	}
+	if host == "" {
+		return nil, fmt.Errorf("%s must be an IP address or hostname", hostSource)
+	}
+
+	port, _ := cmd.Flags().GetInt("port")
+	portSource := "--port"
+	if value := os.Getenv("ORVA_PORT"); value != "" && !cmd.Flags().Changed("port") {
+		portSource = "ORVA_PORT"
+		var err error
+		port, err = strconv.Atoi(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s must be an integer between 1 and 65535", portSource)
+		}
+	}
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("%s must be between 1 and 65535", portSource)
+	}
+	addr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s: %w", hostSource, err)
+	}
+	return addr, nil
+}
 
 func runServe(cmd *cobra.Command, _ []string) int {
 	pprofPort, _ := cmd.Flags().GetInt("pprof-port")
@@ -71,28 +101,9 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		fmt.Fprintln(cmd.ErrOrStderr(), "--write-timeout must be a positive duration")
 		return exitConfig
 	}
-	for _, retired := range []struct{ env, flag string }{
-		{"ORVA_HOST", "host"},
-		{"ORVA_PORT", "port"},
-	} {
-		if !cmd.Flags().Changed(retired.flag) && os.Getenv(retired.env) != "" {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s no longer configures the listener; pass --%s explicitly before removing it\n", retired.env, retired.flag)
-			return exitConfig
-		}
-	}
-	host, _ := cmd.Flags().GetString("host")
-	port, _ := cmd.Flags().GetInt("port")
-	if host == "" {
-		fmt.Fprintln(cmd.ErrOrStderr(), "--host must be an IP address or hostname")
-		return exitConfig
-	}
-	if port < 1 || port > 65535 {
-		fmt.Fprintln(cmd.ErrOrStderr(), "--port must be between 1 and 65535")
-		return exitConfig
-	}
-	listenAddr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	listenAddr, err := serveListenAddr(cmd)
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "invalid --host: %v\n", err)
+		fmt.Fprintln(cmd.ErrOrStderr(), err)
 		return exitConfig
 	}
 	cfg, err := config.Load()

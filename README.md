@@ -90,6 +90,8 @@ pass `--port` to the installer instead.
 
 | Server variable | What it controls |
 | --- | --- |
+| `ORVA_HOST` | HTTP bind address (default `0.0.0.0`, all IPv4 interfaces). `serve --host` overrides it. |
+| `ORVA_PORT` | HTTP listen port (default `8443`). `serve --port` overrides it. |
 | `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. With the standard Docker image, change the host volume or bind mount source and keep the container path `/var/lib/orva`. |
 | `ORVA_CORS_ORIGINS` | Comma-separated browser origins allowed to access the API or MCP (default: `*`). |
 | `ORVA_LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, or `error`. |
@@ -100,7 +102,9 @@ Set the HTTP listener with `orva serve --host=127.0.0.1 --port=8443` (defaults: 
 
 ### Advanced deployment and diagnostics
 
-Most installs can leave these at their defaults. See [Configuration](docs/CONFIG.md#advanced-settings) before overriding them.
+Leave these unset for a standard install. The installers handle witness
+placement and cgroup delegation. See [Configuration](docs/CONFIG.md#host-storage-and-delegation)
+for custom installations.
 
 | Server variable | What it controls |
 | --- | --- |

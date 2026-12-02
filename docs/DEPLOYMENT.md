@@ -281,8 +281,9 @@ without the flag uses the server default of 60 seconds.
 Use the published port mapping to change the host address or port, for
 example `127.0.0.1:8080:8443`. Keep the default container listener for a
 published port: a daemon bound to loopback inside the container cannot accept
-the forwarded traffic. If you change the container's `--port`, update the
-container side of the mapping and the health check together.
+the forwarded traffic. If you change the container listener via `ORVA_PORT`
+or `--port`, update the container side of the mapping and the health check
+together.
 
 ```bash
 # With the shipped compose (recommended — it carries all the sandbox flags):
@@ -357,11 +358,11 @@ the installed service passes it as `--write-timeout`.
 
 The bare-metal installer uses `serve --port` in the service command and
 preserves the port in its previous generated unit unless you supply a new one.
-If you customized the listener outside the installer, migrate the override
-for the new binary: for systemd, use an `ExecStart` drop-in with `--host` and
-`--port` as needed and remove the old environment entries. For OpenRC, set
-`orva_listen_host=127.0.0.1` in `/etc/conf.d/orva` to bind to loopback; pass
-`--port` to the installer to change the port in the generated unit.
+For systemd, set `Environment=ORVA_HOST=127.0.0.1` in a drop-in to bind to
+loopback. For OpenRC, set `orva_listen_host=127.0.0.1` in `/etc/conf.d/orva`.
+Pass `--port` to the installer to change the generated service port. If you
+manage the command yourself, either use `--host` and `--port` or set
+`ORVA_HOST` and `ORVA_PORT`; each explicit flag overrides its variable.
 
 New systemd units also set `RestartPreventExitStatus=78`. An exit 78 is a
 [startup configuration refusal](OPERATIONS.md#serving-startup-exits-78), not a

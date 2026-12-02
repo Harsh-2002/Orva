@@ -9,9 +9,9 @@ remove the recovery marker to force serving.
 
 ## Serving startup exits 78
 
-If `serve` reports a retired listener environment variable, move the value
-to `--host` or `--port` and remove the variable from the service. See
-[listener migration](DEPLOYMENT.md#bare-metal) for installed services.
+If `serve` reports an invalid listener setting, correct the flag or environment
+variable named in the error. Explicit flags override their corresponding
+environment variables.
 
 Read the startup log before retrying. The daemon and recovery coordinator
 take the same exclusive lock in the outer data directory. Startup and offline

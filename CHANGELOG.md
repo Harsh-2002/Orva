@@ -20,11 +20,9 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
-- Move custom server bindings from `ORVA_HOST` and `ORVA_PORT` to
-  `orva serve --host` and `--port`. A stale variable without its matching
-  flag causes a startup refusal instead of falling back to the default.
-  The bare-metal installer migrates its generated port to `--port` and
-  preserves it on upgrade. Migrate custom service overrides separately.
+- The HTTP listener accepts either `ORVA_HOST` and `ORVA_PORT` or
+  `orva serve --host` and `--port`. Explicit flags take precedence per setting.
+  Update the generated bare-metal service port with the installer's `--port`.
 - Remove `ORVA_IMAGE` from the server's environment. Compose still accepts it
   for image selection. Health and Build info report the reference linked at
   build time, even when the image is mirrored or retagged.
