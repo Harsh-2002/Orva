@@ -3,13 +3,11 @@ package config
 import (
 	"os"
 	"strconv"
-	"strings"
 	"time"
 )
 
 // Supported server environment variables. Alphabetical order.
 var SupportedEnvVars = []string{
-	"ORVA_CORS_ORIGINS",
 	"ORVA_DATA_DIR",
 	"ORVA_LOG_LEVEL",
 	"ORVA_TRUSTED_PROXY",
@@ -91,20 +89,6 @@ func applyEnvOverrides(cfg *Config) []string {
 		cfg.Data.Dir = v
 		cfg.Database.Path = v + "/orva.db"
 		cfg.Sandbox.RootfsDir = v + "/rootfs"
-	}
-	if v := os.Getenv("ORVA_CORS_ORIGINS"); v != "" {
-		// Comma-separated allow-list. Default is ["*"]; set an explicit
-		// list to lock the dashboard/API to known origins.
-		var origins []string
-		for _, o := range strings.Split(v, ",") {
-			if o = strings.TrimSpace(o); o != "" {
-				origins = append(origins, o)
-			}
-		}
-		if len(origins) > 0 {
-			active = append(active, "ORVA_CORS_ORIGINS")
-			cfg.Security.CORSOrigins = origins
-		}
 	}
 	if v := os.Getenv("ORVA_LOG_LEVEL"); v != "" {
 		active = append(active, "ORVA_LOG_LEVEL")

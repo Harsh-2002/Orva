@@ -11,7 +11,7 @@ import (
 // no ambient credential (auth is header-only, no cookie is read anywhere in
 // this package, and Allow-Credentials is never set), so a request the gate
 // rejects was already going to be rejected by the auth gate. It exists so an
-// operator who narrowed ORVA_CORS_ORIGINS gets that narrowing enforced on
+// operator who narrowed the startup origin policy gets that narrowing enforced on
 // /mcp too, and so the code stops contradicting its own comment.
 //
 // The 200 rows are guard rows — they pass either way, and are here to prove

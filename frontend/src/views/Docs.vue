@@ -764,6 +764,12 @@
         <code class="doc-chip">api_keys</code> table.
       </Callout>
 
+      <p class="doc-prose">
+        Browser requests to MCP use the same startup origin allow-list as the
+        REST API. Configure it with <code class="doc-chip">serve --cors-origin</code>.
+        An unlisted browser origin gets HTTP 403 before MCP authentication.
+      </p>
+
       <Callout
         :icon="Globe"
         title="No handshake, no session"

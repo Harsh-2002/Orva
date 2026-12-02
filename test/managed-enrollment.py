@@ -192,8 +192,8 @@ def main():
             proc.send_signal(signal.SIGTERM)
         assert proc.wait(timeout=40) == 0, "daemon did not shut down cleanly"
 
-    def boot(mode, group, log, host=None):
-        proc = run("serve", mode=mode, group=group, log=log, host=host)
+    def boot(mode, group, log, host=None, serve_flags=()):
+        proc = run("serve", *serve_flags, mode=mode, group=group, log=log, host=host)
         try:
             until(lambda: request("GET", "/api/v1/auth/status")[0] == 200,
                   f"{mode} daemon listening")
@@ -393,9 +393,16 @@ def portable(run, boot, stop, request, api, data, witness, budget, owners, old_b
     run("serve", mode="legacy", host=host_b, group=g / "orva.daemon", expect=78)
 
     def verify(group, logname, host=None):
+        local_origin = "https://local-console.example"
+        foreign_origin = "https://unlisted-console.example"
         with (scratch / logname).open("wb") as log:
-            daemon = boot("managed", group, log, host)
+            daemon = boot("managed", group, log, host, ("--cors-origin=" + local_origin,))
             try:
+                for origin, expected in ((local_origin, local_origin), (foreign_origin, None)):
+                    req = Request(ADDR + "/api/v1/system/health", headers={"Origin": origin})
+                    with urlopen(req, timeout=10) as response:
+                        assert response.headers.get("Access-Control-Allow-Origin") == expected
+                assert request("POST", "/mcp", {}, {"Origin": foreign_origin})[0] == 403
                 for lang, fn in owners.items():
                     assert request("GET", f"/fn/{fn}") == (200, old_bodies[lang]), lang
                     if lang in {"node", "python"}:

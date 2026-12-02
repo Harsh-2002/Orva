@@ -17,7 +17,6 @@ names that stopped doing anything are deleted rather than deprecated.
 | env | default | what |
 |-----|---------|------|
 | `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
-| `ORVA_CORS_ORIGINS` | `*` | Comma-separated allow-list of browser origins for the API/dashboard. Default allows all; set an explicit list (e.g. `https://orva.example`) to lock it down. With an explicit list Orva echoes back the request's own `Origin` when it is a member and sends `Vary: Origin`; a request from an unlisted origin gets no `Access-Control-Allow-Origin` at all. The same list also gates `/mcp`: a browser request with an unlisted `Origin` is rejected 403 before auth, while requests with no `Origin` (every non-browser MCP client) are always allowed. Narrowing this therefore affects third-party agent-channel consumers too, not just the dashboard. |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
 
@@ -37,8 +36,7 @@ names that stopped doing anything are deleted rather than deprecated.
 
 Managed serving uses the recorded sealed runtime generation or seals an installed
 trusted rootfs before listening. At least one language must have a generation.
-Managed HTTP and MCP honor `ORVA_CORS_ORIGINS`. Managed serving also honors
-`ORVA_TRUSTED_PROXY` when identifying clients.
+Managed serving honors `ORVA_TRUSTED_PROXY` when identifying clients.
 
 ---
 
@@ -85,6 +83,23 @@ host address and port while leaving the container listener at its default.
 `ORVA_HOST` and `ORVA_PORT` no longer configure `serve`. If either is still
 set, `serve` refuses startup unless the corresponding flag is explicit.
 The Linux installer still accepts `ORVA_PORT` as an install-time input.
+
+## Browser origins
+
+Repeat `orva serve --cors-origin=https://dashboard.example` for each allowed
+browser origin. Supply the origin exactly as the browser sends it, without
+credentials, paths, queries, or fragments. The default is `*`; if supplied
+explicitly, `*` must be the only entry.
+
+For an explicit allow-list, REST sends `Vary: Origin` and echoes only listed
+origins in `Access-Control-Allow-Origin`. MCP rejects an unlisted origin with
+HTTP 403 before authentication. Requests without `Origin` still reach MCP
+authentication.
+
+The policy is read from the destination's startup arguments before either
+surface accepts requests. Restoring a database cannot replace it. If
+`ORVA_CORS_ORIGINS` is still set, startup refuses unless `--cors-origin` is
+explicit; migrate the list to repeated flags and remove the variable.
 
 ## HTTP write timeout
 

@@ -963,10 +963,12 @@ call directly. API key permissions scope the available tool set.
 > 4xx status, so a client has to handle both framings.
 
 > **Origin.** A browser request whose `Origin` is not in an explicit
-> `ORVA_CORS_ORIGINS` list is rejected `403` *before* authentication. A request
+> list supplied with `orva serve --cors-origin` is rejected `403` *before*
+> authentication. A request
 > with **no** `Origin` header — every non-browser MCP client, which is nearly
-> all of them — is always allowed. The default (`ORVA_CORS_ORIGINS` unset, or
-> `*`) allows any origin. If you narrow that list for the dashboard, remember it
+> all of them — still reaches authentication. The default, or an explicit
+> `--cors-origin='*'` by itself, allows any origin. The destination's startup
+> flags apply after a restore. If you narrow that list for the dashboard, remember it
 > also governs `/mcp`, including third-party agent-channel consumers.
 
 > **2026-07-28 request shape.** A client that opts into the new protocol
@@ -1618,7 +1620,7 @@ Per-function rate limiting (rpm + burst) is configurable on the function record;
 <cors>
 The platform DOES inject CORS headers. Its middleware is the outermost wrapper and runs on every response, including /fn/ and custom routes.
 - OPTIONS never reaches your handler. The platform answers it 204 with a fixed Access-Control-Allow-Methods (GET, POST, PUT, DELETE, OPTIONS) and Access-Control-Allow-Headers (Content-Type, Authorization, X-Request-ID, X-Orva-API-Key). Do NOT write an "if method == OPTIONS" branch — it is dead code.
-- Access-Control-Allow-Origin is always set by the platform: "*" by default, or the caller's Origin plus Vary: Origin when ORVA_CORS_ORIGINS names an explicit allow-list. A request from an origin outside that list gets no Allow-Origin header at all.
+- The platform sends Access-Control-Allow-Origin: "*" by default. With an explicit serve --cors-origin allow-list, it sends Vary: Origin and echoes the caller's Origin only if it is listed.
 - On non-OPTIONS responses a header your handler returns REPLACES the platform's, with two exceptions: Content-Security-Policy and X-Content-Type-Options are stamped afterwards and cannot be overridden (function output runs in an opaque origin so it cannot act as the dashboard), and hop-by-hop/framing headers (Content-Length, Content-Encoding, Transfer-Encoding, Connection, Keep-Alive, TE, Trailer, Upgrade, Proxy-Authenticate, Proxy-Authorization) are dropped rather than relayed. That is how you narrow (or widen) Allow-Origin per function.
 - A browser that needs a custom request header beyond the four above will fail preflight, and no handler change can fix it — the preflight response is the platform's.
 Pattern:

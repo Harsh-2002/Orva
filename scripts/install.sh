@@ -1037,6 +1037,7 @@ error_log="/var/log/orva.log"
 
 export ORVA_DATA_DIR="${DATA_DIR}"
 export ORVA_DISABLE_USERNS="${SERVICE_DISABLE_USERNS}"
+export orva_cors_origins
 
 depend() {
     need net
@@ -1080,6 +1081,12 @@ export ORVA_MANAGED_WORKLOAD_PARENT="$budget/orva.workers"
 user=$1
 binary=$2
 shift 2
+while IFS= read -r origin; do
+    [ -z "$origin" ] || set -- "$@" "--cors-origin=$origin"
+done <<ORVA_ORIGINS
+${orva_cors_origins:-}
+ORVA_ORIGINS
+unset orva_cors_origins
 exec /usr/bin/setpriv --reuid "$user" --regid "$user" --init-groups -- "$binary" serve "$@"
 EOF
     chmod 0755 "$PREFIX/share/orva/scripts/orva.openrc" "$PREFIX/share/orva/scripts/orva-openrc-launch"
