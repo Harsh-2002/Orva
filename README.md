@@ -81,59 +81,56 @@ permissions the function needs.
 Orva uses Node.js 26 and Python 3.15.
 It is under active development and best suited to homelabs and internal tools.
 
-## Environment variables
+## Server configuration
 
-You don't need to set any environment variables for a default install. The
-server supports the six optional variables below. Native installs can set
-them in the service configuration; Docker deployments can set them under
-`environment:`. To change only the Docker host port, use the installer's
-`--port` option or edit the Compose `ports` mapping.
+The default installation requires no manual configuration. Set environment
+variables in the native service configuration or under `environment:` in Docker
+Compose. Pass startup flags to `orva serve`. For the listener, an explicit
+`--host` or `--port` takes precedence over its corresponding environment variable.
 
-### Common server settings
+### Server environment variables
 
-| Server variable | What it controls |
-| --- | --- |
-| `ORVA_HOST` | HTTP bind address (default `0.0.0.0`, all IPv4 interfaces). `serve --host` overrides it. |
-| `ORVA_PORT` | HTTP listen port (default `8443`). `serve --port` overrides it. |
-| `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. With the standard Docker image, change the host volume or bind mount source and keep the container path `/var/lib/orva`. |
+| Environment variable | Default | What it controls |
+| --- | --- | --- |
+| `ORVA_HOST` | `0.0.0.0` | IP address or hostname for the HTTP listener. `0.0.0.0` binds all IPv4 interfaces; `127.0.0.1` binds only loopback. |
+| `ORVA_PORT` | `8443` | TCP port for the HTTP listener, from `1` to `65535`. |
+| `ORVA_DATA_DIR` | `~/.orva` when run directly; `/var/lib/orva` with the standard installer or Docker image | Directory for the database, function files, and runtime files. With the standard Docker image, change the mount source and keep its destination at `/var/lib/orva`. |
+| `ORVA_DISABLE_USERNS` | Installer-selected; `0` in Docker | Selects nsjail's sandbox setup: `0` uses Linux user namespaces; `1` uses the file-capability fallback. |
+| `ORVA_MANAGED_WITNESS_PATH` | `/etc/orva/host-witness/witness` on native Linux; `/var/lib/orva-host/witness` in Docker | Absolute path to the pre-provisioned host witness used to verify the identity of the local sealed stores. Use the same path for serving and same-owner recovery. |
+| `ORVA_MANAGED_BACKUP_DIR` | Unset | Additional backup directory that Orva checks when verifying that the host witness is outside backup locations. |
 
-For longer HTTP responses, use `orva serve --write-timeout=90s` (default `60s`).
-For a direct launch, these two commands are equivalent:
+### `orva serve` flags
+
+| Flag | Default | What it controls |
+| --- | --- | --- |
+| `--host <address>` | `ORVA_HOST`, or `0.0.0.0` | Overrides the HTTP bind address. Accepts an IP address or resolvable hostname. Pass IPv6 addresses without brackets. |
+| `--port <port>` | `ORVA_PORT`, or `8443` | Overrides the HTTP listen port. Accepts `1` through `65535`. |
+| `--write-timeout <duration>` | `60s` (`90s` in the repository Compose file) | Sets the HTTP response write timeout. Accepts a positive duration such as `90s` or `2m`. For buffered function responses, the timer starts when the response is ready to write. |
+| `--cors-origin <origin>` | `*` (all origins) | Sets the browser origin allow-list for REST and MCP. Repeat once per exact origin, such as `https://dashboard.example`; use `*` only by itself. |
+| `--log-level <level>` | `info` | Sets the startup and server logging threshold. Accepts `debug`, `info`, `warn`, or `error`. |
+| `--trusted-proxy` | Off | Uses proxy-forwarded client IPs for rate limiting. Enable it only when the listener is reachable exclusively through a trusted reverse proxy. |
+| `--pprof-port <port>` | `0` (disabled) | Exposes Go profiling endpoints on `127.0.0.1` at the specified port. |
+
+For a direct launch, these listener settings are equivalent:
 
 ```sh
 ORVA_HOST=127.0.0.1 ORVA_PORT=8080 orva serve
 orva serve --host=127.0.0.1 --port=8080
 ```
 
-Restrict browser origins with `orva serve --cors-origin=https://dashboard.example`;
-repeat the flag for multiple origins.
-Use `orva serve --log-level=debug` for startup diagnostics. Enable
-`--trusted-proxy` only when all traffic reaches Orva through a proxy you control.
+### Installer, Docker, and dashboard settings
 
-### Advanced deployment and diagnostics
+- **Linux installer:** `--port` sets the native service's listen port or the
+  Docker host's published port, depending on the install mode. Add
+  `-s -- --help` after `sh` to list all installer flags.
+- **Docker Compose:** Edit `ports` to change the published host port. The
+  standard container listens on `8443`. Set `ORVA_IMAGE` to select an image
+  in the repository Compose file.
+- **Dashboard:** Set browser session lifetime under **Settings → Active sessions**
+  (default: seven days).
 
-Leave these unset for a standard install. The installers handle witness
-placement and cgroup delegation. See [Configuration](docs/CONFIG.md#host-storage-and-delegation)
-for custom installations.
-
-| Server variable | What it controls |
-| --- | --- |
-| `ORVA_DISABLE_USERNS` | Set to `1` only for hosts that require nsjail's file-capability fallback. |
-| `ORVA_MANAGED_WITNESS_PATH` | Override the path to the private host witness. |
-| `ORVA_MANAGED_BACKUP_DIR` | Additional backup directory that must not contain the host witness. |
-
-Set browser session lifetime in **Settings → Active sessions**. The default is seven days.
-For local Go profiling, use `orva serve --pprof-port 6060`.
-Set `ORVA_IMAGE` in Compose to select a different image.
-
-Installer settings are separate. The Linux installer accepts `ORVA_PORT`,
-`ORVA_DATA_DIR`, `ORVA_PREFIX`, `ORVA_COMPOSE_DIR`, and `ORVA_DOCKER_RUNTIME`
-for the applicable install mode. The standalone CLI installers accept
-`ORVA_VERSION` and `ORVA_REPO`; use `ORVA_CLI_PATH` on Linux/macOS or
-`ORVA_CLI_DIR` on Windows to change the destination.
-
-See [Configuration](docs/CONFIG.md#environment-variables) for exact defaults
-and examples, or pass `-s -- --help` after `sh` for all Linux installer options.
+See the [configuration guide](docs/CONFIG.md#environment-variables), the
+[deployment guide](docs/DEPLOYMENT.md), or `orva serve --help` for more detail.
 
 ## Learn more
 
