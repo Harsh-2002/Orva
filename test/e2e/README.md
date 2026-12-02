@@ -3,7 +3,7 @@
 Comprehensive, programmatic end-to-end tests for the whole Orva platform —
 server API, CLI, and the AI assistant — run against a freshly-built, isolated
 Docker container. No real AI provider key needed (a mock LLM drives the agentic
-loop). See **[CLAUDE.md](./CLAUDE.md)** for the full technical guide.
+loop). See **[AGENTS.md](./AGENTS.md)** for the full technical guide.
 
 ## Quickstart
 

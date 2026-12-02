@@ -191,7 +191,7 @@ publish-before-delete "latest 404" rule, and build-time identity stamping — is
 canonical operating contract and lives in one place: [`../CONTRACT.md`](../CONTRACT.md)
 (§6 Definition of Done, §7 CI/release model). It is intentionally **not** restated
 here so it can't drift. The deeper release-policy walkthrough (tag/gate/artifacts
-steps) is in the root [`CLAUDE.md`](../CLAUDE.md).
+steps) is in the root [`AGENTS.md`](../AGENTS.md).
 
 ## Filing issues
 

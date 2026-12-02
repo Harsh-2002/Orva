@@ -7,8 +7,8 @@ what to exercise and in what order, what correct output looks like, what *should
 fail, how to tell a real regression from environment noise, and how to build a new
 harness for a subsystem.
 
-It is not an index of scripts. [`test/CLAUDE.md`](../test/CLAUDE.md) and
-[`test/e2e/CLAUDE.md`](../test/e2e/CLAUDE.md) list the harnesses; this document is
+It is not an index of scripts. [`test/AGENTS.md`](../test/AGENTS.md) and
+[`test/e2e/AGENTS.md`](../test/e2e/AGENTS.md) list the harnesses; this document is
 about judgement — which layer answers which question, and what each layer
 *cannot* tell you.
 
@@ -557,7 +557,7 @@ Retrieve it later with `cat $ORVA_DATA_DIR/.admin-key`,
 `docker exec <c> cat /var/lib/orva/.admin-key`.
 
 > **The single most likely way to get a wall of red.** README.md and
-> `test/e2e/CLAUDE.md` both document the key recipe as
+> `test/e2e/AGENTS.md` both document the key recipe as
 > `--api-key "$(sudo cat /var/lib/orva/.admin-key)"`. On an instance that was
 > onboarded through the browser, **that file does not exist** — it did not exist
 > on the survey host. The substitution yields an empty string, `run.py`'s
@@ -927,7 +927,7 @@ by name afterwards.
 (lines 114-116) iterates `GET /api/v1/ai/conversations` and deletes **every
 conversation on the instance**, not only the ones it created. Pointing it at a
 real instance wipes the user's entire AI chat history. This directly violates
-`test/e2e/CLAUDE.md`'s own rule.
+`test/e2e/AGENTS.md`'s own rule.
 
 **Conversation leaks.** `test_ai_chat`, `test_ai_advanced`, and
 `test_ai_perms` create conversations and contain **zero** conversation-delete
@@ -1096,7 +1096,7 @@ functions it creates, including its no-op invocation target.
 
 Runs, in order: `secrets`, `routes`, `heavy-deploy`, **`build-cache`**,
 `onboarding-flow`, `errors`, `rollback`, `egress`, `auth`, `tracing`,
-`atscale` — 11 suites. (`test/CLAUDE.md` and `docs/CONTRIBUTING.md` both omit
+`atscale` — 11 suites. (`test/AGENTS.md` and `docs/CONTRIBUTING.md` both omit
 `build-cache-test.sh` from that list.) Deliberately excluded: `api-smoke.sh`
 (pure overlap), `sdk-test.sh` (different env contract and separately CI-gated),
 `loadtest.sh` (structurally incompatible — it kills whatever holds 8443
@@ -2529,7 +2529,7 @@ A regression in `env.py` is invisible to CI.
 
 | CI job | Local equivalent | Where it differs |
 |---|---|---|
-| `agent-docs` | inline the loop from `ci.yml` | none — pure git. 8 `CLAUDE.md` dirs must each mirror an `AGENTS.md` at mode 120000 |
+| `agent-docs` | run the `require regular AGENTS.md files` step from `ci.yml` | none — checks tracked guide names and Git file modes |
 | `lint` | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`; then the `dash -n` + `shellcheck` invocations verbatim from `ci.yml:185-205` | shellcheck version drift; actionlint shells out to shellcheck if present |
 | `go` vet | `make lint` | CI runs `make embed` first, which **rewrites tracked files** |
 | `go` test | **`go test -count=1 -race ./...`** | `make test` omits `-race` |
@@ -2589,17 +2589,17 @@ requires an admin key — set `API_KEY` or check 1 fails with 401 (verified, §3
 |---|---|---|
 | `docs/RUNTIMES.md` | dependency installs run "on the host (not in the sandbox)" | exactly backwards — every install runs inside nsjail via `sandbox.RunBuild`; the server log proves it (§4.2) |
 | CONTRACT §6, `docs/CONTRIBUTING.md` | `test/run-all.sh` is part of the gate | no CI job runs it or any of its members |
-| CLAUDE.md | the installer/CLI E2E suites "all run on PRs" | on PRs they are path-filtered and normally skip; `cli-upgrade` and `released-container` never run on push or PR at all |
-| `test/CLAUDE.md`, `docs/CONTRIBUTING.md` | the `run-all.sh` member list | both omit `build-cache-test.sh`, which the umbrella does run |
-| `test/CLAUDE.md` | "outbound isolation depends on the host firewall/pasta" | architecturally stale — egress is per-sandbox nsjail NSTUN with an immutable compiled policy; no host table is ever created |
+| AGENTS.md | the installer/CLI E2E suites "all run on PRs" | on PRs they are path-filtered and normally skip; `cli-upgrade` and `released-container` never run on push or PR at all |
+| `test/AGENTS.md`, `docs/CONTRIBUTING.md` | the `run-all.sh` member list | both omit `build-cache-test.sh`, which the umbrella does run |
+| `test/AGENTS.md` | "outbound isolation depends on the host firewall/pasta" | architecturally stale — egress is per-sandbox nsjail NSTUN with an immutable compiled policy; no host table is ever created |
 | `docs/CONTRIBUTING.md` | "`auth-test.sh` — API key scopes, session expiry, OAuth flows" | it tests per-function `auth_mode` and rate limiting; none of those three |
-| `test/e2e/CLAUDE.md` | the CLI coverage confirms "slim-CLI ↔ full-server parity" | `harness.py` defaults `ORVA_BIN` to the **full server** binary; parity is actually proven by `test/cli/command-tree.sh` |
-| README, `test/e2e/CLAUDE.md` | the `sudo cat /var/lib/orva/.admin-key` key recipe | that file does not exist on a browser-onboarded instance (§2.6) |
+| `test/e2e/AGENTS.md` | the CLI coverage confirms "slim-CLI ↔ full-server parity" | `harness.py` defaults `ORVA_BIN` to the **full server** binary; parity is actually proven by `test/cli/command-tree.sh` |
+| README, `test/e2e/AGENTS.md` | the `sudo cat /var/lib/orva/.admin-key` key recipe | that file does not exist on a browser-onboarded instance (§2.6) |
 | `docs/CAPACITY.md` | "`secrets-test.sh` ✓ 8/8", "`routes-test.sh` ✓ 7/7", "`onboarding-flow.sh` ✓ 13/13" | today's real counts are 6 and 6 without `hey` and a `sqlite3`-equipped container. The `13/13` is the one that holds — but only on a virgin DB, a precondition CAPACITY.md does not state; on any instance with a user it is 0 (§3.4). Check counts are environment-dependent, so any absolute number in prose is a future lie |
 | the dev instance's stored AI system prompt | "Node 22/24 … Python 3.13/3.14" | two generic runtimes, latest-stable only. DB state, possibly an operator override |
 
 **One entry withdrawn from that table.** An earlier revision listed CONTRACT §7
-and CLAUDE.md's "exactly two workflows" as wrong, on a count of seven registered
+and the root agent guide's "exactly two workflows" as wrong, on a count of seven registered
 workflows. That was comparing two different things and the contract is right:
 §7 is a policy about **workflow files this repo authors**, and
 `.github/workflows/` contains exactly `ci.yml` and `release.yml`. The count of
