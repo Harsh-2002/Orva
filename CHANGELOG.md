@@ -20,6 +20,10 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Replace `ORVA_CORS_ORIGINS` with one `orva serve --cors-origin` flag per
+  origin. Keep those flags in the destination service configuration so
+  same-owner and portable restores keep the local policy. Startup refuses
+  a stale environment value without an explicit replacement flag.
 - Move custom server bindings from `ORVA_HOST` and `ORVA_PORT` to
   `orva serve --host` and `--port`. A stale variable without its matching
   flag causes a startup refusal instead of falling back to the default.

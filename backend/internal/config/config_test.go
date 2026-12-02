@@ -28,12 +28,11 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestSupportedEnvVars(t *testing.T) {
-	const expected = 4
+	const expected = 3
 	if len(SupportedEnvVars) != expected {
 		t.Errorf("SupportedEnvVars: want %d entries, got %d (%v)", expected, len(SupportedEnvVars), SupportedEnvVars)
 	}
 	want := map[string]bool{
-		"ORVA_CORS_ORIGINS":  true,
 		"ORVA_DATA_DIR":      true,
 		"ORVA_LOG_LEVEL":     true,
 		"ORVA_TRUSTED_PROXY": true,
@@ -77,7 +76,6 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 // SupportedEnvVars so adding a knob without a loader block fails the build's
 // tests rather than shipping a name operators can set to no effect.
 var validSample = map[string]string{
-	"ORVA_CORS_ORIGINS":  "https://a.example",
 	"ORVA_DATA_DIR":      "/custom/data",
 	"ORVA_LOG_LEVEL":     "debug",
 	"ORVA_TRUSTED_PROXY": "true",
@@ -163,20 +161,6 @@ func TestLoadEnvOverrides(t *testing.T) {
 	}
 	if len(cfg.ActiveEnvVars) != 2 {
 		t.Errorf("ActiveEnvVars: want 2 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
-	}
-}
-
-func TestLoadHardeningOverrides(t *testing.T) {
-	clearOrvaEnv(t)
-	t.Setenv("ORVA_CORS_ORIGINS", "https://a.example, https://b.example")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := cfg.Security.CORSOrigins; len(got) != 2 || got[0] != "https://a.example" || got[1] != "https://b.example" {
-		t.Errorf("cors origins: want [a b], got %v", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,61 @@ func TestServeRefusesUnmigratedListenerEnvironment(t *testing.T) {
 				t.Fatalf("unmigrated environment accessed the instance directory: %v", err)
 			}
 		})
+	}
+}
+
+func TestCORSOriginFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		values  []string
+		invalid bool
+	}{
+		{name: "wildcard", values: []string{"*"}},
+		{name: "literal origins", values: []string{"https://console.example", "http://[::1]:8080", "null"}},
+		{name: "empty", values: []string{""}, invalid: true},
+		{name: "mixed wildcard", values: []string{"*", "https://console.example"}, invalid: true},
+		{name: "comma-separated", values: []string{"https://a.example,https://b.example"}, invalid: true},
+		{name: "path", values: []string{"https://console.example/"}, invalid: true},
+		{name: "credentials", values: []string{"https://user@console.example"}, invalid: true},
+		{name: "query", values: []string{"https://console.example?"}, invalid: true},
+		{name: "fragment", values: []string{"https://console.example#"}, invalid: true},
+		{name: "invalid port", values: []string{"https://console.example:65536"}, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := newServeCmd()
+			args := make([]string, 0, len(tc.values))
+			for _, origin := range tc.values {
+				args = append(args, "--cors-origin="+origin)
+			}
+			if err := cmd.ParseFlags(args); err != nil {
+				t.Fatal(err)
+			}
+			origins, err := cmd.Flags().GetStringArray("cors-origin")
+			if err != nil || (!tc.invalid && !slices.Equal(origins, tc.values)) {
+				t.Fatalf("origins = %q, err = %v; want %q", origins, err, tc.values)
+			}
+			if err := validateCORSOrigins(origins); (err != nil) != tc.invalid {
+				t.Fatalf("validate %q = %v, want invalid=%t", origins, err, tc.invalid)
+			}
+		})
+	}
+}
+
+func TestServeRefusesUnmigratedCORSEnvironment(t *testing.T) {
+	t.Setenv("ORVA_CORS_ORIGINS", "https://console.example")
+	dir := filepath.Join(t.TempDir(), "instance")
+	t.Setenv("ORVA_DATA_DIR", dir)
+	cmd := newServeCmd()
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
+	if got := runServe(cmd, nil); got != exitConfig {
+		t.Fatalf("exit = %d, want %d", got, exitConfig)
+	}
+	if !strings.Contains(stderr.String(), "ORVA_CORS_ORIGINS no longer configures browser origins") {
+		t.Fatalf("unexpected diagnostic: %s", &stderr)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("unmigrated environment accessed the instance directory: %v", err)
 	}
 }
 

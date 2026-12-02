@@ -467,7 +467,7 @@ thing bounding that recursion.
 
 A handler's returned headers **replace** the platform's on non-OPTIONS
 responses, so a function can widen its own `Access-Control-Allow-Origin` past
-`ORVA_CORS_ORIGINS`. That is a boundary fact, not a convenience: the
+the startup `--cors-origin` allow-list. That is a boundary fact, not a convenience: the
 platform's CORS setting does not constrain what a function chooses to answer.
 
 Two exceptions. `Content-Security-Policy` and `X-Content-Type-Options` are

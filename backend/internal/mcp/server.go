@@ -91,8 +91,7 @@ type Deps struct {
 	// host and reuse it for another.
 	BaseURL string
 
-	// AllowedOrigins is ORVA_CORS_ORIGINS. Empty, or ["*"], means any origin —
-	// the default. Narrowing it also narrows /mcp.
+	// AllowedOrigins is the server's browser origin policy; nil or ["*"] allows all.
 	AllowedOrigins []string
 
 	// InvalidateKey evicts a key (by its hash) from the auth middleware's
@@ -297,7 +296,7 @@ func NewHandler(deps Deps) http.Handler {
 
 	// Compiled once, outside the handler. Mirrors middleware.go's corsMiddleware
 	// so /mcp and the REST API agree on what an allowed origin is;
-	// config.go already trims each element.
+	// both arrive from the same startup policy.
 	allowAnyOrigin := len(deps.AllowedOrigins) == 0 || deps.AllowedOrigins[0] == "*"
 	allowedOrigins := make(map[string]bool, len(deps.AllowedOrigins))
 	for _, o := range deps.AllowedOrigins {
