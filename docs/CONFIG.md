@@ -28,8 +28,6 @@ names that stopped doing anything are deleted rather than deprecated.
 
 | env | default | what |
 |-----|---------|------|
-| `ORVA_SECURE_COOKIES` | `false` | Force the `Secure` flag on session cookies. Orva already sets it automatically when the request arrives over TLS or carries `X-Forwarded-Proto: https`. This override does not supply the HTTPS scheme used for OAuth and same-origin checks; configure the proxy to forward that scheme. |
-| `ORVA_PPROF_ADDR` | (unset; direct runtime input) | When set (e.g. `127.0.0.1:6060`), starts a Go `net/http/pprof` debug listener on that address. Bind to loopback only — it exposes goroutine/heap profiles. Off by default. |
 | `ORVA_IMAGE` | (image-stamped; direct runtime input) | As a Compose substitution, selects the image. Inside the server process it only labels the image in health and Settings → Build info. The shipped Compose file uses the same value for both. |
 | `ORVA_DISABLE_USERNS` | installer-selected; `0` in Docker (direct runtime input) | `0` keeps nsjail's preferred user namespace; `1` uses its file-capability fallback when the host blocks user-namespace setup. The bare-metal installer execution-tests the selected mode as the `orva` service user. Set only `0` or `1`: an explicit choice is verified and fails installation if it cannot run. |
 
@@ -43,8 +41,7 @@ names that stopped doing anything are deleted rather than deprecated.
 
 Managed serving uses the recorded sealed runtime generation or seals an installed
 trusted rootfs before listening. At least one language must have a generation.
-Managed HTTP and MCP honor `ORVA_CORS_ORIGINS`; browser authentication honors
-`ORVA_SECURE_COOKIES`. Managed serving also honors
+Managed HTTP and MCP honor `ORVA_CORS_ORIGINS`. Managed serving also honors
 `ORVA_TRUSTED_PROXY` when identifying clients.
 
 ---
@@ -97,10 +94,8 @@ does not** — a bare `proxy_pass` forwards no `X-Forwarded-*` at all, so you mu
 add `proxy_set_header X-Forwarded-Proto $scheme;` yourself. The example in
 [DEPLOYMENT.md](DEPLOYMENT.md) includes it.
 
-`ORVA_SECURE_COOKIES=true` is the override for the setup where neither reaches
-Orva. **Do not set it on a plain-HTTP instance** — a browser will not store a
-`Secure` cookie over `http://` on anything but `localhost`, so signing in from a
-LAN address bounces straight back to the login screen.
+On plain HTTP, session cookies omit `Secure` so local sign-in works. Use HTTPS
+and forward the actual scheme for remote dashboard access.
 
 ---
 

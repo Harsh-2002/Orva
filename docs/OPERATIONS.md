@@ -667,6 +667,9 @@ or access via `localhost`/`127.0.0.1` from the host itself.
 
 ## Browser session lifetime
 
+For HTTPS deployments, verify the reverse proxy forwards the original scheme;
+Orva uses it for the session cookie's `Secure` attribute.
+
 Change it in **Settings → Active sessions**. New sign-ins and session refreshes
 use the saved value immediately. Existing expirations stay unchanged; use the
 session list to revoke a login if it needs to end sooner.

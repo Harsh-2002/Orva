@@ -321,7 +321,6 @@ func (r *Router) setupRoutes() {
 	// Auth routes (no auth required — these establish auth).
 	authHandler := &handlers.AuthHandler{
 		DB:                r.db,
-		SecureCookies:     r.cfg.Security.SecureCookies,
 		SessionMaxAgeSecs: r.cfg.Security.SessionDays * 24 * 60 * 60,
 		InvalidateSession: func(token string) { r.sessionCache.Delete(token) },
 	}
@@ -480,7 +479,7 @@ func (r *Router) setupRoutes() {
 	// Process-wide: whether the proxy forwarding headers may decide the
 	// client identity every rate limiter buckets on.
 	urlhint.TrustProxyHeaders = r.cfg.Security.TrustedProxy
-	mountOAuth(r.mux, r.db, r.cfg.Security.SecureCookies)
+	mountOAuth(r.mux, r.db)
 
 	// UI routes — serve the Vue SPA at /web/. No credentials are injected;
 	// the UI uses /auth/onboard + /auth/login to establish a session.

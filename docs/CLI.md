@@ -1131,6 +1131,9 @@ them. The slim build is just smaller.
 | `orva setup` | ❌ | ✅ |
 | All other subcommands | ✅ | ✅ |
 
+`orva serve --pprof-port 6060` enables a separate Go diagnostics listener at
+`127.0.0.1:6060`. Omit the flag or pass `0` to leave it off.
+
 ---
 
 ## Code signing — current status and plan

@@ -485,7 +485,10 @@ truncated.
 ## What reaches the browser from your function
 
 Function output is served from the same origin as the dashboard and the API,
-and the dashboard session cookie is `Path=/` with `SameSite=Lax`. Browser
+and the dashboard session cookie is `Path=/` with `SameSite=Lax`. The cookie is
+`Secure` when Orva detects TLS or receives `X-Forwarded-Proto: https`. The
+optional `serve --pprof-port` listener exposes diagnostics only on IPv4 loopback;
+don't publish or proxy that listener. Browser
 session lifetime changes require a same-origin admin session and leave
 existing session expirations intact. `auth_mode`
 defaults to `none`, so a public function that reflects any part of its input

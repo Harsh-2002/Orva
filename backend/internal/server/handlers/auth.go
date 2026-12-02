@@ -26,8 +26,7 @@ const loginAttemptsPerMin = 10
 // AuthHandler handles user authentication endpoints.
 type AuthHandler struct {
 	DB                *database.Database
-	SecureCookies     bool // set when Orva is behind an HTTPS reverse proxy
-	SessionMaxAgeSecs int  // 0 → default 7 days
+	SessionMaxAgeSecs int // 0 → default 7 days
 	SessionLifetime   func() time.Duration
 
 	// InvalidateSession evicts a session token from the auth middleware's
@@ -71,22 +70,6 @@ func (h *AuthHandler) sessionMaxAge() int {
 	return 7 * 24 * 60 * 60 // 604800 — 7 days
 }
 
-// secureCookie decides the Secure flag for the session cookie.
-//
-// It used to be the ORVA_SECURE_COOKIES env var alone, defaulting to false,
-// so an operator who put Orva behind Caddy or nginx TLS and did not know to
-// set it shipped a 7-day full-admin session cookie without Secure. Any page
-// could then force it onto a cleartext http:// request and anyone on the
-// network path could read it. The request already tells us the real scheme
-// -- urlhint derives it for the OAuth issuer and MCP paths -- so use that,
-// keeping the env var as an override for setups we cannot detect.
-func (h *AuthHandler) secureCookie(r *http.Request) bool {
-	if h.SecureCookies {
-		return true
-	}
-	return urlhint.IsHTTPS(r)
-}
-
 // setSessionCookie writes the session cookie, and is the only place that
 // decides its attributes.
 //
@@ -101,7 +84,7 @@ func (h *AuthHandler) setSessionCookie(w http.ResponseWriter, r *http.Request, v
 		Value:    value,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   h.secureCookie(r),
+		Secure:   urlhint.IsHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   maxAge,
 	})

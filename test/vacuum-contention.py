@@ -33,7 +33,7 @@ def main():
             port = sock.getsockname()[1]
         base = f"http://127.0.0.1:{port}"
         env = {**os.environ, "ORVA_DATA_DIR": temp, "ORVA_HOST": "127.0.0.1",
-               "ORVA_SERVING_MODE": "legacy", "ORVA_PPROF_ADDR": ""}
+               "ORVA_SERVING_MODE": "legacy"}
         proc = subprocess.Popen([binary, "serve", "--port", str(port)], env=env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)

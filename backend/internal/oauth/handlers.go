@@ -30,9 +30,6 @@ const (
 // methods (DCR / authorize GET+POST / token / revoke) into the mux.
 type Handler struct {
 	DB *database.Database
-	// SecureCookies is unused: this package sets no cookies. Kept only so
-	// the router wiring does not need editing; remove both together.
-	SecureCookies bool // mirrors AuthHandler.SecureCookies; set when behind HTTPS
 }
 
 // ── DCR (RFC 7591) ──────────────────────────────────────────────────

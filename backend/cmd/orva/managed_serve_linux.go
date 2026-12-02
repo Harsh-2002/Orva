@@ -127,7 +127,7 @@ func setupManagedLayout(ctx context.Context, action, dataDir string) (err error)
 	}
 }
 
-func runServeManaged(ctx context.Context, cfg *config.Config) (err error) {
+func runServeManaged(ctx context.Context, cfg *config.Config, pprofPort int) (err error) {
 	lock, err := servingmode.Acquire(cfg.Data.Dir)
 	if err != nil {
 		return err
@@ -236,7 +236,13 @@ func runServeManaged(ctx context.Context, cfg *config.Config) (err error) {
 		return fmt.Errorf("listen for managed HTTP: %w", err)
 	}
 	defer ln.Close()
-	maybeStartPprof()
+	if pprofPort != 0 {
+		profiler, err := startPprof(pprofPort)
+		if err != nil {
+			return err
+		}
+		defer profiler.Close()
+	}
 	httpServer = &http.Server{Handler: instance, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 120 * time.Second,
 		ReadTimeout:  time.Duration(cfg.Server.ReadTimeoutSec) * time.Second,
 		WriteTimeout: time.Duration(cfg.Server.WriteTimeoutSec) * time.Second}
