@@ -323,7 +323,6 @@ func (r *Router) setupRoutes() {
 	// Auth routes (no auth required — these establish auth).
 	authHandler := &handlers.AuthHandler{
 		DB:                r.db,
-		SessionMaxAgeSecs: r.cfg.Security.SessionDays * 24 * 60 * 60,
 		InvalidateSession: func(token string) { r.sessionCache.Delete(token) },
 	}
 	r.mux.HandleFunc("GET /api/v1/auth/status", authHandler.Status)

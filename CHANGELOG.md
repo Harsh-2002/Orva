@@ -42,10 +42,10 @@ unreleased range, and the sections below as the record for everything before it.
   that its proxy forwards `X-Forwarded-Proto: https` so Orva keeps marking
   browser session cookies `Secure`.
 
-- Browser session lifetime is stored in **Settings → Active sessions**.
-  Keep `ORVA_SESSION_DAYS` for the first startup after upgrading, then verify
-  the imported value in Settings and remove it from the service definition.
-  Fresh installations default to seven days.
+- Remove `ORVA_SESSION_DAYS` from the service environment. Browser session
+  lifetime is configured in **Settings → Active sessions**. Saved settings
+  and existing expiration timestamps are preserved. Without a saved
+  setting, new and refreshed sessions default to seven days.
 - Remove `ORVA_CGROUPV2_MOUNT` from old service definitions. It no longer
   selects a cgroup. Managed serving uses its own delegated budget.
 - Replace `ORVA_WRITE_TIMEOUT_SEC` with `orva serve --write-timeout` when
