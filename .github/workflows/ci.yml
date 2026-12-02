@@ -58,7 +58,7 @@ env:
 
 jobs:
   desktop-hosted:
-    name: Hosted desktop qualification (${{ matrix.runner }})
+    name: Hosted Orva server qualification (${{ matrix.runner }})
     if: github.event_name == 'workflow_dispatch' && inputs.suite == 'desktop'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -76,24 +76,19 @@ jobs:
       DESKTOP_CLI: ${{ matrix.cli }}
       DESKTOP_IMAGE: orva:desktop-hosted
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27.x"
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-      - name: Test the native CLI and E2E runner
-        shell: bash
+      - name: Inspect macOS virtualization support
+        if: runner.os == 'macOS'
         run: |
-          go test ./cli/commands ./internal/client
-          go build -o "$DESKTOP_CLI" ./cli/cmd/orva
-          "./$DESKTOP_CLI" --version
-          python -m unittest discover -s test/e2e/unit
-          python test/e2e/desktop.py --help
-      - name: Run server suite if a local Linux engine is available
+          sw_vers
+          sysctl kern.hv_support || true
+      - name: Inspect Windows Linux VM support
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version
+          wsl.exe --status
+          exit 0
+      - name: Require a local Linux container engine
         shell: bash
         run: |
           if ! command -v docker >/dev/null; then
@@ -103,13 +98,29 @@ jobs:
           elif [[ "$engine" != linux ]]; then
             reason="Docker daemon runs $engine containers; Orva requires Linux"
           else
-            git archive --format=tar "$GITHUB_SHA" |
-              docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$GITHUB_SHA" -t "$DESKTOP_IMAGE" -
-            python test/e2e/desktop.py --image "$DESKTOP_IMAGE" --cli "$DESKTOP_CLI"
+            docker version
+            docker compose version
             exit 0
           fi
-          echo "::notice::Server suite blocked: $reason."
-          echo "Server suite blocked: $reason." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Orva server suite blocked: $reason."
+          echo "Orva server suite blocked: $reason." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Build and run Orva server E2E
+        shell: bash
+        run: |
+          go build -o "$DESKTOP_CLI" ./cli/cmd/orva
+          git archive --format=tar "$GITHUB_SHA" |
+            docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$GITHUB_SHA" -t "$DESKTOP_IMAGE" -
+          python test/e2e/desktop.py --image "$DESKTOP_IMAGE" --cli "$DESKTOP_CLI"
 
   desktop:
     name: Docker Desktop server (${{ matrix.platform }})

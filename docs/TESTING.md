@@ -310,10 +310,10 @@ must be reachable from the engine (normally `host.docker.internal` on
 desktop); use `--mock-host` and `--mock-port` if needed. Run on a dedicated test
 machine or restrict the mock listener's port to the engine in the host firewall.
 
-The manual **desktop** suite in `Orva Verification` runs native CLI and E2E
-runner checks on GitHub-hosted `macos-26` and `windows-2025` runners. It runs
-the full server suite if the runner has a local Linux container engine and
-reports the blocker otherwise. The dedicated qualification jobs run on
+The manual **desktop** suite in `Orva Verification` checks for a local Linux
+container engine on GitHub-hosted `macos-26` and `windows-2025`. It builds and
+runs the full Orva server suite when an engine is available and fails with
+the reason if it is blocked. The dedicated qualification jobs run on
 self-hosted runners labeled `orva-desktop-macos` (Apple Silicon) and
 `orva-desktop-windows` (x64) in the `orva-desktop` runner group. Use isolated
 test machines. Before registering them, restrict the group to
