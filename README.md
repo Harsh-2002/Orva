@@ -69,7 +69,7 @@ exports.handler = async () => ({
 For built-in storage or calls to other functions, enable the SDK and review the
 permissions the function needs.
 
-![Orva dashboard showing recent invocations, response times, host capacity, and build activity](docs/images/orva-dashboard.png)
+![Orva system overview showing recent invocations, response times, host capacity, build activity, and warm pools](docs/images/orva-dashboard.jpg)
 
 ## What you get
 
