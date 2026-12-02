@@ -137,16 +137,18 @@ jobs:
           archive=orva-wsl-source.tar
           git archive --format=tar -o "$archive" "$GITHUB_SHA"
           GOOS=linux GOARCH=amd64 go build -o orva-wsl-cli ./cli/cmd/orva
-          # Expand guest paths and positional parameters in WSL.
-          # shellcheck disable=SC2016
-          "${wsl[@]}" -- sh -ec '
+          # A script file keeps guest quoting intact across wsl.exe.
+          cat > orva-wsl-test.sh <<'EOF'
+          set -eu
             scratch=$(mktemp -d)
+            trap 'rm -rf -- "$scratch"' EXIT
             tar -xf orva-wsl-source.tar -C "$scratch"
             install -m 0755 orva-wsl-cli "$scratch/orva-cli"
             cd "$scratch"
             docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$1" -t orva:desktop-hosted .
             python3 test/e2e/desktop.py --image orva:desktop-hosted --cli ./orva-cli
-          ' sh "$GITHUB_SHA"
+          EOF
+          "${wsl[@]}" -- sh orva-wsl-test.sh "$GITHUB_SHA"
 
   desktop:
     name: Docker Desktop server (${{ matrix.platform }})
