@@ -16,6 +16,8 @@ names that stopped doing anything are deleted rather than deprecated.
 
 | env | default | what |
 |-----|---------|------|
+| `ORVA_HOST` | `0.0.0.0` | HTTP bind address. An explicit `serve --host` takes precedence. |
+| `ORVA_PORT` | `8443` | HTTP listen port. An explicit `serve --port` takes precedence. |
 | `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
@@ -80,9 +82,12 @@ accepts an IP address or resolvable hostname; IPv6 addresses are unbracketed.
 `--port` must be between 1 and 65535. In Docker, prefer adjusting the published
 host address and port while leaving the container listener at its default.
 
-`ORVA_HOST` and `ORVA_PORT` no longer configure `serve`. If either is still
-set, `serve` refuses startup unless the corresponding flag is explicit.
-The Linux installer still accepts `ORVA_PORT` as an install-time input.
+The same loopback setup can use `ORVA_HOST=127.0.0.1 ORVA_PORT=8080 orva serve`.
+For each setting, the order is explicit flag, nonempty environment variable,
+then default. An invalid effective setting refuses startup. At install time,
+the Linux installer's `--port` (or `ORVA_PORT`) sets the native service's
+default listen port or the published host port for Docker. See
+[deployment](DEPLOYMENT.md#bare-metal) for native service overrides.
 
 ## Browser origins
 

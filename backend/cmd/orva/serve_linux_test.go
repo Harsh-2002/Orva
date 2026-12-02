@@ -76,12 +76,44 @@ func TestServeRejectsInvalidListenerFlagsBeforeStartup(t *testing.T) {
 	}
 }
 
-func TestServeRefusesUnmigratedListenerEnvironment(t *testing.T) {
+func TestServeListenerPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, port string
+		flags            []string
+		want             string
+	}{
+		{name: "default", want: "0.0.0.0:8443"},
+		{name: "environment", host: "127.0.0.1", port: "8080", want: "127.0.0.1:8080"},
+		{name: "flags override invalid environment", host: "[::1]", port: "invalid", flags: []string{"--host=::1", "--port=9000"}, want: "[::1]:9000"},
+		{name: "only port overridden", host: "127.0.0.1", port: "8080", flags: []string{"--port=8443"}, want: "127.0.0.1:8443"},
+		{name: "only host overridden", host: "127.0.0.1", port: "8080", flags: []string{"--host=0.0.0.0"}, want: "0.0.0.0:8080"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ORVA_HOST", tc.host)
+			t.Setenv("ORVA_PORT", tc.port)
+			cmd := newServeCmd()
+			if err := cmd.ParseFlags(tc.flags); err != nil {
+				t.Fatal(err)
+			}
+			addr, err := serveListenAddr(cmd)
+			if err != nil || addr.String() != tc.want {
+				t.Fatalf("listener = %v, err = %v; want %s", addr, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestServeRejectsInvalidListenerEnvironmentBeforeStartup(t *testing.T) {
 	t.Setenv("ORVA_HOST", "")
 	t.Setenv("ORVA_PORT", "")
-	for _, name := range []string{"ORVA_HOST", "ORVA_PORT"} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(name, "previous-setting")
+	for _, tc := range []struct{ name, value string }{
+		{"ORVA_HOST", "127.0.0.1:8443"},
+		{"ORVA_PORT", "invalid"},
+		{"ORVA_PORT", "0"},
+		{"ORVA_PORT", "65536"},
+	} {
+		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
+			t.Setenv(tc.name, tc.value)
 			dir := filepath.Join(t.TempDir(), "instance")
 			t.Setenv("ORVA_DATA_DIR", dir)
 			cmd := newServeCmd()
@@ -90,11 +122,11 @@ func TestServeRefusesUnmigratedListenerEnvironment(t *testing.T) {
 			if got := runServe(cmd, nil); got != exitConfig {
 				t.Fatalf("exit = %d, want %d", got, exitConfig)
 			}
-			if !strings.Contains(stderr.String(), name+" no longer configures the listener") {
+			if !strings.Contains(stderr.String(), tc.name) {
 				t.Fatalf("unexpected diagnostic: %s", &stderr)
 			}
 			if _, err := os.Stat(dir); !os.IsNotExist(err) {
-				t.Fatalf("unmigrated environment accessed the instance directory: %v", err)
+				t.Fatalf("invalid environment accessed the instance directory: %v", err)
 			}
 		})
 	}

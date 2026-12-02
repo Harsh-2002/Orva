@@ -9,10 +9,11 @@ remove the recovery marker to force serving.
 
 ## Serving startup exits 78
 
-If `serve` reports a retired listener environment variable, move the value
-to `--host` or `--port` and remove the variable from the service. See
-[listener migration](DEPLOYMENT.md#bare-metal) for installed services.
-If it reports `ORVA_CORS_ORIGINS`, replace the list with one `--cors-origin`
+If `serve` reports an invalid listener setting, correct the flag or environment
+variable named in the error. Explicit flags override their corresponding
+environment variables.
+
+If `serve` reports `ORVA_CORS_ORIGINS`, replace the list with one `--cors-origin`
 flag per origin and remove the variable. See [origin policy
 migration](DEPLOYMENT.md#reverse-proxy-considerations).
 
