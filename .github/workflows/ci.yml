@@ -30,6 +30,7 @@ on:
           - cli
           - install
           - artifacts
+          - wsl
           - desktop
           - all
       tag:
@@ -57,32 +58,16 @@ env:
   NSJAIL_REF: 5ebcc30bef4af60d6e28f012dd8bf7b99b8b0acf
 
 jobs:
-  desktop-hosted:
-    name: Hosted Orva server qualification (${{ matrix.runner }})
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'desktop'
-    runs-on: ${{ matrix.runner }}
+  windows-e2e:
+    name: Windows WSL 2 server baseline (x64)
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'wsl'
+    runs-on: windows-2025
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26
-            cli: orva-desktop-cli
-          - runner: windows-2025
-            cli: orva-desktop-cli.exe
     env:
       PYTHONUTF8: "1"
       CGO_ENABLED: "0"
-      DESKTOP_CLI: ${{ matrix.cli }}
-      DESKTOP_IMAGE: orva:desktop-hosted
     steps:
-      - name: Inspect macOS virtualization support
-        if: runner.os == 'macOS'
-        run: |
-          sw_vers
-          sysctl kern.hv_support || true
-      - name: Inspect Windows Linux VM support
-        if: runner.os == 'Windows'
+      - name: Boot Ubuntu under WSL 2
         shell: pwsh
         run: |
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version
@@ -92,66 +77,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not install Ubuntu for WSL 2' }
           wsl.exe --distribution Ubuntu-24.04 --user root -- uname -a
           if ($LASTEXITCODE -ne 0) { throw 'WSL 2 did not boot the Linux guest' }
-      - name: Require a local Linux container engine
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          if ! command -v docker >/dev/null; then
-            reason='Docker CLI is not installed'
-          elif ! engine=$(docker info --format '{{.OSType}}'); then
-            reason='Docker daemon is unavailable'
-          elif [[ "$engine" != linux ]]; then
-            reason="Docker daemon runs $engine containers; Orva requires Linux"
-          else
-            docker version
-            docker compose version
-            exit 0
-          fi
-          echo "::error::Orva server suite blocked: $reason."
-          echo "Orva server suite blocked: $reason." >> "$GITHUB_STEP_SUMMARY"
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.x"
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: runner.os == 'macOS'
-        with:
-          python-version: "3.15"
-      - name: Build and run Orva server E2E
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          go build -o "$DESKTOP_CLI" ./cli/cmd/orva
-          git -c core.autocrlf=false archive --format=tar "$GITHUB_SHA" |
-            docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$GITHUB_SHA" -t "$DESKTOP_IMAGE" -
-          python test/e2e/desktop.py --image "$DESKTOP_IMAGE" --cli "$DESKTOP_CLI"
+          go-version-file: go.mod
       - name: Build and run Orva server in WSL 2
-        if: runner.os == 'Windows'
         shell: bash
         run: |
           wsl=(wsl.exe --distribution Ubuntu-24.04 --user root)
           "${wsl[@]}" -- sh -ec 'test -c /dev/net/tun; test -f /sys/fs/cgroup/cgroup.controllers; apt-get update; apt-get install -y docker.io docker-buildx docker-compose-v2 python3; service docker start; docker info; docker buildx version'
-          archive=orva-wsl-source.tar
-          git -c core.autocrlf=false archive --format=tar -o "$archive" "$GITHUB_SHA"
+          git -c core.autocrlf=false archive --format=tar -o orva-wsl-source.tar "$GITHUB_SHA"
           GOOS=linux GOARCH=amd64 go build -o orva-wsl-cli ./cli/cmd/orva
-          # A script file keeps guest quoting intact across wsl.exe.
-          cat > orva-wsl-test.sh <<'EOF'
-          set -eu
-            scratch=$(mktemp -d)
-            trap 'rm -rf -- "$scratch"' EXIT
-            tar -xf orva-wsl-source.tar -C "$scratch"
-            install -m 0755 orva-wsl-cli "$scratch/orva-cli"
-            cd "$scratch"
-            docker buildx build --load --build-arg VERSION=desktop-qualification --build-arg COMMIT="$1" -t orva:desktop-hosted .
-            python3 test/e2e/desktop.py --image orva:desktop-hosted --cli ./orva-cli
-          EOF
-          "${wsl[@]}" -- sh orva-wsl-test.sh "$GITHUB_SHA"
+          "${wsl[@]}" -- sh test/e2e/windows-wsl.sh "$GITHUB_SHA"
+      - name: Summarize WSL 2 results
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f orva-wsl-checklist.md ]]; then
+            cat orva-wsl-checklist.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   desktop:
-    name: Docker Desktop server (${{ matrix.platform }})
+    name: Docker Desktop server + native CLI (${{ matrix.platform }})
     if: github.event_name == 'workflow_dispatch' && inputs.suite == 'desktop' && github.ref == 'refs/heads/main'
     timeout-minutes: 90
     strategy:
@@ -173,6 +122,14 @@ jobs:
       DESKTOP_IMAGE: orva:desktop-${{ github.run_id }}-${{ github.run_attempt }}
       DESKTOP_CLI: ${{ matrix.cli }}
     steps:
+      - name: Require the Docker Desktop Linux engine
+        shell: bash
+        run: |
+          engine=$(docker info --format '{{.OSType}}/{{.OperatingSystem}}')
+          if [[ "$engine" != 'linux/Docker Desktop' ]]; then
+            echo "::error::Expected the Docker Desktop Linux engine; found $engine."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -632,9 +589,8 @@ jobs:
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' &&
         (inputs.suite == 'source' || inputs.suite == 'all'))
-    # This is the only job that builds THIS branch and runs it against a real
-    # nsjail with ORVA_REQUIRE_SANDBOX=1, so it is the only place the build
-    # jail's seccomp profile is ever compiled by Kafel. That matters per-arch:
+    # Build this branch and compile the build jail's seccomp profile in real
+    # nsjail with ORVA_REQUIRE_SANDBOX=1. That matters per-arch:
     # aarch64's syscall table omits several legacy non-*at calls, and Kafel
     # treats an unknown name as a COMPILE error — so a wrong entry takes every
     # dependency build on arm64 down rather than degrading it. The two legs run

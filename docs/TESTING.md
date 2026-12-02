@@ -288,8 +288,18 @@ not a repository baseline or a coverage inventory.
 
 ### Qualify a desktop Docker engine
 
+| Environment | What runs | When |
+|---|---|---|
+| GitHub-hosted Linux (amd64 and arm64) | Full source server and CLI E2E with real nsjail | PRs and `main`, or dispatch `source` |
+| GitHub-hosted Windows and macOS | Native CLI installer, executable, and upgrade checks | Existing platform CLI jobs; dispatch `cli` to run independently |
+| GitHub-hosted Windows Server 2025 + Ubuntu WSL 2 | Full server E2E and Linux CLI inside WSL, plus restart and kernel-limit checks | Dispatch `wsl`; a separate baseline for Docker Engine inside WSL |
+| Physical Apple Silicon Mac and Windows 11, each using Docker Desktop | Full source server suite through that machine's Docker Desktop engine, native host CLI against the scratch server, restart and kernel-limit checks | Run locally or dispatch `desktop` from `main` with dedicated runners; the two jobs run in parallel |
+| macOS with Kiri or OrbStack | Same full suite through the selected engine | Separate local runs; each engine and backend gets its own result |
+
 From a disposable checkout, select the local Linux-container engine with
-`DOCKER_CONTEXT`. Build the Orva image and native slim CLI from the same
+`DOCKER_CONTEXT` (`desktop-linux` for Docker Desktop). Run the commands
+from the Mac or Windows host to exercise Docker Desktop's port forwarding
+and the native CLI. Build the Orva image and native slim CLI from the same
 revision. For example, in Bash (including Git Bash on Windows):
 
 ```bash
@@ -310,12 +320,8 @@ must be reachable from the engine (normally `host.docker.internal` on
 desktop); use `--mock-host` and `--mock-port` if needed. Run on a dedicated test
 machine or restrict the mock listener's port to the engine in the host firewall.
 
-The manual **desktop** suite in `Orva Verification` checks for a local Linux
-container engine on GitHub-hosted `macos-26` and attempts to boot Ubuntu and
-start Docker Engine under WSL 2 on `windows-2025`. It builds and runs the full
-Orva server suite when the engine is available and fails if it is blocked.
-A Windows pass here qualifies Docker Engine inside WSL 2. The dedicated
-Docker Desktop qualification jobs run on
+The manual **desktop** suite in `Orva Verification` checks that the selected
+daemon reports a Docker Desktop Linux engine before building. Its jobs run on
 self-hosted runners labeled `orva-desktop-macos` (Apple Silicon) and
 `orva-desktop-windows` (x64) in the `orva-desktop` runner group. Use isolated
 test machines. Before registering them, restrict the group to
@@ -330,6 +336,12 @@ backend, architecture, and both the API/CLI checklist and kernel probe
 results for each run. Qualify Docker Desktop on Apple Silicon and Windows
 11/WSL2 first, then OrbStack on macOS and Kiri on each supported desktop OS.
 Linux Docker results do not qualify desktop engines.
+
+On the reported Apple Silicon Kiri setup, Orva startup failed after host PID
+and cgroup namespace settings were corrected: the guest still exposed
+`/sys/fs/cgroup` read-only, preventing Orva from creating its supervisor
+cgroup. Record that as a failed Kiri setup. Docker Desktop needs its own
+result, including proof that the kernel actually enforces all three limits.
 
 The [hosted Windows Server 2025 run](https://github.com/Harsh-2002/Orva/actions/runs/46936641923/job/143659964885)
 passed on x64 with Orva `c35e5d99`, Ubuntu 24.04 under WSL 2 (kernel
