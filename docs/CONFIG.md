@@ -28,7 +28,6 @@ names that stopped doing anything are deleted rather than deprecated.
 
 | env | default | what |
 |-----|---------|------|
-| `ORVA_IMAGE` | (image-stamped; direct runtime input) | As a Compose substitution, selects the image. Inside the server process it only labels the image in health and Settings → Build info. The shipped Compose file uses the same value for both. |
 | `ORVA_DISABLE_USERNS` | installer-selected; `0` in Docker (direct runtime input) | `0` keeps nsjail's preferred user namespace; `1` uses its file-capability fallback when the host blocks user-namespace setup. The bare-metal installer execution-tests the selected mode as the `orva` service user. Set only `0` or `1`: an explicit choice is verified and fails installation if it cannot run. |
 
 ### Host storage and delegation
@@ -231,14 +230,14 @@ slower once.
 
 ## Build identity
 
-The server binary stamps three values at link time and exposes them at `GET /api/v1/system/health` + Settings → Build info in the dashboard.
+The server binary exposes link-time metadata at `GET /api/v1/system/health` and in **Settings → Build info**.
 
 | Field | Source | Example |
 |---|---|---|
 | `version`    | git tag (release) or `git describe` (dev)       | `v2026.05.15` |
 | `commit`     | short git SHA at build time                     | `1be3399` |
 | `build_time` | wall-clock RFC3339 UTC at link time             | `2026-05-15T14:20:34Z` |
-| `image`      | `ORVA_IMAGE`, stamped into the published image  | `ghcr.io/harsh-2002/orva:latest`, empty on bare metal |
+| `image`      | Docker build argument `IMAGE_REF`, linked into the binary | `ghcr.io/harsh-2002/orva:latest`; empty for native and unstamped builds |
 
 Override at build time:
 
@@ -250,4 +249,4 @@ make build VERSION=v2026.05.15 \
 
 Container images carry the same identity as OCI labels (`org.opencontainers.image.{version,revision,created}`) so `docker inspect` agrees with the running server's `/api/v1/system/health` response. Unstamped binaries report `"dev"` / `"unknown"` — an intentional signal that the build chain wasn't wired through.
 
-Orva publishes exactly **one** image tag, `:latest` — there is no per-version image tag, and pruning removes any that appear — so nothing derives a pullable reference from `version`. `image` reports whatever `ORVA_IMAGE` holds, and nothing when it is unset.
+Orva publishes one image tag, `:latest`. The `image` field identifies the reference supplied at build time; it is unchanged when that build is retagged or mirrored. The shipped Compose file uses `ORVA_IMAGE` only to select the image to run.

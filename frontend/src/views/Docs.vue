@@ -1347,6 +1347,11 @@
         <div class="doc-microlabel">
           System health, metrics, vacuum
         </div>
+        <p class="doc-prose">
+          System health reports the image reference linked at build time.
+          Retagging a container image leaves the reference unchanged.
+          Native and unstamped builds report an empty reference.
+        </p>
         <CodeBlock
           :code="cliSystem"
           lang="bash"

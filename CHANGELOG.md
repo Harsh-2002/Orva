@@ -16,6 +16,9 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Remove `ORVA_IMAGE` from the server's environment. Compose still accepts it
+  for image selection. Health and Build info report the reference linked at
+  build time, even when the image is mirrored or retagged.
 - Remove `ORVA_PPROF_ADDR`; use `orva serve --pprof-port 6060` for local
   profiling. The listener binds only to `127.0.0.1`.
 - Remove `ORVA_SECURE_COOKIES`. Before upgrading an HTTPS deployment, verify

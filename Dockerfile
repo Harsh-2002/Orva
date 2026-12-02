@@ -27,12 +27,14 @@ COPY --from=ui /ui/dist ./backend/internal/server/ui_dist
 ARG VERSION
 ARG COMMIT
 ARG BUILD_TIME
+ARG IMAGE_REF
 RUN CGO_ENABLED=0 go build \
       -trimpath \
       -ldflags="-s -w \
         -X github.com/Harsh-2002/Orva/backend/internal/version.Version=${VERSION} \
         -X github.com/Harsh-2002/Orva/backend/internal/version.Commit=${COMMIT} \
-        -X github.com/Harsh-2002/Orva/backend/internal/version.BuildTime=${BUILD_TIME}" \
+        -X github.com/Harsh-2002/Orva/backend/internal/version.BuildTime=${BUILD_TIME} \
+        -X github.com/Harsh-2002/Orva/backend/internal/version.ImageRef=${IMAGE_REF}" \
       -o /out/orva ./backend/cmd/orva
 
 FROM debian:bookworm-slim AS nsjail
@@ -93,7 +95,6 @@ FROM debian:bookworm-slim
 ARG VERSION
 ARG COMMIT
 ARG BUILD_TIME
-ARG IMAGE_REF
 
 LABEL org.opencontainers.image.title="Orva" \
       org.opencontainers.image.description="Self-hosted serverless function platform — Node.js + Python on nsjail" \
@@ -126,9 +127,6 @@ EXPOSE 8443
 
 ENV ORVA_DATA_DIR=/var/lib/orva
 VOLUME ["/var/lib/orva-host"]
-# Only the publishing pipeline knows the reference this image is pushed under;
-# unset (any local build) makes /system/health report no image, not a wrong one.
-ENV ORVA_IMAGE=${IMAGE_REF}
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS http://localhost:8443/api/v1/system/health || exit 1

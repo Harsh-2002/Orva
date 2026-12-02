@@ -1,6 +1,6 @@
 services:
   orva:
-    image: &image ${ORVA_IMAGE:-ghcr.io/harsh-2002/orva:latest}
+    image: ${ORVA_IMAGE:-ghcr.io/harsh-2002/orva:latest}
     # Pull rather than build. This file is meant to be downloadable on its own --
     # the README tells operators to curl it into an empty directory -- and with a
     # build section present Compose would otherwise try to build from a context
@@ -60,9 +60,6 @@ services:
 
     environment:
       ORVA_WRITE_TIMEOUT_SEC: "90"
-      # Aliases the image key above so health always reports the reference
-      # this stack actually runs; the two cannot drift into different names.
-      ORVA_IMAGE: *image
 
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8443/api/v1/system/health"]
