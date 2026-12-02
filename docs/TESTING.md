@@ -311,9 +311,11 @@ desktop); use `--mock-host` and `--mock-port` if needed. Run on a dedicated test
 machine or restrict the mock listener's port to the engine in the host firewall.
 
 The manual **desktop** suite in `Orva Verification` checks for a local Linux
-container engine on GitHub-hosted `macos-26` and `windows-2025`. It builds and
-runs the full Orva server suite when an engine is available and fails with
-the reason if it is blocked. The dedicated qualification jobs run on
+container engine on GitHub-hosted `macos-26` and attempts to boot Ubuntu and
+start Docker Engine under WSL 2 on `windows-2025`. It builds and runs the full
+Orva server suite when the engine is available and fails if it is blocked.
+A Windows pass here qualifies Docker Engine inside WSL 2. The dedicated
+Docker Desktop qualification jobs run on
 self-hosted runners labeled `orva-desktop-macos` (Apple Silicon) and
 `orva-desktop-windows` (x64) in the `orva-desktop` runner group. Use isolated
 test machines. Before registering them, restrict the group to
@@ -328,6 +330,13 @@ backend, architecture, and both the API/CLI checklist and kernel probe
 results for each run. Qualify Docker Desktop on Apple Silicon and Windows
 11/WSL2 first, then OrbStack on macOS and Kiri on each supported desktop OS.
 Linux Docker results do not qualify desktop engines.
+
+In the [hosted server run](https://github.com/Harsh-2002/Orva/actions/runs/46934018555),
+`macos-26` had no Docker CLI and `windows-2025` had a Windows-container daemon.
+Neither built or ran the server. GitHub-hosted macOS arm64 does not expose
+nested virtualization, and Docker Desktop does not support Windows Server.
+Use a Mac and Windows 11 with a working local Linux engine to qualify those
+developer setups.
 
 Linux baseline (2026-12-02): Orva `f5aeb3d5`, Debian 13 amd64, Docker
 29.9.3, Compose 5.7.0, kernel 7.2.11. The launcher passed all 35 modules

@@ -87,8 +87,13 @@ jobs:
         run: |
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version
           wsl.exe --status
-          exit 0
+          wsl.exe --list --verbose
+          wsl.exe --install --distribution Ubuntu-24.04 --no-launch --web-download
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Ubuntu for WSL 2' }
+          wsl.exe --distribution Ubuntu-24.04 --user root -- uname -a
+          if ($LASTEXITCODE -ne 0) { throw 'WSL 2 did not boot the Linux guest' }
       - name: Require a local Linux container engine
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           if ! command -v docker >/dev/null; then
@@ -112,15 +117,36 @@ jobs:
         with:
           go-version: "1.27.x"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'macOS'
         with:
           python-version: "3.15"
       - name: Build and run Orva server E2E
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           go build -o "$DESKTOP_CLI" ./cli/cmd/orva
           git archive --format=tar "$GITHUB_SHA" |
             docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$GITHUB_SHA" -t "$DESKTOP_IMAGE" -
           python test/e2e/desktop.py --image "$DESKTOP_IMAGE" --cli "$DESKTOP_CLI"
+      - name: Build and run Orva server in WSL 2
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          wsl=(wsl.exe --distribution Ubuntu-24.04 --user root)
+          "${wsl[@]}" -- sh -ec 'test -c /dev/net/tun; test -f /sys/fs/cgroup/cgroup.controllers; apt-get update; apt-get install -y docker.io docker-compose-v2 python3; service docker start; docker info'
+          archive=orva-wsl-source.tar
+          git archive --format=tar -o "$archive" "$GITHUB_SHA"
+          GOOS=linux GOARCH=amd64 go build -o orva-wsl-cli ./cli/cmd/orva
+          # Expand guest paths and positional parameters in WSL.
+          # shellcheck disable=SC2016
+          "${wsl[@]}" -- sh -ec '
+            scratch=$(mktemp -d)
+            tar -xf orva-wsl-source.tar -C "$scratch"
+            install -m 0755 orva-wsl-cli "$scratch/orva-cli"
+            cd "$scratch"
+            docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$1" -t orva:desktop-hosted .
+            python3 test/e2e/desktop.py --image orva:desktop-hosted --cli ./orva-cli
+          ' sh "$GITHUB_SHA"
 
   desktop:
     name: Docker Desktop server (${{ matrix.platform }})
