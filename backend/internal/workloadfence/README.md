@@ -271,8 +271,8 @@ siblings **inside the same captured budget**, without authorizing any path
 outside it. An ordinary `CaptureBudget` made in a leaf cannot reconstruct or
 mint its ancestor's authority.
 
-The daemon's separate `CaptureServingBudget` accepts only a configured
-`orva.workers` parent and verifies either exact initial budget membership or
+The daemon derives its `orva.workers` path from the current budget or its
+designated `orva.daemon` leaf. `CaptureServingBudget` verifies exact budget membership or
 membership in the immediate owned `orva.daemon` sibling leaf. It returns a
 budget scoped to that worker parent, not arbitrary ancestors or siblings.
 

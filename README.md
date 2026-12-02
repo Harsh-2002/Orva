@@ -84,7 +84,7 @@ It is under active development and best suited to homelabs and internal tools.
 ## Environment variables
 
 You don't need to set any environment variables for a default install. The
-server supports the seven optional variables below. Native installs can set
+server supports the six optional variables below. Native installs can set
 them in the service configuration; Docker deployments can set them under
 `environment:`. To change only the Docker host port, use the installer's
 `--port` option or edit the Compose `ports` mapping.
@@ -121,7 +121,6 @@ for custom installations.
 | `ORVA_DISABLE_USERNS` | Set to `1` only for hosts that require nsjail's file-capability fallback. |
 | `ORVA_MANAGED_WITNESS_PATH` | Override the path to the private host witness. |
 | `ORVA_MANAGED_BACKUP_DIR` | Additional backup directory that must not contain the host witness. |
-| `ORVA_MANAGED_WORKLOAD_PARENT` | Override the delegated `orva.workers` cgroup path. |
 
 Set browser session lifetime in **Settings → Active sessions**. The default is seven days.
 For local Go profiling, use `orva serve --pprof-port 6060`.

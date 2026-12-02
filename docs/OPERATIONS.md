@@ -58,8 +58,8 @@ remains in use. The dashboard and MCP expose firewall rule editing to admins.
    as for managed serving. Provision the witness once with
    `orva setup --managed-witness PATH` if absent. Do **not** run
    `setup --managed-layout provision` on the old instance.
-   If launching from an existing `orva.daemon` leaf, explicitly set
-   `ORVA_MANAGED_WORKLOAD_PARENT` to its sibling `orva.workers`.
+   If launching from an existing `orva.daemon` leaf, ensure its
+   `orva.workers` sibling already exists in the same delegated budget.
 3. Run `orva managed enroll --dry-run --plan /safe/path/orva-enrollment.json`.
    Keep the plan outside the data directory. The dry run copies SQLite and
    its WAL, if present, and vacuums only in private scratch space. Review

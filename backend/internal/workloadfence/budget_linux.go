@@ -92,11 +92,17 @@ func CaptureServingBudget(parent string) (*Budget, error) {
 	return b, nil
 }
 
-// DefaultServingParent derives the worker child of the current service cgroup.
+// DefaultServingParent selects the worker group from the current budget or its daemon leaf.
 func DefaultServingParent() (string, error) {
 	base, err := currentBudgetPath()
 	if err != nil {
 		return "", err
+	}
+	if filepath.Base(base) == "orva.daemon" {
+		base = filepath.Dir(base)
+		if !strictChild("/sys/fs/cgroup", base) {
+			return "", ErrInvalid
+		}
 	}
 	return filepath.Join(base, "orva.workers"), nil
 }

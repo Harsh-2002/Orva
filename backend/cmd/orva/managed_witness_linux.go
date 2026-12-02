@@ -12,7 +12,6 @@ import (
 const (
 	managedWitnessEnv     = "ORVA_MANAGED_WITNESS_PATH"
 	managedBackupEnv      = "ORVA_MANAGED_BACKUP_DIR"
-	managedParentEnv      = "ORVA_MANAGED_WORKLOAD_PARENT"
 	defaultManagedWitness = "/etc/orva/host-witness/witness"
 )
 

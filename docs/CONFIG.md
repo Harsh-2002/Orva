@@ -32,7 +32,6 @@ names that stopped doing anything are deleted rather than deprecated.
 |-----|---------|------|
 | `ORVA_MANAGED_WITNESS_PATH` | `/etc/orva/host-witness/witness` (native); `/var/lib/orva-host/witness` (Docker entrypoint) | Absolute path to the pre-provisioned, private host witness. No creation or rotation at serving startup. |
 | `ORVA_MANAGED_BACKUP_DIR` | unset | Additional existing absolute backup root to exclude from witness placement, in addition to `ORVA_DATA_DIR`. Keep all other backup tooling away from the witness too. |
-| `ORVA_MANAGED_WORKLOAD_PARENT` | `orva.workers` beneath the current service/container cgroup | Exact absolute `orva.workers` child of an owned, non-root cgroup-v2 budget. Explicitly set the original path when launching in an already delegated budget's `orva.daemon` leaf. |
 
 Managed serving uses the recorded sealed runtime generation or seals an installed
 trusted rootfs before listening. At least one language must have a generation.
@@ -41,9 +40,13 @@ These are host inputs shared by multiple entry points. The installer,
 `serve`, and offline commands need the same data directory. Build and worker
 launches use the namespace mode that the installer verified for the host.
 Setup, serving, and recovery need consistent witness placement and backup
-exclusions. A manually delegated launcher such as OpenRC supplies the worker
-cgroup when it starts the daemon inside its leaf. The standard installers
-provide these paths and choose the namespace mode automatically.
+exclusions. The standard installers provide those paths and choose the
+namespace mode automatically.
+
+Orva derives `orva.workers` from its current, owned cgroup-v2 budget. When
+launched in the budget's `orva.daemon` leaf, Orva uses the existing sibling
+`orva.workers`. It verifies ownership and delegation before opening the
+managed instance. This applies to startup and offline recovery.
 
 ---
 

@@ -20,6 +20,8 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Remove `ORVA_MANAGED_WORKLOAD_PARENT` from custom launchers. Orva derives
+  `orva.workers` from the current owned budget or its `orva.daemon` leaf.
 - Move `ORVA_LOG_LEVEL` and `ORVA_TRUSTED_PROXY` to `serve --log-level`
   and `--trusted-proxy`. Proxy trust is still off by default. A leftover
   variable without its explicit flag causes startup to refuse.
@@ -45,9 +47,7 @@ unreleased range, and the sections below as the record for everything before it.
   the imported value in Settings and remove it from the service definition.
   Fresh installations default to seven days.
 - Remove `ORVA_CGROUPV2_MOUNT` from old service definitions. It no longer
-  selects a cgroup. Managed serving already used its own delegated budget;
-  custom managed launchers should continue to use `ORVA_MANAGED_WORKLOAD_PARENT`
-  where required.
+  selects a cgroup. Managed serving uses its own delegated budget.
 - Replace `ORVA_WRITE_TIMEOUT_SEC` with `orva serve --write-timeout` when
   upgrading. For example, use `--write-timeout=90s` for a previous value of
   `90`. The server defaults to `60s`; the repository Compose file passes

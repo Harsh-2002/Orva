@@ -252,7 +252,6 @@ func TestPprofListenerUsesLoopback(t *testing.T) {
 func TestServeRefusesBeforeOpeningDatabase(t *testing.T) {
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
-	t.Setenv(managedParentEnv, "")
 	for _, mode := range []string{
 		"tombstone", servingmode.Managed, servingmode.Provisioning, servingmode.Legacy,
 		"malformed marker", "dangling marker", "lock held", "portable intent",
