@@ -39,7 +39,6 @@ func mountManagedWebAuth(mux *http.ServeMux, db *database.Database, ops *managed
 	webAuth := &handlers.AuthHandler{
 		DB:                db,
 		InvalidateSession: ops.InvalidateSession,
-		SecureCookies:     ops.Security.SecureCookies,
 		SessionLifetime:   func() time.Duration { return time.Duration(sessionDays()) * day },
 	}
 	mux.HandleFunc("GET /api/v1/auth/status", webAuth.Status)

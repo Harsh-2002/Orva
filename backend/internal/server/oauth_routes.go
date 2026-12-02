@@ -9,14 +9,14 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/server/handlers"
 )
 
-func mountOAuth(mux *http.ServeMux, db *database.Database, secureCookies bool) {
+func mountOAuth(mux *http.ServeMux, db *database.Database) {
 	// MCP clients use both the origin and the resource-specific discovery paths.
 	for _, suffix := range []string{"", "/mcp"} {
 		mux.HandleFunc("GET /.well-known/oauth-protected-resource"+suffix, mcp.PRMHandler)
 		mux.HandleFunc("GET /.well-known/oauth-authorization-server"+suffix, handlers.OAuthAuthServerMetadataHandler)
 		mux.HandleFunc("GET /.well-known/openid-configuration"+suffix, handlers.OpenIDConfigurationHandler)
 	}
-	handler := &oauth.Handler{DB: db, SecureCookies: secureCookies}
+	handler := &oauth.Handler{DB: db}
 	mux.HandleFunc("POST /register", handler.Register)
 	mux.HandleFunc("GET /oauth/authorize", handler.AuthorizeGET)
 	mux.HandleFunc("POST /oauth/authorize", handler.AuthorizePOST)

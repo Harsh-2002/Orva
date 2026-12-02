@@ -13,7 +13,6 @@ var SupportedEnvVars = []string{
 	"ORVA_HOST",
 	"ORVA_LOG_LEVEL",
 	"ORVA_PORT",
-	"ORVA_SECURE_COOKIES",
 	"ORVA_TRUSTED_PROXY",
 	"ORVA_WRITE_TIMEOUT_SEC",
 }
@@ -65,8 +64,7 @@ type LoggingConfig struct {
 }
 
 type SecurityConfig struct {
-	CORSOrigins   []string
-	SecureCookies bool
+	CORSOrigins []string
 	// TrustedProxy asserts that something in front of Orva sets
 	// X-Forwarded-For. Off by default: it decides the client identity every
 	// rate limiter buckets on (invoke, login, OAuth DCR), and trusting a
@@ -134,10 +132,6 @@ func applyEnvOverrides(cfg *Config) []string {
 	if v := os.Getenv("ORVA_LOG_LEVEL"); v != "" {
 		active = append(active, "ORVA_LOG_LEVEL")
 		cfg.Logging.Level = v
-	}
-	if v := os.Getenv("ORVA_SECURE_COOKIES"); v == "true" || v == "1" {
-		active = append(active, "ORVA_SECURE_COOKIES")
-		cfg.Security.SecureCookies = true
 	}
 	if v := os.Getenv("ORVA_TRUSTED_PROXY"); v == "true" || v == "1" {
 		active = append(active, "ORVA_TRUSTED_PROXY")

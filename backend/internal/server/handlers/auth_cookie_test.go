@@ -22,39 +22,28 @@ func sessionCookie(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-// The Secure flag used to come from ORVA_SECURE_COOKIES alone, so an operator
-// who put Orva behind Caddy or nginx and did not know about the env var shipped
-// a 7-day full-admin session cookie without it. The request already carries the
-// real scheme, so it decides.
-//
-// The homelab case is why this is not simply always true: on a plain http://
-// LAN address a Secure cookie is never sent back, and the dashboard cannot log
-// in at all.
 func TestSessionCookieSecureFollowsTheRequestScheme(t *testing.T) {
 	cases := []struct {
-		name     string
-		override bool
-		tls      bool
-		xfp      string
-		want     bool
+		name string
+		tls  bool
+		xfp  string
+		want bool
 	}{
-		{"plain http on a LAN", false, false, "", false},
-		{"direct TLS", false, true, "", true},
-		{"behind an https proxy", false, false, "https", true},
-		{"proxy header cased oddly", false, false, "HTTPS", true},
-		{"proxy reports http", false, false, "http", false},
+		{"plain http on a LAN", false, "", false},
+		{"direct TLS", true, "", true},
+		{"behind an https proxy", false, "https", true},
+		{"proxy header cased oddly", false, "HTTPS", true},
+		{"proxy reports http", false, "http", false},
 		// The header is a list once more than one proxy touches it. Without
 		// these the whole table passes against a whole-header compare, which
 		// is the thing this is here to pin.
-		{"chained proxies", false, false, "https, http", true},
-		{"chained, no space", false, false, "https,http", true},
-		{"chained from plaintext", false, false, "http, http", false},
-		{"env override on plain http", true, false, "", true},
-		{"override wins over an http proxy header", true, false, "http", true},
+		{"chained proxies", false, "https, http", true},
+		{"chained, no space", false, "https,http", true},
+		{"chained from plaintext", false, "http, http", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &AuthHandler{SecureCookies: tc.override}
+			h := &AuthHandler{}
 			r := httptest.NewRequest(http.MethodPost, "/auth/login", nil)
 			if tc.tls {
 				r.TLS = &tls.ConnectionState{}

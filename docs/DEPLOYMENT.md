@@ -122,8 +122,9 @@ becomes partially broken.
 Use HTTPS for remote dashboard setup, especially when an
 [API-first instance requires an admin API key](OPERATIONS.md#symptom-containers-wont-start-auth-flicker-redirected-to-onboarding).
 
-If your proxy forwards `X-Forwarded-Proto: https` (the nginx example below does), Orva sets the `Secure` flag on session cookies by itself. Set `ORVA_SECURE_COOKIES=true` only when it cannot see the real scheme so
-session cookies are only sent over HTTPS.
+Configure the proxy to forward the actual scheme (the nginx example below
+does). Orva uses `X-Forwarded-Proto: https` to mark session cookies `Secure`
+and to resolve the dashboard and OAuth origin.
 
 Caddy example:
 
@@ -378,8 +379,8 @@ Retry logic at the caller (or the SDK) handles it.
   proxy. Make sure that proxy is the one writing `X-Forwarded-For`: a config
   that sets only `X-Real-IP` and passes the client's `X-Forwarded-For` through
   untouched leaves the bucket client-chosen even with the flag on.
-- **`X-Forwarded-Proto`**: forward it (the nginx example above does) and Orva
-  marks session cookies `Secure` automatically, without `ORVA_SECURE_COOKIES`.
+- **`X-Forwarded-Proto`**: forward the original scheme so Orva marks HTTPS
+  session cookies `Secure`.
 - **HTTP/2**: helps with the dashboard's parallel API calls. SSE works
   over both HTTP/1.1 and HTTP/2.
 - **WebSockets**: not used by Orva. SSE-only.

@@ -104,8 +104,6 @@ Most installs can leave these at their defaults. See [Configuration](docs/CONFIG
 
 | Server variable | What it controls |
 | --- | --- |
-| `ORVA_SECURE_COOKIES` | Force secure cookies. Orva already does this when it detects HTTPS. |
-| `ORVA_PPROF_ADDR` | Optional Go profiling listener. Leave unset or bind to loopback. |
 | `ORVA_IMAGE` | Image reference reported in build info. The published container sets it. |
 | `ORVA_DISABLE_USERNS` | Set to `1` only for hosts that require nsjail's file-capability fallback. |
 | `ORVA_MANAGED_WITNESS_PATH` | Override the path to the private host witness. |
@@ -113,6 +111,7 @@ Most installs can leave these at their defaults. See [Configuration](docs/CONFIG
 | `ORVA_MANAGED_WORKLOAD_PARENT` | Override the delegated `orva.workers` cgroup path. |
 
 Set browser session lifetime in **Settings → Active sessions**. The default is seven days.
+For local Go profiling, use `orva serve --pprof-port 6060`.
 
 Installer settings are separate. The Linux installer accepts `ORVA_PORT`,
 `ORVA_DATA_DIR`, `ORVA_PREFIX`, `ORVA_COMPOSE_DIR`, and `ORVA_DOCKER_RUNTIME`

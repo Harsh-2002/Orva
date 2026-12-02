@@ -3,13 +3,43 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/servingmode"
 	"github.com/Harsh-2002/Orva/internal/ids"
 )
+
+func TestPprofListenerUsesLoopback(t *testing.T) {
+	profiler, err := startPprof(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = profiler.Close() })
+	host, _, err := net.SplitHostPort(profiler.Addr)
+	if err != nil || host != "127.0.0.1" {
+		t.Fatalf("profiling listener = %q, want IPv4 loopback", profiler.Addr)
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	for path, want := range map[string]int{
+		"/debug/pprof/":          http.StatusOK,
+		"/debug/pprof/goroutine": http.StatusOK,
+		"/api/v1/system/health":  http.StatusNotFound,
+	} {
+		resp, err := client.Get("http://" + profiler.Addr + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: status = %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+}
 
 func TestServeRefusesBeforeOpeningDatabase(t *testing.T) {
 	logger := slog.Default()
@@ -107,7 +137,6 @@ func TestServeRequiresOfflineEnrollmentForExistingData(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("ORVA_DATA_DIR", configured)
-			t.Setenv("ORVA_PPROF_ADDR", "")
 			if got := runServe(newServeCmd(), nil); got != exitConfig {
 				t.Fatalf("exit status = %d, want %d", got, exitConfig)
 			}

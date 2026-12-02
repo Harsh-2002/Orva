@@ -209,7 +209,7 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 			tools.ReplayExecution = managedReplayHandler(db, reg, manager, invoke, ops).Replay
 		}
 		mux.Handle("/mcp", mcp.NewHandler(tools))
-		mountOAuth(mux, db, ops.Security.SecureCookies)
+		mountOAuth(mux, db)
 		if chat != nil {
 			chat(mux, tools)
 		}

@@ -34,7 +34,7 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestSupportedEnvVars(t *testing.T) {
-	const expected = 8
+	const expected = 7
 	if len(SupportedEnvVars) != expected {
 		t.Errorf("SupportedEnvVars: want %d entries, got %d (%v)", expected, len(SupportedEnvVars), SupportedEnvVars)
 	}
@@ -44,7 +44,6 @@ func TestSupportedEnvVars(t *testing.T) {
 		"ORVA_HOST":              true,
 		"ORVA_LOG_LEVEL":         true,
 		"ORVA_PORT":              true,
-		"ORVA_SECURE_COOKIES":    true,
 		"ORVA_TRUSTED_PROXY":     true,
 		"ORVA_WRITE_TIMEOUT_SEC": true,
 	}
@@ -67,7 +66,6 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 		"ORVA_MANAGED_BACKUP_DIR",
 		"ORVA_MANAGED_WITNESS_PATH",
 		"ORVA_MANAGED_WORKLOAD_PARENT",
-		"ORVA_PPROF_ADDR",
 	)
 
 	for _, path := range []string{"../../../README.md", "../../../docs/CONFIG.md"} {
@@ -94,7 +92,6 @@ var validSample = map[string]string{
 	"ORVA_HOST":              "127.0.0.1",
 	"ORVA_LOG_LEVEL":         "debug",
 	"ORVA_PORT":              "7070",
-	"ORVA_SECURE_COOKIES":    "true",
 	"ORVA_TRUSTED_PROXY":     "true",
 	"ORVA_WRITE_TIMEOUT_SEC": "120",
 }
@@ -169,7 +166,6 @@ func TestLoadEnvOverrides(t *testing.T) {
 	t.Setenv("ORVA_PORT", "7070")
 	t.Setenv("ORVA_LOG_LEVEL", "debug")
 	t.Setenv("ORVA_WRITE_TIMEOUT_SEC", "120")
-	t.Setenv("ORVA_SECURE_COOKIES", "true")
 	t.Setenv("ORVA_SESSION_DAYS", "30")
 
 	cfg, err := Load()
@@ -186,14 +182,11 @@ func TestLoadEnvOverrides(t *testing.T) {
 	if cfg.Logging.Level != "debug" {
 		t.Errorf("log level: want debug, got %s", cfg.Logging.Level)
 	}
-	if !cfg.Security.SecureCookies {
-		t.Error("secure cookies: want true, got false")
-	}
 	if cfg.Security.SessionDays != 30 {
 		t.Errorf("session days: want 30, got %d", cfg.Security.SessionDays)
 	}
-	if len(cfg.ActiveEnvVars) != 5 {
-		t.Errorf("ActiveEnvVars: want 5 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
+	if len(cfg.ActiveEnvVars) != 4 {
+		t.Errorf("ActiveEnvVars: want 4 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
 	}
 }
 
@@ -276,21 +269,5 @@ func TestLoadIgnoresInvalidNumericEnv(t *testing.T) {
 		case "ORVA_PORT", "ORVA_WRITE_TIMEOUT_SEC", "ORVA_SESSION_DAYS":
 			t.Errorf("invalid env var leaked into ActiveEnvVars: %s", v)
 		}
-	}
-}
-
-func TestSecureCookiesAcceptsTrueAnd1(t *testing.T) {
-	for _, v := range []string{"true", "1"} {
-		t.Run(v, func(t *testing.T) {
-			clearOrvaEnv(t)
-			t.Setenv("ORVA_SECURE_COOKIES", v)
-			cfg, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !cfg.Security.SecureCookies {
-				t.Errorf("ORVA_SECURE_COOKIES=%q: want true, got false", v)
-			}
-		})
 	}
 }

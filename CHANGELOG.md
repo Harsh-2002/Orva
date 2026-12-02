@@ -16,6 +16,12 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Remove `ORVA_PPROF_ADDR`; use `orva serve --pprof-port 6060` for local
+  profiling. The listener binds only to `127.0.0.1`.
+- Remove `ORVA_SECURE_COOKIES`. Before upgrading an HTTPS deployment, verify
+  that its proxy forwards `X-Forwarded-Proto: https` so Orva keeps marking
+  browser session cookies `Secure`.
+
 - Browser session lifetime is stored in **Settings → Active sessions**.
   Keep `ORVA_SESSION_DAYS` for the first startup after upgrading, then verify
   the imported value in Settings and remove it from the service definition.

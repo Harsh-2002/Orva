@@ -2,14 +2,68 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/config"
 )
+
+func TestManagedLoginCookieThroughHTTPSProxyAndHTTP(t *testing.T) {
+	for _, https := range []bool{false, true} {
+		name := "plain HTTP"
+		if https {
+			name = "HTTPS reverse proxy"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newManagedOpsFixture(t)
+			_, err := f.db.CreateUser("proxy-fixture", "test-password")
+			managedMust(t, err)
+			jar, err := cookiejar.New(nil)
+			managedMust(t, err)
+			mux := http.NewServeMux()
+			mountManagedWebAuth(mux, f.db, &managedRouteDeps{})
+			backend := httptest.NewServer(mux)
+			defer backend.Close()
+			origin, client := backend.URL, backend.Client()
+			if https {
+				target, err := url.Parse(backend.URL)
+				managedMust(t, err)
+				proxy := httptest.NewTLSServer(&httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
+					req.SetURL(target)
+					req.Out.Host = req.In.Host
+					req.SetXForwarded()
+				}})
+				defer proxy.Close()
+				origin, client = proxy.URL, proxy.Client()
+			}
+			client.Jar = jar
+			resp, err := client.Post(origin+"/api/v1/auth/login", "application/json",
+				strings.NewReader(`{"username":"proxy-fixture","password":"test-password"}`))
+			managedMust(t, err)
+			_ = resp.Body.Close()
+			cookies := resp.Cookies()
+			if resp.StatusCode != http.StatusOK || len(cookies) != 1 || cookies[0].Secure != https ||
+				!cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
+				t.Fatalf("login did not return the expected session cookie attributes (status %d)", resp.StatusCode)
+			}
+			resp, err = client.Get(origin + "/api/v1/auth/me")
+			managedMust(t, err)
+			defer resp.Body.Close()
+			_, err = io.Copy(io.Discard, resp.Body)
+			managedMust(t, err)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("session cookie did not authenticate: status %d", resp.StatusCode)
+			}
+		})
+	}
+}
 
 func TestManagedSessionLifetime(t *testing.T) {
 	f := newManagedOpsFixture(t)

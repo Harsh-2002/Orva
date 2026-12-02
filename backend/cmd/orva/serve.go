@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
-	_ "net/http/pprof"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -16,18 +18,26 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func maybeStartPprof() {
-	addr := os.Getenv("ORVA_PPROF_ADDR")
-	if addr == "" {
-		return
+func startPprof(port int) (*http.Server, error) {
+	ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return nil, fmt.Errorf("listen for pprof: %w", err)
 	}
-	slog.Warn("pprof debug listener enabled — bind to loopback only, never expose publicly", "addr", addr)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
+	mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("POST /debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+	srv := &http.Server{Addr: ln.Addr().String(), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	slog.Info("pprof listening on loopback", "addr", srv.Addr)
 	go func() {
-		srv := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second}
-		if err := srv.ListenAndServe(); err != nil {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			slog.Warn("pprof listener stopped", "error", err)
 		}
 	}()
+	return srv, nil
 }
 
 func newServeCmd() *cobra.Command {
@@ -42,12 +52,18 @@ func newServeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().Int("port", 0, "listen port (overrides ORVA_PORT)")
+	cmd.Flags().Int("pprof-port", 0, "optional Go profiling port on 127.0.0.1 (0 disables profiling)")
 	return cmd
 }
 
 const exitConfig = 78
 
 func runServe(cmd *cobra.Command, _ []string) int {
+	pprofPort, _ := cmd.Flags().GetInt("pprof-port")
+	if pprofPort < 0 || pprofPort > 65535 {
+		fmt.Fprintln(cmd.ErrOrStderr(), "--pprof-port must be between 0 and 65535")
+		return exitConfig
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
@@ -67,7 +83,7 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	cfg.Sandbox.RootfsDir = filepath.Join(cfg.Data.Dir, "rootfs")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return managedExit(runServeManaged(ctx, cfg))
+	return managedExit(runServeManaged(ctx, cfg, pprofPort))
 }
 
 func setupLogger(cfg config.LoggingConfig) {
