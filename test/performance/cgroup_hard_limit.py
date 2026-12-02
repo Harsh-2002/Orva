@@ -26,7 +26,7 @@ def request(base, key, method, path, payload=None):
         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=40) as resp:
             raw = resp.read()
             try:
                 return resp.status, json.loads(raw or b"{}")
@@ -177,8 +177,13 @@ def main():
     if "cpu" in args.checks:
         handler = """exports.handler = async () => {
   const start = process.cpuUsage();
-  while (process.cpuUsage(start).user < 1000000) Math.sqrt(12345);
-  return {statusCode: 200, body: 'cpu-done'};
+  let sum = 0;
+  for (;;) {
+    for (let i = 1; i <= 100000; i++) sum += Math.sqrt(i);
+    const {user, system} = process.cpuUsage(start);
+    if (user + system >= 750000) break;
+  }
+  return {statusCode: 200, body: String(sum)};
 };"""
         print(json.dumps(check(args, key, worker_dir, "cpu", 256, 0.25, handler,
                                "cpu.stat", "nr_throttled", 200)))

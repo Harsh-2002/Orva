@@ -121,6 +121,11 @@ def qualify(args, cli):
             suite = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("run.py")), "--url", instance.base_url,
                  "--control-plane-url", instance.control_plane_url()], env=env, timeout=2700)
+            if suite.returncode:
+                logs = run("docker", "logs", "--tail", "2000", project, timeout=15)
+                for line in (logs.stdout + logs.stderr).splitlines():
+                    if '"msg":"pool worker spawn failed"' in line:
+                        print(line, flush=True)
             c = OrvaClient(instance.base_url, key)
             fixtures = restart_fixtures(c)
             check_invocations(c, fixtures)
