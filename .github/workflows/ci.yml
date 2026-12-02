@@ -30,6 +30,7 @@ on:
           - cli
           - install
           - artifacts
+          - desktop
           - all
       tag:
         description: "release tag for artifact suites (defaults to latest)"
@@ -56,6 +57,52 @@ env:
   NSJAIL_REF: 5ebcc30bef4af60d6e28f012dd8bf7b99b8b0acf
 
 jobs:
+  desktop:
+    name: Docker Desktop server (${{ matrix.platform }})
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'desktop' && github.ref == 'refs/heads/main'
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS/arm64
+            runner: orva-desktop-macos
+            cli: orva-desktop-cli
+          - platform: Windows/x64
+            runner: orva-desktop-windows
+            cli: orva-desktop-cli.exe
+    runs-on:
+      group: orva-desktop
+      labels: ["${{ matrix.runner }}"]
+    env:
+      DOCKER_CONTEXT: desktop-linux
+      PYTHONUTF8: "1"
+      DESKTOP_IMAGE: orva:desktop-${{ github.run_id }}-${{ github.run_attempt }}
+      DESKTOP_CLI: ${{ matrix.cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Build candidate and qualify server
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -o pipefail
+          trap 'docker image rm "$DESKTOP_IMAGE" >/dev/null 2>&1 || true; rm -f -- "$DESKTOP_CLI"' EXIT
+          go build -o "$DESKTOP_CLI" ./cli/cmd/orva
+          # Use committed bytes so Windows checkout line endings don't reach Linux.
+          git archive --format=tar "$GITHUB_SHA" |
+            docker build --build-arg VERSION=desktop-qualification --build-arg COMMIT="$GITHUB_SHA" -t "$DESKTOP_IMAGE" -
+          python test/e2e/desktop.py --image "$DESKTOP_IMAGE" --cli "$DESKTOP_CLI"
+
   # Path routing keeps expensive jobs scoped to the files they cover.
   # `code` reproduces the old ci.yml trigger-level paths-ignore (skip the
   # fast lint/go/ui/docker jobs for docs-only changes) now that a single

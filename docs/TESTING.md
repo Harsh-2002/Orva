@@ -59,8 +59,10 @@ For cgroup enforcement, run `python3 test/performance/cgroup_hard_limit.py --scr
 --endpoint http://127.0.0.1:8443 --key-file /var/lib/orva/.admin-key
 --worker-cgroup /sys/fs/cgroup/<service-group>/orva.workers` **only in a
 disposable delegated Linux VM or container**. It deploys and deletes its own
-Node/Python functions: a Node allocation must OOM-kill a worker; a CPU-bound
-Node handler must increment its own jailed child's `cpu.stat:nr_throttled`;
+Node/Python functions: a Node allocation must either OOM-kill a worker or
+increment `memory.events:max` in a jailed child with the exact configured
+resident-memory cap. The latter can happen when the engine has swap available.
+A CPU-bound Node handler must increment its own jailed child's `cpu.stat:nr_throttled`;
 and Python clone attempts must increment that child's `pids.events:max`.
 The Python PID probe includes x86_64 and aarch64 Linux syscall numbers, but
 the aarch64 path has not been executed locally. HTTP failure alone is
@@ -272,20 +274,63 @@ cd test/e2e && python3 run.py --rebuild
 On 2026-09-23, `ORVA_REQUIRE_SANDBOX=1 python3 test/e2e/run.py --rebuild`
 passed all 29 modules against a freshly built isolated Docker image, with no
 failures or skips. This includes real sandboxed Node/Python deploy/invoke.
+
 The run writes a local, gitignored `test/e2e/CHECKLIST.md`; CI publishes its
 copy in the job summary. For an already-provisioned scratch instance, use `--url` instead:
 
 ```bash
-cd test/e2e && python3 run.py --url $BASE --api-key "$KEY"
+cd test/e2e && python3 run.py --url "$BASE"
 ```
 
-For an external instance inside a VM, set `MOCK_HOST` to the host address
-reachable from the guest; the test runner uses `127.0.0.1` only when it is not
-set. Without this, the AI test mock's loopback URL points back into the guest
-and its provider calls fail even though the Orva server is healthy.
+Set `ORVA_API_KEY` to the scratch instance's key and `MOCK_HOST` to an address
+the instance's Linux environment can reach. The checklist describes one run,
+not a repository baseline or a coverage inventory.
 
-That is also how CI runs it. The checklist describes one run, not a repository
-baseline or a coverage inventory.
+### Qualify a desktop Docker engine
+
+From a disposable checkout, select the local Linux-container engine with
+`DOCKER_CONTEXT`. Build the Orva image and native slim CLI from the same
+revision. For example, in Bash (including Git Bash on Windows):
+
+```bash
+git archive --format=tar HEAD |
+  docker build --build-arg VERSION=desktop-qualification \
+    --build-arg COMMIT="$(git rev-parse HEAD)" -t orva:desktop-test -
+CGO_ENABLED=0 go build -o ./orva-desktop-cli ./cli/cmd/orva
+python test/e2e/desktop.py --image orva:desktop-test --cli ./orva-desktop-cli
+```
+
+On Windows, add `.exe` to the CLI filename in both commands and set
+`PYTHONUTF8=1`. The launcher
+uses the checked-in Compose sandbox settings, unique volumes and a loopback
+port. It runs the complete API/CLI suite with sandbox skips treated as
+failures, checks installed Node and Python functions across a restart, and
+runs the kernel counter probes from the Linux engine. The mock AI provider
+must be reachable from the engine (normally `host.docker.internal` on
+desktop); use `--mock-host` and `--mock-port` if needed. Run on a dedicated test
+machine or restrict the mock listener's port to the engine in the host firewall.
+
+The manual **desktop** suite in `Orva Verification` runs on dedicated
+self-hosted runners labeled `orva-desktop-macos` (Apple Silicon) and
+`orva-desktop-windows` (x64) in the `orva-desktop` runner group. Use isolated
+test machines. Before registering them, restrict the group to
+`.github/workflows/ci.yml@refs/heads/main`, or run the launcher from an
+isolated private verification repository. Docker Desktop must already be running under
+the runner account, with the `desktop-linux` Docker context and the Windows
+WSL2 Linux-container backend. Docker Desktop configurations that forbid host
+PID sharing (such as Enhanced Container Isolation) cannot run the stock
+Compose setup. Use separate manual launcher runs for OrbStack and Kiri.
+Record the Orva commit, engine and Compose versions, OS, virtualization
+backend, architecture, and both the API/CLI checklist and kernel probe
+results for each run. Qualify Docker Desktop on Apple Silicon and Windows
+11/WSL2 first, then OrbStack on macOS and Kiri on each supported desktop OS.
+Linux Docker results do not qualify desktop engines.
+
+Linux baseline (2026-12-02): Orva `f5aeb3d5`, Debian 13 amd64, Docker
+29.9.3, Compose 5.7.0, kernel 7.2.11. The launcher passed all 35 modules
+(1,227 checks, zero skips), Node and Python restart invocations, and all
+three cgroup probes. Earlier runs intermittently returned `IAM_DENIED`
+during Python recursive SDK invocation; the cause is unconfirmed.
 
 ### 1.3 What "verified" cannot mean
 

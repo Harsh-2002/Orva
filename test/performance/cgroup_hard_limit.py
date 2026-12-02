@@ -45,13 +45,12 @@ def counter(path, name):
 
 
 def probe_counter(worker_dir, kind, stat_file, stat_name):
-    if kind == "memory":
-        # memory.events is hierarchical, so it survives an OOM-killed leaf.
-        return counter(worker_dir / stat_file, stat_name)
     total = 0
-    for child in worker_dir.glob("NSJAIL.*"):
+    for child in worker_dir.rglob("NSJAIL.*"):
         try:
             if not (child / "cgroup.procs").read_text().strip():
+                continue
+            if kind == "memory" and (child / "memory.max").read_text().strip() != str(120 << 20):
                 continue
             if kind == "cpu" and (child / "cpu.max").read_text().split()[0] != "250000":
                 continue
@@ -70,8 +69,6 @@ def check(args, key, worker_dir, kind, memory_mb, cpus, handler, stat_file,
     entrypoint = "handler.py" if runtime == "python" else "handler.js"
     code, created = request(args.endpoint, key, "POST", "/api/v1/functions", {
         "name": name, "runtime": runtime, "entrypoint": entrypoint,
-        "timeout_ms": 30000, "memory_mb": memory_mb, "cpus": cpus,
-        "network_mode": "none", "auth_mode": "none",
     })
     if code not in (200, 201) or not created.get("id"):
         raise RuntimeError(f"{kind}: create failed: HTTP {code} {created}")
@@ -81,23 +78,60 @@ def check(args, key, worker_dir, kind, memory_mb, cpus, handler, stat_file,
                                  {"code": handler, "filename": entrypoint})
         if code not in (200, 202):
             raise RuntimeError(f"{kind}: deploy failed: HTTP {code} {deployed}")
+        deployment_id = deployed.get("deployment_id")
+        if not deployment_id:
+            raise RuntimeError(f"{kind}: deploy did not return a deployment ID")
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            code, function = request(args.endpoint, key, "GET", f"/api/v1/functions/{fid}")
-            if code == 200 and function.get("status") in ("active", "error"):
+            code, build = request(args.endpoint, key, "GET", f"/api/v1/deployments/{deployment_id}")
+            if code == 200 and build.get("status") == "succeeded":
                 break
+            if code == 200 and build.get("status") == "failed":
+                raise RuntimeError(f"{kind}: build failed: {build.get('error_message')}")
             time.sleep(0.5)
-        if code != 200 or function.get("status") != "active":
-            raise RuntimeError(f"{kind}: function not active: {function}")
+        else:
+            raise RuntimeError(f"{kind}: build timed out")
+        code, installed = request(args.endpoint, key, "POST", f"/api/v1/deployments/{deployment_id}/install")
+        if code != 200:
+            raise RuntimeError(f"{kind}: install failed: HTTP {code} {installed}")
+
+        base = f"/api/v1/functions/{fid}"
+        _, function = request(args.endpoint, key, "GET", base)
+        config = base + "/configuration"
+        _, state = request(args.endpoint, key, "GET", config)
+        settings = {field: function[field] for field in (
+            "sdk", "max_concurrency", "concurrency_policy", "rate_limit_per_min",
+        )}
+        settings.update(timeout_ms=30000, memory_mb=memory_mb, cpus=cpus, network_mode="none", auth_mode="none")
+        code, result = request(args.endpoint, key, "PUT", config + "/settings", {
+            "expected": state["expected"], "current_artifact": state["current_artifact"],
+            "settings": settings, "environment": {},
+        })
+        if code != 200:
+            raise RuntimeError(f"{kind}: configure failed: HTTP {code} {result}")
+        _, state = request(args.endpoint, key, "GET", config)
+        code, result = request(args.endpoint, key, "POST", config + "/install", {"expected": state["expected"]})
+        if code != 200:
+            raise RuntimeError(f"{kind}: install configuration failed: HTTP {code} {result}")
 
         before = probe_counter(worker_dir, kind, stat_file, stat_name)
+        # The parent retains hierarchical OOM events after the jailed leaf exits.
+        if kind == "memory":
+            oom_before = counter(worker_dir / "memory.events", "oom_kill")
         code, response = request(args.endpoint, key, "POST", f"/fn/{fid}", {})
+        if kind == "memory" and code == 502:
+            stat_name = "oom_kill"
+            before = oom_before
+            read_counter = lambda: counter(worker_dir / "memory.events", "oom_kill")
+        else:
+            read_counter = lambda: probe_counter(worker_dir, kind, stat_file, stat_name)
         deadline = time.monotonic() + 5
-        after = probe_counter(worker_dir, kind, stat_file, stat_name)
+        after = read_counter()
         while after == before and time.monotonic() < deadline:
             time.sleep(0.05)
-            after = probe_counter(worker_dir, kind, stat_file, stat_name)
-        if code != expected_status or after <= before:
+            after = read_counter()
+        resident_cap_hit = kind == "memory" and code == 200 and response == 512
+        if (code != expected_status and not resident_cap_hit) or after <= before:
             raise RuntimeError(f"{kind}: hard cap not proved: HTTP {code}, "
                                f"{stat_name} {before}->{after}, body={response}")
         if kind == "pids" and int(response.get("failed", 0)) < 1:
@@ -139,7 +173,7 @@ def main():
   return {statusCode: 200, body: String(held.length)};
 };"""
         print(json.dumps(check(args, key, worker_dir, "memory", 80, 1, handler,
-                               "memory.events", "oom_kill", 502)))
+                               "memory.events", "max", 502)))
     if "cpu" in args.checks:
         handler = """exports.handler = async () => {
   const start = process.cpuUsage();

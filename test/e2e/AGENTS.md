@@ -53,6 +53,10 @@ MOCK_HOST=<guest-reachable-host-ip> python3 run.py --url http://127.0.0.1:<forwa
 | `tests/test_*.py` | One module per domain. Auto-discovered by `run.py`. |
 | `CHECKLIST.md` | Local, gitignored result record — regenerated every run; CI publishes it in the job summary. |
 
+`desktop.py` runs the same suite against a disposable Compose project on a
+selected local Linux-container engine, then checks function restart and
+kernel resource limits. See `docs/TESTING.md` for desktop runner prerequisites.
+
 ### How the isolated environment works (`env.py`)
 `docker build -t orva:e2e .` → `docker run` with `--cap-add SYS_ADMIN` (no
 `NET_ADMIN` — nsjail makes the TAP device inside its own user namespace),

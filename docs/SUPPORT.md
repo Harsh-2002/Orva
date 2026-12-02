@@ -37,11 +37,9 @@ an issue.
 
 ## Kernel feature requirements
 
-The installer verifies the sandbox path as the `orva` service user before it
-starts the daemon. A failed user-namespace probe automatically tries nsjail's
-file-capability fallback; a host where neither works aborts installation. The
-cgroup and TUN checks remain warnings because they affect resource enforcement
-or egress only:
+The native installer verifies the sandbox path as the `orva` service user
+before it starts the daemon. A failed user-namespace probe automatically tries
+nsjail's file-capability fallback; a host where neither works aborts installation.
 
 - `kernel.unprivileged_userns_clone = 1` — preferred for nsjail's
   per-function user namespaces. On bare-metal hosts that disable or restrict
@@ -49,10 +47,8 @@ or egress only:
   applies and proves a narrow file-capability fallback (`ORVA_DISABLE_USERNS=1`)
   only when needed; the runtime
   still uses mount, PID, network, IPC, UTS, chroot, and seccomp isolation.
-- cgroup v2 with delegated controllers — required for hard per-function memory
-  / CPU / pid limits. Without delegation, functions still run with `rlimit`
-  address-space protection and a persistent health/dashboard warning; do not
-  treat it as equivalent to the configured hard memory budget.
+- cgroup v2 with delegated CPU, memory, and PID controllers — required for
+  managed serving. The server refuses startup without a usable delegation.
 - `/dev/net/tun` (the `tun` kernel module) — required by nsjail's
   `--user_net`, i.e. by every function with `network_mode: egress`, and
   therefore by the egress policy that filters those functions. Without the
@@ -78,11 +74,13 @@ Full reproduction + alternatives: [`docs/GVISOR.md`](GVISOR.md).
 ## Architecture support
 
 - **amd64** — first-class. Released binaries built for amd64.
-- **arm64** — first-class. Released binaries built for arm64. Works on
-  Raspberry Pi 4/5 (with a 64-bit OS) and on Apple Silicon via Docker
-  Desktop.
+- **arm64** — first-class on Linux. Released binaries built for arm64,
+  including 64-bit Raspberry Pi 4/5 installations.
 
 32-bit architectures are not supported.
+
+Desktop Docker engines on macOS and Windows are not qualified for running
+the server yet. See [desktop engine qualification](TESTING.md#qualify-a-desktop-docker-engine).
 
 ## Standalone CLI matrix (different from the server)
 

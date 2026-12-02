@@ -9,6 +9,7 @@ import datetime
 import ipaddress
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -255,11 +256,21 @@ def network_case(c, functions, url, suffix, saved_rules):
     # No operator credential goes to an unverified URL. A unique owned public
     # fixture proves both endpoint identity and liveness before any block claim.
     fn = functions['node', 'egress']
-    request = urllib.request.Request(base + '/fn/' + fn['id'], method='POST',
-        data=json.dumps({'op': 'echo', 'value': suffix}).encode(),
-        headers={'Content-Type': 'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=15) as response:
-        identity = json.load(response)
+    endpoint = base + '/fn/' + fn['id']
+    payload = json.dumps({'op': 'echo', 'value': suffix})
+    if os.environ.get('ORVA_E2E_DESKTOP'):
+        # Desktop clients cannot necessarily route to the engine's bridge.
+        result = subprocess.run(
+            ['docker', 'exec', '-i', os.environ['ORVA_E2E_CONTAINER'], 'curl', '-fsS',
+             '--noproxy', '*', '--max-time', '15', '-H', 'Content-Type: application/json',
+             '--data-binary', '@-', endpoint],
+            input=payload, text=True, capture_output=True, check=True, timeout=20)
+        identity = json.loads(result.stdout)
+    else:
+        request = urllib.request.Request(endpoint, method='POST', data=payload.encode(),
+            headers={'Content-Type': 'application/json'})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=15) as response:
+            identity = json.load(response)
     if identity.get('function_id') != fn['id'] or identity.get('value') != suffix:
         raise AssertionError('control-plane URL did not reach this disposable instance')
     check('numeric private endpoint is live and belongs to this exact test instance', True)
