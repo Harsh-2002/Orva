@@ -293,7 +293,7 @@ From a disposable checkout, select the local Linux-container engine with
 revision. For example, in Bash (including Git Bash on Windows):
 
 ```bash
-git archive --format=tar HEAD |
+git -c core.autocrlf=false archive --format=tar HEAD |
   docker build --build-arg VERSION=desktop-qualification \
     --build-arg COMMIT="$(git rev-parse HEAD)" -t orva:desktop-test -
 CGO_ENABLED=0 go build -o ./orva-desktop-cli ./cli/cmd/orva
