@@ -17,6 +17,9 @@ If `serve` reports `ORVA_CORS_ORIGINS`, replace the list with one `--cors-origin
 flag per origin and remove the variable. See [origin policy
 migration](DEPLOYMENT.md#reverse-proxy-considerations).
 
+If it reports `ORVA_LOG_LEVEL` or `ORVA_TRUSTED_PROXY`, move the setting to
+`--log-level` or `--trusted-proxy` and remove the old variable from the service.
+
 Read the startup log before retrying. The daemon and recovery coordinator
 take the same exclusive lock in the outer data directory. Startup and offline
 relocation require a service-owned outer

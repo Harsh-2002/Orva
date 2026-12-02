@@ -67,7 +67,7 @@ func IsHTTPS(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(proto), "https")
 }
 
-// TrustProxyHeaders is set once at startup from ORVA_TRUSTED_PROXY. Off by
+// TrustProxyHeaders is set once at startup by --trusted-proxy. Off by
 // default: X-Forwarded-For is client-settable, so trusting it unconditionally
 // hands every rate limiter a bucket key the caller picks per request.
 var TrustProxyHeaders bool
@@ -101,7 +101,7 @@ func ClientIP(r *http.Request) string {
 	} else if xff != "" || xri != "" {
 		untrustedProxyHeaderOnce.Do(func() {
 			slog.Warn("ignoring proxy forwarding headers; rate limits are keyed on the peer address and all proxied clients share one bucket",
-				"hint", "set ORVA_TRUSTED_PROXY=true only if a proxy you control rewrites X-Forwarded-For",
+				"hint", "use serve --trusted-proxy only if a proxy you control rewrites X-Forwarded-For",
 				"peer", r.RemoteAddr)
 		})
 	}

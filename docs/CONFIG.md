@@ -19,8 +19,6 @@ names that stopped doing anything are deleted rather than deprecated.
 | `ORVA_HOST` | `0.0.0.0` | HTTP bind address. An explicit `serve --host` takes precedence. |
 | `ORVA_PORT` | `8443` | HTTP listen port. An explicit `serve --port` takes precedence. |
 | `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
-| `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
-| `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
 
 ### Advanced settings
 
@@ -38,7 +36,14 @@ names that stopped doing anything are deleted rather than deprecated.
 
 Managed serving uses the recorded sealed runtime generation or seals an installed
 trusted rootfs before listening. At least one language must have a generation.
-Managed serving honors `ORVA_TRUSTED_PROXY` when identifying clients.
+
+These are host inputs shared by multiple entry points. The installer,
+`serve`, and offline commands need the same data directory. Build and worker
+launches use the namespace mode that the installer verified for the host.
+Setup, serving, and recovery need consistent witness placement and backup
+exclusions. A manually delegated launcher such as OpenRC supplies the worker
+cgroup when it starts the daemon inside its leaf. The standard installers
+provide these paths and choose the namespace mode automatically.
 
 ---
 
@@ -88,6 +93,22 @@ then default. An invalid effective setting refuses startup. At install time,
 the Linux installer's `--port` (or `ORVA_PORT`) sets the native service's
 default listen port or the published host port for Docker. See
 [deployment](DEPLOYMENT.md#bare-metal) for native service overrides.
+
+## Startup logging and proxy trust
+
+`orva serve --log-level` accepts `debug`, `info` (default), `warn`, or `error`.
+It applies before Orva opens the instance database.
+
+`orva serve --trusted-proxy` is off by default. Enable it only when the
+listener is reachable exclusively through a proxy you control. It uses the
+rightmost `X-Forwarded-For` address, or `X-Real-IP` as a fallback, for the
+invoke, sign-in, and OAuth registration rate limits. See
+[reverse proxy configuration](DEPLOYMENT.md#reverse-proxy-considerations).
+The flag does not control HTTPS detection.
+
+Both settings are startup flags; restores leave them in the destination
+service command. Migrate `ORVA_LOG_LEVEL` and `ORVA_TRUSTED_PROXY` to the
+matching flags. A leftover variable without its explicit flag refuses startup.
 
 ## Browser origins
 
