@@ -241,7 +241,8 @@
           storage-key="docs.invoke"
         />
         <p class="doc-prose">
-          For buffered invocations, the write deadline starts when the response is ready.
+          For buffered invocations, execution replay, and inbound webhook execution
+          responses, the write deadline starts when the response is ready.
           Worker startup and function execution have their own limits.
         </p>
       </div>

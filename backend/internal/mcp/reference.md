@@ -331,8 +331,9 @@ print(r.json())
 > collision-checks against other functions before saving).
 > Reserved prefixes: `/api/` `/auth/` `/fn/` `/mcp/` `/web/` `/webhook/` `/_orva/`.
 
-For buffered HTTP invocations, Orva starts the write deadline when the
-response is ready. Worker startup and function execution have separate limits.
+For buffered HTTP invocations, execution replay, and inbound webhook execution
+responses, Orva starts the write deadline when the response is ready. Worker
+startup and function execution have separate limits.
 
 ### Saved request fixtures (managed)
 

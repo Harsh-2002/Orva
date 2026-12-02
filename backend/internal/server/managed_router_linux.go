@@ -144,7 +144,8 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 			dispatch = mountManagedCustomRoutes(mux, triggers, authenticate, invoke)
 			// Published, attested inbound triggers only; never the legacy row lookup.
 			mux.Handle("/webhook/", &handlers.InboundTriggerHandler{DB: db, Registry: reg, Pool: manager,
-				Metrics: invoke.Metrics, SDKAuth: invoke.Proxy.SDKAuth, Managed: true})
+				Metrics: invoke.Metrics, SDKAuth: invoke.Proxy.SDKAuth, Managed: true,
+				BufferedWriteTimeout: invoke.Proxy.Config.BufferedWriteTimeout})
 		}
 		mountManagedWebAuth(mux, db, ops)
 		mux.Handle("GET /web/", uiHandler())
@@ -334,7 +335,8 @@ func managedReplayHandler(db *database.Database, reg *registry.Registry, manager
 	invoke *handlers.InvokeHandler, ops *managedRouteDeps,
 ) *handlers.ReplayHandler {
 	replay := &handlers.ReplayHandler{DB: db, Registry: reg, Pool: manager, Metrics: invoke.Metrics,
-		SDKAuth: invoke.Proxy.SDKAuth, Managed: true}
+		SDKAuth: invoke.Proxy.SDKAuth, Managed: true,
+		BufferedWriteTimeout: invoke.Proxy.Config.BufferedWriteTimeout}
 	if ops.Hub != nil {
 		replay.PublishEvent = ops.Hub.Publish
 	}

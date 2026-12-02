@@ -188,11 +188,12 @@ func (r *Router) setupRoutes() {
 	// current code. Records a fresh execution row with replay_of pointing
 	// at the original; chains of replays are allowed.
 	replayHandler := &handlers.ReplayHandler{
-		DB:       r.db,
-		Registry: r.registry,
-		Pool:     r.poolMgr,
-		Metrics:  r.metrics,
-		SDKAuth:  r.sdkAuth,
+		BufferedWriteTimeout: r.proxy.Config.BufferedWriteTimeout,
+		DB:                   r.db,
+		Registry:             r.registry,
+		Pool:                 r.poolMgr,
+		Metrics:              r.metrics,
+		SDKAuth:              r.sdkAuth,
 	}
 	if r.eventHub != nil {
 		replayHandler.PublishEvent = r.eventHub.Publish
@@ -293,6 +294,7 @@ func (r *Router) setupRoutes() {
 	// the request body itself.
 	inboundTrigger := &handlers.InboundTriggerHandler{
 		DB: r.db, Registry: r.registry, Pool: r.poolMgr, Metrics: r.metrics, SDKAuth: r.sdkAuth,
+		BufferedWriteTimeout: r.proxy.Config.BufferedWriteTimeout,
 	}
 	if r.eventHub != nil {
 		inboundTrigger.PublishEvent = r.eventHub.Publish

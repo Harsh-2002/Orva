@@ -14,8 +14,9 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
-- Buffered HTTP function invocations get a fresh write deadline when the
-  response is ready. Cold starts and execution no longer consume that budget.
+- Buffered HTTP function invocations, execution replay, and inbound webhooks
+  get a fresh write deadline when the execution response is ready. Cold
+  starts and execution no longer consume that budget.
 
 ### Upgrade notes
 

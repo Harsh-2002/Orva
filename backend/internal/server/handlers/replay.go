@@ -30,11 +30,12 @@ import (
 // table records a brand-new execution row whose replay_of column points
 // at the original — chaining replays is allowed (replay of a replay).
 type ReplayHandler struct {
-	DB       *database.Database
-	Registry *registry.Registry
-	Pool     *pool.Manager
-	Metrics  *metrics.Metrics
-	SDKAuth  *sdkauth.Authenticator
+	DB                   *database.Database
+	Registry             *registry.Registry
+	Pool                 *pool.Manager
+	Metrics              *metrics.Metrics
+	SDKAuth              *sdkauth.Authenticator
+	BufferedWriteTimeout time.Duration
 
 	// Managed requires the pool to be a managed Manager and re-checks, on the
 	// acquired worker, that the Factory serving it is the current function
@@ -175,6 +176,7 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
+	w = respond.BufferWriteDeadline(w, h.BufferedWriteTimeout)
 	acq, err := h.Pool.Acquire(r.Context(), fn.ID)
 	if err != nil {
 		// Use the shared taxonomy rather than flattening everything to a
