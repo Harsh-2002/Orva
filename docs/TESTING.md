@@ -768,7 +768,7 @@ on disk, the UI, the CLI as a shipped binary, or arm64.
 ### 3.2 The Python E2E suite — the source of truth
 
 For the public invocation write-deadline regression, start a disposable
-loopback instance with `ORVA_WRITE_TIMEOUT_SEC=1` and a working Node sandbox.
+loopback instance with `orva serve --write-timeout=1s` and a working Node sandbox.
 Set `ORVA_URL` and `ORVA_API_KEY` for that instance and run
 `ORVA_WRITE_DEADLINE_TEST=disposable python3 test/e2e/write_deadline.py`.
 The probe deploys and removes its own function and checks cold startup, the

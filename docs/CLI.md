@@ -1134,6 +1134,10 @@ them. The slim build is just smaller.
 `orva serve --pprof-port 6060` enables a separate Go diagnostics listener at
 `127.0.0.1:6060`. Omit the flag or pass `0` to leave it off.
 
+`orva serve --write-timeout 90s` changes the HTTP write timeout. The default
+is `60s`; use a positive duration with a unit, such as `90s` or `2m`.
+This does not change a function's execution timeout.
+
 ---
 
 ## Code signing — current status and plan

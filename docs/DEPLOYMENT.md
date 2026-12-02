@@ -273,6 +273,11 @@ See [the NSTUN partial-write RCA](NSTUN_PARTIAL_WRITE.md) for verification and r
 
 ### Docker
 
+The repository Compose file preserves its 90-second HTTP write timeout with
+`command: ["/usr/local/bin/orva", "serve", "--write-timeout=90s"]`. Use this
+command override with an image that supports the flag. An image started
+without the flag uses the server default of 60 seconds.
+
 ```bash
 # With the shipped compose (recommended — it carries all the sandbox flags):
 docker compose pull && docker compose up -d
@@ -337,6 +342,12 @@ OpenRC must mount unified cgroup v2 with CPU, memory and PID controllers
 available to `openrc.orva`. The installer delegates a child budget there,
 keeps the supervisor in a separate leaf, and uses `setpriv` to drop the
 daemon to the service account before Orva starts.
+
+To preserve a custom HTTP write timeout on upgrade, add `--write-timeout` to
+the server invocation. For systemd, use a drop-in that clears `ExecStart=`
+and restates the existing command with the flag appended. On OpenRC, set
+`orva_write_timeout=90s` (or your configured duration) in `/etc/conf.d/orva`;
+the installed service passes it as `--write-timeout`.
 
 New systemd units also set `RestartPreventExitStatus=78`. An exit 78 is a
 [startup configuration refusal](OPERATIONS.md#serving-startup-exits-78), not a

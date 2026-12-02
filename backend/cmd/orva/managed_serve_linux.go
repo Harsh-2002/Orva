@@ -219,7 +219,7 @@ func runServeManaged(ctx context.Context, cfg *config.Config, pprofPort int) (er
 		}
 	}
 	urlhint.TrustProxyHeaders = cfg.Security.TrustedProxy
-	writeTimeout := time.Duration(cfg.Server.WriteTimeoutSec) * time.Second
+	writeTimeout := cfg.Server.WriteTimeout
 	instance, err = server.StartManaged(ctx, server.ManagedOptions{
 		DataDir: cfg.Data.Dir, LayoutLock: lock, Artifacts: owner, NsjailBin: cfg.Sandbox.NsjailBin,
 		Output:               managedOutputConfig(cfg.Data.Dir, managedOwnerConfig(cfg.Data.Dir).CodeLimits),

@@ -1,18 +1,43 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/servingmode"
 	"github.com/Harsh-2002/Orva/internal/ids"
 )
+
+func TestServeRejectsInvalidWriteTimeout(t *testing.T) {
+	for _, value := range []string{"0s", "-1s", "90", "1000000000000h"} {
+		t.Run(value, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "instance")
+			t.Setenv("ORVA_DATA_DIR", dir)
+			cmd := newServeCmd()
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			if err := cmd.ParseFlags([]string{"--write-timeout=" + value}); err == nil {
+				if got := runServe(cmd, nil); got != exitConfig {
+					t.Fatalf("exit = %d, want %d", got, exitConfig)
+				}
+				if !strings.Contains(stderr.String(), "must be a positive duration") {
+					t.Fatalf("unexpected diagnostic: %s", &stderr)
+				}
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("invalid flag accessed the instance directory: %v", err)
+			}
+		})
+	}
+}
 
 func TestPprofListenerUsesLoopback(t *testing.T) {
 	profiler, err := startPprof(0)

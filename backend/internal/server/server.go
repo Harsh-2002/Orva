@@ -146,7 +146,7 @@ func New(cfg *config.Config, db *database.Database) *Server {
 			NsjailBin:            cfg.Sandbox.NsjailBin,
 			RootfsDir:            cfg.Sandbox.RootfsDir,
 			MaxBodyBytes:         cfg.Server.MaxBodyBytes,
-			BufferedWriteTimeout: time.Duration(cfg.Server.WriteTimeoutSec) * time.Second,
+			BufferedWriteTimeout: cfg.Server.WriteTimeout,
 		},
 	}
 
@@ -280,7 +280,7 @@ func New(cfg *config.Config, db *database.Database) *Server {
 		httpServer: &http.Server{
 			Handler:      router,
 			ReadTimeout:  time.Duration(cfg.Server.ReadTimeoutSec) * time.Second,
-			WriteTimeout: time.Duration(cfg.Server.WriteTimeoutSec) * time.Second,
+			WriteTimeout: cfg.Server.WriteTimeout,
 		},
 		router:        router,
 		cfg:           cfg,

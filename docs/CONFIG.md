@@ -19,14 +19,9 @@ names that stopped doing anything are deleted rather than deprecated.
 | `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
 | `ORVA_HOST` | `0.0.0.0` | Bind address for the HTTP listener. Set to `127.0.0.1` to listen on loopback only (recommended behind a reverse proxy). |
 | `ORVA_PORT` | `8443` | Listen port — plain HTTP, no TLS. Set to `8080` when a reverse proxy owns 8443. |
-| `ORVA_WRITE_TIMEOUT_SEC` | `60` | Write timeout. For buffered `/fn/` and custom-route results, execution replay, and inbound webhook execution responses, it starts when Orva is ready to send the response. Worker queueing, cold start, and function execution use their own limits. Other HTTP endpoints retain the listener's request-wide write deadline unless they explicitly replace it. Function streaming uses `stream_max_seconds` (default 300) instead. |
 | `ORVA_CORS_ORIGINS` | `*` | Comma-separated allow-list of browser origins for the API/dashboard. Default allows all; set an explicit list (e.g. `https://orva.example`) to lock it down. With an explicit list Orva echoes back the request's own `Origin` when it is a member and sends `Vary: Origin`; a request from an unlisted origin gets no `Access-Control-Allow-Origin` at all. The same list also gates `/mcp`: a browser request with an unlisted `Origin` is rejected 403 before auth, while requests with no `Origin` (every non-browser MCP client) are always allowed. Narrowing this therefore affects third-party agent-channel consumers too, not just the dashboard. |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
-
-MCP channel calls and HTTP backup downloads still use the listener deadline.
-If they need more than 60 seconds to complete, raise `ORVA_WRITE_TIMEOUT_SEC`
-and any separate client or proxy timeout.
 
 ### Advanced settings
 
@@ -82,12 +77,23 @@ nothing read it, so setting it silently did nothing.
 
 ---
 
-## Typical docker-compose snippet
+## HTTP write timeout
+
+Use `orva serve --write-timeout=90s` to override the `60s` default. The value
+must be a positive duration. For buffered `/fn/` and custom-route results,
+execution replay, and inbound webhook execution responses, the deadline starts
+when the response is ready. Queueing, cold starts, and function execution have
+separate limits. Function streaming uses `stream_max_seconds` (default 300).
+MCP channel calls and backup downloads retain the listener's request-wide
+write deadline; account separately for any client and reverse-proxy timeouts.
+
+The repository Compose file retains its `90s` timeout:
 
 ```yaml
-environment:
-  ORVA_WRITE_TIMEOUT_SEC: "90"    # headroom above your longest function timeout
+command: ["/usr/local/bin/orva", "serve", "--write-timeout=90s"]
 ```
+
+## HTTPS and cookies
 
 Orva does not terminate TLS. Run a reverse proxy (nginx, Caddy, Traefik) in
 front; it sets the `Secure` flag on session cookies by itself once it can see

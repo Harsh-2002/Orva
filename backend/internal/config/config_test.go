@@ -34,18 +34,17 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestSupportedEnvVars(t *testing.T) {
-	const expected = 7
+	const expected = 6
 	if len(SupportedEnvVars) != expected {
 		t.Errorf("SupportedEnvVars: want %d entries, got %d (%v)", expected, len(SupportedEnvVars), SupportedEnvVars)
 	}
 	want := map[string]bool{
-		"ORVA_CORS_ORIGINS":      true,
-		"ORVA_DATA_DIR":          true,
-		"ORVA_HOST":              true,
-		"ORVA_LOG_LEVEL":         true,
-		"ORVA_PORT":              true,
-		"ORVA_TRUSTED_PROXY":     true,
-		"ORVA_WRITE_TIMEOUT_SEC": true,
+		"ORVA_CORS_ORIGINS":  true,
+		"ORVA_DATA_DIR":      true,
+		"ORVA_HOST":          true,
+		"ORVA_LOG_LEVEL":     true,
+		"ORVA_PORT":          true,
+		"ORVA_TRUSTED_PROXY": true,
 	}
 	for _, v := range SupportedEnvVars {
 		if !want[v] {
@@ -87,13 +86,12 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 // SupportedEnvVars so adding a knob without a loader block fails the build's
 // tests rather than shipping a name operators can set to no effect.
 var validSample = map[string]string{
-	"ORVA_CORS_ORIGINS":      "https://a.example",
-	"ORVA_DATA_DIR":          "/custom/data",
-	"ORVA_HOST":              "127.0.0.1",
-	"ORVA_LOG_LEVEL":         "debug",
-	"ORVA_PORT":              "7070",
-	"ORVA_TRUSTED_PROXY":     "true",
-	"ORVA_WRITE_TIMEOUT_SEC": "120",
+	"ORVA_CORS_ORIGINS":  "https://a.example",
+	"ORVA_DATA_DIR":      "/custom/data",
+	"ORVA_HOST":          "127.0.0.1",
+	"ORVA_LOG_LEVEL":     "debug",
+	"ORVA_PORT":          "7070",
+	"ORVA_TRUSTED_PROXY": "true",
 }
 
 // TestEverySupportedEnvVarIsRead guards the phantom-knob regression: a name
@@ -165,7 +163,6 @@ func TestLoadEnvOverrides(t *testing.T) {
 	clearOrvaEnv(t)
 	t.Setenv("ORVA_PORT", "7070")
 	t.Setenv("ORVA_LOG_LEVEL", "debug")
-	t.Setenv("ORVA_WRITE_TIMEOUT_SEC", "120")
 	t.Setenv("ORVA_SESSION_DAYS", "30")
 
 	cfg, err := Load()
@@ -176,17 +173,14 @@ func TestLoadEnvOverrides(t *testing.T) {
 	if cfg.Server.Port != 7070 {
 		t.Errorf("port: want 7070, got %d", cfg.Server.Port)
 	}
-	if cfg.Server.WriteTimeoutSec != 120 {
-		t.Errorf("write timeout: want 120, got %d", cfg.Server.WriteTimeoutSec)
-	}
 	if cfg.Logging.Level != "debug" {
 		t.Errorf("log level: want debug, got %s", cfg.Logging.Level)
 	}
 	if cfg.Security.SessionDays != 30 {
 		t.Errorf("session days: want 30, got %d", cfg.Security.SessionDays)
 	}
-	if len(cfg.ActiveEnvVars) != 4 {
-		t.Errorf("ActiveEnvVars: want 4 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
+	if len(cfg.ActiveEnvVars) != 3 {
+		t.Errorf("ActiveEnvVars: want 3 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
 	}
 }
 
@@ -247,7 +241,6 @@ func TestLoadDataDirDerivedPaths(t *testing.T) {
 func TestLoadIgnoresInvalidNumericEnv(t *testing.T) {
 	clearOrvaEnv(t)
 	t.Setenv("ORVA_PORT", "not-a-number")
-	t.Setenv("ORVA_WRITE_TIMEOUT_SEC", "abc")
 	t.Setenv("ORVA_SESSION_DAYS", "0") // zero is rejected: must be >0
 
 	cfg, err := Load()
@@ -258,16 +251,25 @@ func TestLoadIgnoresInvalidNumericEnv(t *testing.T) {
 	if cfg.Server.Port != 8443 {
 		t.Errorf("port: invalid value should preserve default, got %d", cfg.Server.Port)
 	}
-	if cfg.Server.WriteTimeoutSec != 60 {
-		t.Errorf("write timeout: invalid value should preserve default 60, got %d", cfg.Server.WriteTimeoutSec)
-	}
 	if cfg.Security.SessionDays != 7 {
 		t.Errorf("session days: zero should preserve default 7, got %d", cfg.Security.SessionDays)
 	}
 	for _, v := range cfg.ActiveEnvVars {
 		switch v {
-		case "ORVA_PORT", "ORVA_WRITE_TIMEOUT_SEC", "ORVA_SESSION_DAYS":
+		case "ORVA_PORT", "ORVA_SESSION_DAYS":
 			t.Errorf("invalid env var leaked into ActiveEnvVars: %s", v)
 		}
+	}
+}
+
+func TestLoadIgnoresRetiredWriteTimeoutEnv(t *testing.T) {
+	clearOrvaEnv(t)
+	t.Setenv("ORVA_WRITE_TIMEOUT_SEC", "120")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.WriteTimeout != DefaultWriteTimeout || len(cfg.ActiveEnvVars) != 0 {
+		t.Fatalf("write timeout = %s, active environment = %v", cfg.Server.WriteTimeout, cfg.ActiveEnvVars)
 	}
 }

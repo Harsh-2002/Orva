@@ -34,6 +34,10 @@ unreleased range, and the sections below as the record for everything before it.
   selects a cgroup. Managed serving already used its own delegated budget;
   custom managed launchers should continue to use `ORVA_MANAGED_WORKLOAD_PARENT`
   where required.
+- Replace `ORVA_WRITE_TIMEOUT_SEC` with `orva serve --write-timeout` when
+  upgrading. For example, use `--write-timeout=90s` for a previous value of
+  `90`. The server defaults to `60s`; the repository Compose file passes
+  `90s`. The flag requires a positive duration.
 
 ## v2026.12.01
 

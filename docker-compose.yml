@@ -21,6 +21,7 @@ services:
         - orva:local
     container_name: orva
     restart: unless-stopped
+    command: ["/usr/local/bin/orva", "serve", "--write-timeout=90s"]
 
     ports:
       - "3000:8443"
@@ -59,7 +60,6 @@ services:
       - /dev/net/tun:/dev/net/tun
 
     environment:
-      ORVA_WRITE_TIMEOUT_SEC: "90"
       # Aliases the image key above so health always reports the reference
       # this stack actually runs; the two cannot drift into different names.
       ORVA_IMAGE: *image

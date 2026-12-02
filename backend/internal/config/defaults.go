@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 )
+
+const DefaultWriteTimeout = 60 * time.Second
 
 // maxConcurrentDefault scales the sandbox concurrency ceiling by CPU count.
 // Was hard-coded at 200; with the warm pool landing, the real gate is pool
@@ -29,11 +32,11 @@ func Defaults() *Config {
 	dataDir := defaultDataDir()
 	return &Config{
 		Server: ServerConfig{
-			Host:            "0.0.0.0",
-			Port:            8443,
-			ReadTimeoutSec:  30,
-			WriteTimeoutSec: 60,
-			MaxBodyBytes:    6 * 1024 * 1024, // 6MB
+			Host:           "0.0.0.0",
+			Port:           8443,
+			ReadTimeoutSec: 30,
+			WriteTimeout:   DefaultWriteTimeout,
+			MaxBodyBytes:   6 * 1024 * 1024, // 6MB
 		},
 		Database: DatabaseConfig{
 			Path: filepath.Join(dataDir, "orva.db"),
