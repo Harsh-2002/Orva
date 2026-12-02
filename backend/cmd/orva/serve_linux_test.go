@@ -39,6 +39,66 @@ func TestServeRejectsInvalidWriteTimeout(t *testing.T) {
 	}
 }
 
+func TestServeRejectsInvalidListenerFlagsBeforeStartup(t *testing.T) {
+	for _, tc := range []struct {
+		flag       string
+		diagnostic string
+	}{
+		{"--host=", "--host must be an IP address or hostname"},
+		{"--host=127.0.0.1:8443", "invalid --host"},
+		{"--host=[::1]", "invalid --host"},
+		{"--port=0", "--port must be between 1 and 65535"},
+		{"--port=-1", "--port must be between 1 and 65535"},
+		{"--port=65536", "--port must be between 1 and 65535"},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			t.Setenv("ORVA_HOST", "")
+			t.Setenv("ORVA_PORT", "")
+			dir := filepath.Join(t.TempDir(), "instance")
+			t.Setenv("ORVA_DATA_DIR", dir)
+			cmd := newServeCmd()
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			if err := cmd.ParseFlags([]string{tc.flag}); err != nil {
+				t.Fatal(err)
+			}
+			if got := runServe(cmd, nil); got != exitConfig {
+				t.Fatalf("exit = %d, want %d", got, exitConfig)
+			}
+			if !strings.Contains(stderr.String(), tc.diagnostic) {
+				t.Fatalf("unexpected diagnostic: %s", &stderr)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("invalid flag accessed the instance directory: %v", err)
+			}
+		})
+	}
+}
+
+func TestServeRefusesUnmigratedListenerEnvironment(t *testing.T) {
+	t.Setenv("ORVA_HOST", "")
+	t.Setenv("ORVA_PORT", "")
+	for _, name := range []string{"ORVA_HOST", "ORVA_PORT"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "previous-setting")
+			dir := filepath.Join(t.TempDir(), "instance")
+			t.Setenv("ORVA_DATA_DIR", dir)
+			cmd := newServeCmd()
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			if got := runServe(cmd, nil); got != exitConfig {
+				t.Fatalf("exit = %d, want %d", got, exitConfig)
+			}
+			if !strings.Contains(stderr.String(), name+" no longer configures the listener") {
+				t.Fatalf("unexpected diagnostic: %s", &stderr)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("unmigrated environment accessed the instance directory: %v", err)
+			}
+		})
+	}
+}
+
 func TestPprofListenerUsesLoopback(t *testing.T) {
 	profiler, err := startPprof(0)
 	if err != nil {

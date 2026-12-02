@@ -51,7 +51,8 @@ func newServeCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().Int("port", 0, "listen port (overrides ORVA_PORT)")
+	cmd.Flags().String("host", "0.0.0.0", "HTTP bind address (IP address or hostname)")
+	cmd.Flags().Int("port", 8443, "HTTP listen port (1–65535)")
 	cmd.Flags().Int("pprof-port", 0, "optional Go profiling port on 127.0.0.1 (0 disables profiling)")
 	cmd.Flags().Duration("write-timeout", config.DefaultWriteTimeout, "HTTP response write timeout (positive duration, e.g. 90s or 2m)")
 	return cmd
@@ -70,13 +71,34 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		fmt.Fprintln(cmd.ErrOrStderr(), "--write-timeout must be a positive duration")
 		return exitConfig
 	}
+	for _, retired := range []struct{ env, flag string }{
+		{"ORVA_HOST", "host"},
+		{"ORVA_PORT", "port"},
+	} {
+		if !cmd.Flags().Changed(retired.flag) && os.Getenv(retired.env) != "" {
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s no longer configures the listener; pass --%s explicitly before removing it\n", retired.env, retired.flag)
+			return exitConfig
+		}
+	}
+	host, _ := cmd.Flags().GetString("host")
+	port, _ := cmd.Flags().GetInt("port")
+	if host == "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "--host must be an IP address or hostname")
+		return exitConfig
+	}
+	if port < 1 || port > 65535 {
+		fmt.Fprintln(cmd.ErrOrStderr(), "--port must be between 1 and 65535")
+		return exitConfig
+	}
+	listenAddr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "invalid --host: %v\n", err)
+		return exitConfig
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
 		return 1
-	}
-	if port, _ := cmd.Flags().GetInt("port"); port != 0 {
-		cfg.Server.Port = port
 	}
 	cfg.Server.WriteTimeout = writeTimeout
 	setupLogger(cfg.Logging)
@@ -90,7 +112,7 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	cfg.Sandbox.RootfsDir = filepath.Join(cfg.Data.Dir, "rootfs")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return managedExit(runServeManaged(ctx, cfg, pprofPort))
+	return managedExit(runServeManaged(ctx, cfg, listenAddr, pprofPort))
 }
 
 func setupLogger(cfg config.LoggingConfig) {

@@ -11,9 +11,7 @@ import (
 var SupportedEnvVars = []string{
 	"ORVA_CORS_ORIGINS",
 	"ORVA_DATA_DIR",
-	"ORVA_HOST",
 	"ORVA_LOG_LEVEL",
-	"ORVA_PORT",
 	"ORVA_TRUSTED_PROXY",
 }
 
@@ -31,8 +29,6 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	Host           string
-	Port           int
 	ReadTimeoutSec int
 	WriteTimeout   time.Duration
 	MaxBodyBytes   int64
@@ -95,19 +91,6 @@ func applyEnvOverrides(cfg *Config) []string {
 		cfg.Data.Dir = v
 		cfg.Database.Path = v + "/orva.db"
 		cfg.Sandbox.RootfsDir = v + "/rootfs"
-	}
-	if v := os.Getenv("ORVA_HOST"); v != "" {
-		// Bind address for the HTTP listener. Default is 0.0.0.0 (all
-		// interfaces); set to 127.0.0.1 to bind loopback-only behind a
-		// reverse proxy.
-		active = append(active, "ORVA_HOST")
-		cfg.Server.Host = v
-	}
-	if v := os.Getenv("ORVA_PORT"); v != "" {
-		if port, err := strconv.Atoi(v); err == nil {
-			active = append(active, "ORVA_PORT")
-			cfg.Server.Port = port
-		}
 	}
 	if v := os.Getenv("ORVA_CORS_ORIGINS"); v != "" {
 		// Comma-separated allow-list. Default is ["*"]; set an explicit

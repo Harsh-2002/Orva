@@ -983,7 +983,7 @@ With the flag on, Orva reads the **rightmost** `X-Forwarded-For` entry — the
 one your proxy appended — not the leftmost. Everything to the left was supplied
 by the client, so a leftmost read leaves the same bypass in place one hop
 further in. The flag is an assertion that the peer is always your proxy, so
-pair it with `ORVA_HOST=127.0.0.1` or a firewall; a client that can reach Orva
+pair it with `orva serve --host=127.0.0.1` or a firewall; a client that can reach Orva
 directly while it is set can still choose its own bucket.
 
 > "I saw `WARNING: Running pip as the 'root' user' in the build log

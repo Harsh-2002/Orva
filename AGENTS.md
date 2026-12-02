@@ -74,7 +74,7 @@ Dockerfile        Multi-stage image (dev and production — single file)
 ## Data & Configuration
 
 - **Data dir**: `/var/lib/orva` (Docker volume `orva-data`) — contains `orva.db` (SQLite WAL) and `functions/<id>/versions/`
-- **Server config**: environment variables only; full reference in `docs/CONFIG.md`
+- **Server startup config**: `serve` flags and environment variables; see `docs/CONFIG.md`
 - **CLI config**: `~/.orva/config.yaml` with `endpoint` and `api_key`
 
 ## Release Policy

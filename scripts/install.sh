@@ -34,6 +34,8 @@ CLI_INSTALL_PATH="${ORVA_CLI_PATH:-/usr/local/bin/orva}"
 INSTALL_RECORD="${ORVA_INSTALL_RECORD:-/etc/orva/install.conf}"
 COMPOSE_DIR="${ORVA_COMPOSE_DIR:-/opt/orva}"
 PORT="${ORVA_PORT:-8443}"
+PORT_EXPLICIT=0
+[ -z "${ORVA_PORT:-}" ] || PORT_EXPLICIT=1
 DOCKER_RUNTIME_OVERRIDE="${ORVA_DOCKER_RUNTIME:-}"   # force the container runtime
 SERVICE_USER="orva"
 DRYRUN="${ORVA_INSTALL_DRYRUN:-0}"
@@ -232,8 +234,8 @@ parse_args() {
             --cli-path=*)  CLI_INSTALL_PATH="${1#*=}" ;;
             --compose-dir) shift; COMPOSE_DIR="${1:-}" ;;
             --compose-dir=*) COMPOSE_DIR="${1#*=}" ;;
-            --port)        shift; PORT="${1:-}" ;;
-            --port=*)      PORT="${1#*=}" ;;
+            --port)        shift; PORT="${1:-}"; PORT_EXPLICIT=1 ;;
+            --port=*)      PORT="${1#*=}"; PORT_EXPLICIT=1 ;;
             --runtime)     shift; DOCKER_RUNTIME_OVERRIDE="${1:-}" ;;
             --runtime=*)   DOCKER_RUNTIME_OVERRIDE="${1#*=}" ;;
             --repo)        shift; REPO="${1:-}" ;;
@@ -253,6 +255,27 @@ parse_args() {
     done
 
     case "$MODE" in ""|docker|bare-metal|cli) ;; *) die "invalid --mode: $MODE" ;; esac
+    validate_port
+}
+
+validate_port() {
+    case "$PORT" in ""|*[!0-9]*) die "--port must be between 1 and 65535" ;; esac
+    PORT=$(printf '%s\n' "$PORT" | sed 's/^0*//')
+    { [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ]; } 2>/dev/null ||
+        die "--port must be between 1 and 65535"
+}
+
+preserve_native_port() {
+    [ "$MODE" = "bare-metal" ] && [ "$EXISTING_KIND" = "bare" ] && [ "$PORT_EXPLICIT" = 0 ] || return 0
+    pnp_unit="$PREFIX/share/orva/scripts/orva.service"
+    [ -r "$pnp_unit" ] || return 0
+    pnp_port=$(sed -n \
+        -e 's/^Environment=ORVA_PORT=\([0-9][0-9]*\)$/\1/p' \
+        -e 's/^ExecStart=.* serve --port=\([0-9][0-9]*\)$/\1/p' "$pnp_unit" | head -n 1)
+    [ -n "$pnp_port" ] || return 0
+    PORT=$pnp_port
+    validate_port
+    log "preserving installed listen port $PORT"
 }
 
 # ── Interactivity ────────────────────────────────────────────────────────────
@@ -957,7 +980,7 @@ Wants=network-online.target
 Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_USER}
-ExecStart=${PREFIX}/bin/orva serve
+ExecStart=${PREFIX}/bin/orva serve --port=${PORT}
 Restart=on-failure
 # The restore endpoint exits 70 on purpose to force a restart under
 # Restart=on-failure. Listed explicitly so the intent survives a future
@@ -987,7 +1010,6 @@ LimitNOFILE=65536
 LimitNPROC=8192
 Environment=ORVA_DATA_DIR=${DATA_DIR}
 Environment=ORVA_DISABLE_USERNS=${SERVICE_DISABLE_USERNS}
-Environment=ORVA_PORT=${PORT}
 
 [Install]
 WantedBy=multi-user.target
@@ -996,7 +1018,10 @@ EOF
 #!/sbin/openrc-run
 description="Orva self-hosted serverless platform"
 command="${PREFIX}/share/orva/scripts/orva-openrc-launch"
-command_args="${SERVICE_USER} ${PREFIX}/bin/orva"
+command_args="${SERVICE_USER} ${PREFIX}/bin/orva --port=${PORT}"
+if [ -n "\${orva_listen_host:-}" ]; then
+    command_args="\$command_args --host=\$orva_listen_host"
+fi
 if [ -n "\${orva_write_timeout:-}" ]; then
     command_args="\$command_args --write-timeout=\$orva_write_timeout"
 fi
@@ -1012,7 +1037,6 @@ error_log="/var/log/orva.log"
 
 export ORVA_DATA_DIR="${DATA_DIR}"
 export ORVA_DISABLE_USERNS="${SERVICE_DISABLE_USERNS}"
-export ORVA_PORT="${PORT}"
 
 depend() {
     need net
@@ -1502,6 +1526,7 @@ main() {
     decide_interactive
     detect_existing
     choose_mode
+    preserve_native_port
     ensure_downloader
     resolve_version
 

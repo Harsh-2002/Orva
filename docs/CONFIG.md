@@ -1,8 +1,8 @@
 # Configuration
 
-Orva uses environment variables for startup configuration and stores runtime
-settings in SQLite. The installer and Docker Compose supply the standard
-paths. There is no server config file.
+Orva uses `serve` flags and environment variables for startup configuration
+and stores runtime settings in SQLite. The installer and Docker Compose
+supply the standard paths. There is no server config file.
 
 Every variable below has an observable runtime effect. A knob that an
 operator can set with no consequence is worse than no knob at all, so
@@ -17,8 +17,6 @@ names that stopped doing anything are deleted rather than deprecated.
 | env | default | what |
 |-----|---------|------|
 | `ORVA_DATA_DIR` | `~/.orva` (dev) / `/var/lib/orva` (installed service or Docker) | Root for SQLite DB, function code, and rootfs trees. The standard Docker entrypoint seeds runtimes at `/var/lib/orva/rootfs`; change the host volume or bind mount source and keep its container destination `/var/lib/orva`. |
-| `ORVA_HOST` | `0.0.0.0` | Bind address for the HTTP listener. Set to `127.0.0.1` to listen on loopback only (recommended behind a reverse proxy). |
-| `ORVA_PORT` | `8443` | Listen port — plain HTTP, no TLS. Set to `8080` when a reverse proxy owns 8443. |
 | `ORVA_CORS_ORIGINS` | `*` | Comma-separated allow-list of browser origins for the API/dashboard. Default allows all; set an explicit list (e.g. `https://orva.example`) to lock it down. With an explicit list Orva echoes back the request's own `Origin` when it is a member and sends `Vary: Origin`; a request from an unlisted origin gets no `Access-Control-Allow-Origin` at all. The same list also gates `/mcp`: a browser request with an unlisted `Origin` is rejected 403 before auth, while requests with no `Origin` (every non-browser MCP client) are always allowed. Narrowing this therefore affects third-party agent-channel consumers too, not just the dashboard. |
 | `ORVA_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `ORVA_TRUSTED_PROXY` | `false` | Set to `true` only when a reverse proxy in front of Orva sets `X-Forwarded-For`. It makes Orva trust that header (and `X-Real-IP`) for the client identity **every** rate limiter buckets on: per-function `rate_limit_per_min`, the login brute-force throttle, and the OAuth dynamic-registration limiter. Leave it off otherwise — trusting a client-settable header lets any caller bypass all three by varying one value per request. When it is on, Orva reads the **rightmost** `X-Forwarded-For` entry: nginx, Caddy and Traefik all append the peer they saw, so entries further left came from the client and remain forgeable. With two or more proxy hops (Cloudflare in front of nginx) the bucket is your outermost hop's address — coarser, never more permissive. |
@@ -75,6 +73,18 @@ There is deliberately no instance-wide override for these — one existed as
 nothing read it, so setting it silently did nothing.
 
 ---
+
+## HTTP listener
+
+The server listens on `0.0.0.0:8443` by default. To bind it to loopback on a
+different port, use `orva serve --host=127.0.0.1 --port=8080`. `--host`
+accepts an IP address or resolvable hostname; IPv6 addresses are unbracketed.
+`--port` must be between 1 and 65535. In Docker, prefer adjusting the published
+host address and port while leaving the container listener at its default.
+
+`ORVA_HOST` and `ORVA_PORT` no longer configure `serve`. If either is still
+set, `serve` refuses startup unless the corresponding flag is explicit.
+The Linux installer still accepts `ORVA_PORT` as an install-time input.
 
 ## HTTP write timeout
 
