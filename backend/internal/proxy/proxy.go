@@ -288,9 +288,16 @@ const streamMaxFallback = 300 * time.Second
 
 // ProxyConfig holds sandbox paths needed for execution.
 type ProxyConfig struct {
-	NsjailBin    string
-	RootfsDir    string
-	MaxBodyBytes int64
+	NsjailBin            string
+	RootfsDir            string
+	MaxBodyBytes         int64
+	BufferedWriteTimeout time.Duration
+}
+
+func (p *Proxy) SetBufferedWriteDeadline(w http.ResponseWriter) {
+	if timeout := p.Config.BufferedWriteTimeout; timeout > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout))
+	}
 }
 
 // finalizeStderr separates structured log lines (those starting with
@@ -528,6 +535,7 @@ func (p *Proxy) Forward(
 		// header is the full wall-clock from request entry to body emit,
 		// which on a buffered handler equals total response time.
 		w.Header().Set("X-Orva-Duration-MS", strconv.FormatInt(time.Since(startTime).Milliseconds(), 10))
+		p.SetBufferedWriteDeadline(w)
 		w.WriteHeader(sc)
 		// Check the write error. Discarding it recorded the execution as a
 		// success when the client got nothing -- a broken pipe mid-body is

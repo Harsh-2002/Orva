@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Run against a disposable loopback instance with ORVA_WRITE_TIMEOUT_SEC=1."""
+import os
+import socket
+import sys
+import time
+import urllib.parse
+import urllib.request
+import uuid
+
+from harness import OrvaClient, check, summary
+
+SOURCE = """
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1600);
+
+async function* stream() {
+  await wait(1400);
+  yield "first ";
+  await wait(1400);
+  yield "second";
+}
+
+exports.handler = async event => {
+  switch (event.path) {
+    case "/work":
+      await wait(1400);
+      return "finished";
+    case "/timeout":
+      await wait(10000);
+      return "unexpected";
+    case "/stream":
+      return stream();
+    case "/large":
+      return "x".repeat(8 * 1024 * 1024);
+    default:
+      return "ready";
+  }
+};
+"""
+
+
+def exercise(c, origin, fid):
+    base = f"/fn/{fid}"
+    start = time.monotonic()
+    with urllib.request.urlopen(c.base + base + "/work", timeout=15) as resp:
+        check("first invocation acquired a cold worker", resp.headers.get("X-Orva-Cold-Start") == "true")
+        check("cold worker returned a complete buffered response", resp.read() == b"finished")
+    check("cold invocation outlasted the one-second listener timeout", time.monotonic() - start > 2)
+
+    status, error = c.req("GET", base + "/timeout", expect=(504,))
+    check("function timeout returned the complete HTTP 504 envelope",
+          status == 504 and error["error"]["code"] == "TIMEOUT")
+    with urllib.request.urlopen(c.base + base + "/stream", timeout=15) as resp:
+        first = resp.read(6)
+        first_at = time.monotonic()
+        second = resp.read()
+        check("stream continued across the listener timeout and between chunks",
+              resp.status == 200 and resp.headers.get("X-Orva-Ttfb-Ms") is not None
+              and first == b"first " and second == b"second"
+              and time.monotonic() - first_at > 1)
+
+    with socket.socket() as conn:
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        conn.settimeout(5)
+        conn.connect((origin.hostname, origin.port))
+        conn.sendall(f"GET {base}/large HTTP/1.1\r\nHost: {origin.netloc}\r\nConnection: close\r\n\r\n".encode())
+        deadline = time.monotonic() + 8
+        timed_out = False
+        while time.monotonic() < deadline:
+            executions = c.get(f"/api/v1/executions?function_id={fid}&limit=10")["executions"]
+            timed_out = any("write response:" in row["error_message"]
+                            and "timeout" in row["error_message"] for row in executions)
+            if timed_out:
+                break
+            time.sleep(0.1)
+        check("buffered write timed out while the client was still connected and not reading", timed_out)
+    status, body = c.req("GET", base)
+    check("a subsequent invocation still returned normally", status == 200 and body == "ready")
+
+
+def main():
+    c = OrvaClient()
+    origin = urllib.parse.urlparse(c.base)
+    if (os.environ.get("ORVA_WRITE_DEADLINE_TEST") != "disposable"
+            or not c.key or origin.scheme != "http"
+            or origin.hostname != "127.0.0.1" or not origin.port):
+        raise SystemExit("Set ORVA_WRITE_DEADLINE_TEST=disposable, ORVA_URL (loopback HTTP), and ORVA_API_KEY.")
+    fn = c.post("/api/v1/functions", {
+        "name": "write-deadline-" + uuid.uuid4().hex[:10], "runtime": "node",
+        "entrypoint": "handler.js",
+    })
+    base = f"/api/v1/functions/{fn['id']}"
+    try:
+        dep = c.req("POST", base + "/deploy-inline",
+                    {"code": SOURCE, "filename": "handler.js"}, expect=(202,))[1]
+        if c.install_build(fn["id"], dep) != "active":
+            raise AssertionError("scratch function did not become active")
+        c.configure_function(fn["id"], timeout_ms=5000, memory_mb=256)
+        exercise(c, origin, fn["id"])
+    finally:
+        c.delete(base)
+    return summary()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

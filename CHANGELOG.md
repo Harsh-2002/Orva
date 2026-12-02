@@ -14,6 +14,9 @@ unreleased range, and the sections below as the record for everything before it.
 
 ## Unreleased
 
+- Buffered HTTP function invocations get a fresh write deadline when the
+  response is ready. Cold starts and execution no longer consume that budget.
+
 ### Upgrade notes
 
 - Remove `ORVA_PPROF_ADDR`; use `orva serve --pprof-port 6060` for local

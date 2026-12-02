@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/artifactfs"
 	"github.com/Harsh-2002/Orva/backend/internal/builder"
@@ -23,13 +24,14 @@ import (
 )
 
 type ManagedOptions struct {
-	DataDir, NsjailBin string
-	Artifacts          *artifactfs.Owner
-	LayoutLock         *servingmode.Lock // Optional; caller retains it through Close.
-	Output             builder.OutputConfig
-	RuntimeGenerations map[sandbox.Language]string
-	ChatGuard          firewall.Guard // Optional extra provider restriction.
-	Security           config.SecurityConfig
+	DataDir, NsjailBin   string
+	Artifacts            *artifactfs.Owner
+	LayoutLock           *servingmode.Lock // Optional; caller retains it through Close.
+	Output               builder.OutputConfig
+	RuntimeGenerations   map[sandbox.Language]string
+	ChatGuard            firewall.Guard // Optional extra provider restriction.
+	Security             config.SecurityConfig
+	BufferedWriteTimeout time.Duration
 	// RootfsDir holds the installed per-language runtime trees. When a
 	// language has no recorded generation yet, startup seals its tree into the
 	// runtime store and records the generation, so a fresh managed install can
@@ -80,6 +82,7 @@ func StartManaged(ctx context.Context, in ManagedOptions) (*ManagedInstance, err
 		service, err = newManagedServer(ctx, db, managedServerInput{
 			artifacts: in.Artifacts, output: in.Output, runtimeGenerations: runtimes,
 			dataDir: recovery.DataDir(), nsjail: in.NsjailBin, chatGuard: in.ChatGuard, security: in.Security,
+			bufferedWriteTimeout: in.BufferedWriteTimeout,
 		})
 		return err
 	})
