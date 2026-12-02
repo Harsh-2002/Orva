@@ -126,7 +126,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 	mustManagedBoot(t, choose.Close())
 	t.Setenv("ORVA_DATA_DIR", data)
 	t.Setenv(managedWitnessEnv, witness)
-	t.Setenv(managedParentEnv, parent)
 	_, port, err := net.SplitHostPort(addr)
 	mustManagedBoot(t, err)
 	bin, err := os.Executable()
@@ -294,7 +293,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 	}
 	remove(budget)
 	mustManagedBoot(t, os.Mkdir(budget, 0700))
-	mustManagedBoot(t, os.Unsetenv(managedParentEnv)) // Exercise service-cgroup autodetection.
 	third := start(budget, "serve")
 	awaitHTTP()
 	newParent, err := os.Stat(parent)
@@ -316,7 +314,6 @@ func TestManagedDaemonKernel(t *testing.T) {
 			t.Fatal("fresh startup or restart did not keep exactly two durable runtime selections")
 		}
 	}()
-	t.Setenv(managedParentEnv, parent)
 	ownerRecord := filepath.Join(data, "sealed-owner", "owner.json")
 	prior, err := os.ReadFile(ownerRecord)
 	mustManagedBoot(t, err)
@@ -330,9 +327,10 @@ func TestManagedDaemonKernel(t *testing.T) {
 		t.Fatal("witness mismatch changed durable owner")
 	}
 	t.Setenv(managedWitnessEnv, witness)
-	t.Setenv(managedParentEnv, filepath.Join(budget, "wrong"))
+	mustManagedBoot(t, os.Chown(parent, os.Geteuid()+1, -1))
+	t.Cleanup(func() { _ = os.Chown(parent, os.Geteuid(), -1) })
 	assertExit(start(daemonLeaf, "serve"), exitConfig)
-	t.Setenv(managedParentEnv, parent)
+	mustManagedBoot(t, os.Chown(parent, os.Geteuid(), -1))
 	occupied, err := net.Listen("tcp", addr)
 	mustManagedBoot(t, err)
 	assertExit(start(daemonLeaf, "serve"), exitConfig)

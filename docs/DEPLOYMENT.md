@@ -17,7 +17,9 @@ languages without a recorded generation; installing
 new rootfs files later does not replace an existing selection.
 
 Prepare an owned cgroup-v2 service/container budget with CPU, memory and PID
-delegation. The workload parent is its `orva.workers` child. Systemd can use
+delegation. Orva derives the workload parent as the budget's `orva.workers`
+child, including when the launcher already entered its `orva.daemon` leaf.
+Systemd can use
 the regular `orva.service` with `Delegate=yes`; no persistent slice is needed.
 When the manager removes the entire old subtree, the daemon can recover under
 the replacement at the same absolute path. If a launcher keeps the original

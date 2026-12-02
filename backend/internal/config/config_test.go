@@ -54,7 +54,6 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 		"ORVA_DISABLE_USERNS",
 		"ORVA_MANAGED_BACKUP_DIR",
 		"ORVA_MANAGED_WITNESS_PATH",
-		"ORVA_MANAGED_WORKLOAD_PARENT",
 	)
 
 	for _, path := range []string{"../../../README.md", "../../../docs/CONFIG.md"} {

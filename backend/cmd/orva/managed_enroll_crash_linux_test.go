@@ -452,7 +452,6 @@ func TestManagedEnrollProcessKill(t *testing.T) {
 				witness := enrollmentWitness(t, dir)
 				env = append(env,
 					"ORVA_MANAGED_BOOT_BUDGET="+budget,
-					managedParentEnv+"="+filepath.Join(budget, "orva.workers"),
 					managedWitnessEnv+"="+witness)
 				// Owner capture requires the process to be inside the delegated
 				// budget, and the external launcher — not the daemon — moves it.

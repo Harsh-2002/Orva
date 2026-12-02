@@ -1078,7 +1078,6 @@ budget=$base/orva.budget
 [ "$(sed -n 's/^0:://p' /proc/self/cgroup)" = /openrc.orva/orva.supervisor ]
 printf '%s\n' '+cpu +memory +pids' > "$budget/cgroup.subtree_control"
 printf '%s\n' 0 > "$budget/orva.daemon/cgroup.procs"
-export ORVA_MANAGED_WORKLOAD_PARENT="$budget/orva.workers"
 user=$1
 binary=$2
 shift 2

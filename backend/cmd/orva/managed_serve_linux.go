@@ -40,7 +40,6 @@ func managedOwnerConfig(dataDir string) artifactfs.OwnerConfig {
 		MetadataRoot: filepath.Join(dataDir, "sealed-owner"),
 		CodeRoot:     filepath.Join(dataDir, "sealed-code"),
 		RuntimeRoot:  filepath.Join(dataDir, "sealed-runtime"),
-		Parent:       os.Getenv(managedParentEnv),
 		CodeLimits: artifactfs.Limits{Generations: 1024, Leases: 512, Staging: 8, Entries: 16384,
 			PathBytes: 4096, LinkBytes: 4096, ManifestBytes: 8 << 20, Bytes: 8 << 30, FileBytes: 64 << 20},
 		RuntimeLimits: artifactfs.Limits{Generations: 8, Leases: 512, Staging: 2, Entries: 32768,
@@ -60,13 +59,11 @@ func managedOutputConfig(dataDir string, limits artifactfs.Limits) builder.Outpu
 
 func openManagedBootOwner(ctx context.Context, dataDir string, record servingmode.Record, create bool) (*artifactfs.Owner, *workloadfence.Budget, error) {
 	cfg := managedOwnerConfig(dataDir)
-	if _, set := os.LookupEnv(managedParentEnv); !set {
-		parent, err := workloadfence.DefaultServingParent()
-		if err != nil {
-			return nil, nil, fmt.Errorf("derive managed workload parent: %w", err)
-		}
-		cfg.Parent = parent
+	parent, err := workloadfence.DefaultServingParent()
+	if err != nil {
+		return nil, nil, fmt.Errorf("derive managed workload parent: %w", err)
 	}
+	cfg.Parent = parent
 	if create {
 		for _, path := range []string{cfg.MetadataRoot, cfg.CodeRoot, cfg.RuntimeRoot, managedOutputConfig(dataDir, cfg.CodeLimits).MetadataRoot} {
 			if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {

@@ -708,8 +708,8 @@ Per-function caps are enforced in two places:
 Managed serving refuses startup without a usable cgroup-v2 delegation. Orva
 moves itself into `orva.daemon`, enables controllers on the empty parent, and
 places workers below `orva.workers`. It never searches writable ancestors.
-Custom launchers can specify the exact `orva.workers` child using
-[`ORVA_MANAGED_WORKLOAD_PARENT`](CONFIG.md#host-storage-and-delegation).
+If started in the designated `orva.daemon` leaf, Orva verifies the
+immediate budget and its existing `orva.workers` sibling.
 The Docker entrypoint moves its known `tini` parent into the sibling
 `orva.supervisor` leaf so it does not block controller enablement.
 

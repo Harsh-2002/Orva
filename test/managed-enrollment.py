@@ -109,8 +109,7 @@ def main():
     scratch = data.parent
     witness = scratch / "witness-host" / "witness"
     env = {**os.environ, "ORVA_DATA_DIR": str(data),
-           "ORVA_MANAGED_WITNESS_PATH": str(witness),
-           "ORVA_MANAGED_WORKLOAD_PARENT": str(budget / "orva.workers")}
+           "ORVA_MANAGED_WITNESS_PATH": str(witness)}
     key = None
     dependency_cases = DEPENDENCIES if os.environ.get("ORVA_APPROVED_REGISTRIES") == "1" else {}
 
@@ -321,8 +320,7 @@ def portable(run, boot, stop, request, api, data, witness, budget, owners, old_b
     g = budget.with_name(budget.name + "-host-b")
     g.mkdir()
     shutil.copytree(data / "rootfs", b / "rootfs", symlinks=True)
-    host_b = {"ORVA_DATA_DIR": str(b), "ORVA_MANAGED_WITNESS_PATH": str(w),
-              "ORVA_MANAGED_WORKLOAD_PARENT": str(g / "orva.workers")}
+    host_b = {"ORVA_DATA_DIR": str(b), "ORVA_MANAGED_WITNESS_PATH": str(w)}
     run("setup", "--managed-witness", str(w), host=host_b)
     assert witness.read_bytes() != w.read_bytes()
     archive = scratch / "portable.tar.gz"
