@@ -172,7 +172,9 @@ never been executed.
   `ci.yml` (**all** verification) and `release.yml` (**build + publish only, no
   testing**).
 - **Two-stage: verify on push/PR, ship on tag.** `ci.yml` runs on PRs and every push
-  to `main` (docs-only changes skip only the fast lint/go/ui/docker jobs).
+  to `main` (docs-only changes skip the lint/Go/UI/Docker jobs, including the
+  Go race matrix). New PR revisions supersede older ones; each `main` SHA can
+  complete independently for the exact-commit release gate.
 - **Move `CHANGELOG.md`'s `## Unreleased` section under the new version heading
   before tagging.** Releases are dated, not semver, so "breaking" is never
   implied by the version — it has to be written down. Anything an operator must

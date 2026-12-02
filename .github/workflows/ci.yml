@@ -39,13 +39,11 @@ on:
     - cron: "0 3 * * 0" # released server installers
     - cron: "0 4 * * 0" # released CLI installers
 
-# Event name is part of the key: `schedule` and `push` both default
-# `github.ref` to `refs/heads/main`, so without this a Sunday scheduled
-# sweep and a same-day push would land in the same group and cancel
-# each other.
+# Supersede old PR revisions. Main needs an independent result for each
+# release-eligible SHA, and dispatches must not cancel other suites.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.sha || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -68,21 +66,21 @@ jobs:
   # jobs are path-routed.
   changes:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       code: ${{ steps.code.outputs.code }}
       cli: ${{ steps.filter.outputs.cli }}
       cli_installers: ${{ steps.filter.outputs.cli_installers }}
       server_install: ${{ steps.filter.outputs.server_install }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Separate step: 'code' needs the 'every' quantifier so its patterns
       # combine as pure exclusions (picomatch inverts each '!'-prefixed
       # pattern's own match, then 'every' ANDs them — a file counts as
       # 'code' only if it evades every exclusion). The filters below use
       # the default 'some' quantifier (any pattern match = included), which
       # 'every' would break.
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: code
         with:
           predicate-quantifier: 'every'
@@ -92,7 +90,7 @@ jobs:
               - '!docs/screenshots/**'
               - '!LICENSE'
               - '!.github/ISSUE_TEMPLATE/**'
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -127,9 +125,9 @@ jobs:
   agent-docs:
     name: agent guides use AGENTS.md
     if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: require regular AGENTS.md files
         run: |
           git ls-files --error-unmatch AGENTS.md >/dev/null
@@ -169,17 +167,17 @@ jobs:
           - language: python
             build-mode: none
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
       - name: autobuild
         if: matrix.build-mode == 'autobuild'
-        uses: github/codeql-action/autobuild@v4
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       - name: analyze
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
 
@@ -188,15 +186,15 @@ jobs:
     name: workflow + shell lint
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' || github.event_name == 'pull_request') &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           # Without this, setup-go pins to the runner image's stale cached Go.
@@ -258,49 +256,44 @@ jobs:
             test/cli/lib/*.sh
 
   go:
-    name: go ${{ matrix.go }} / ${{ matrix.os }}
+    name: Go vet, server build and vulnerability scan
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' || github.event_name == 'pull_request') &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04]
-        go: ["1.27.x"]
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
-          # No npm cache — every CI run starts from scratch so we
-          # never pick up a stale lockfile or dependency tree.
-          cache: ""
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ matrix.go }}
+          go-version: "1.27.x"
           # govulncheck scans the stdlib, so a stale toolchain fails on CVEs the code cannot fix.
           check-latest: true
           # No build cache for the same reason.
           cache: false
 
       - name: build ui + embed adapters
-        # //go:embed all:ui_dist needs the dir populated before vet/test/
-        # build. `make embed` does the npm ci + vite build + cp into
-        # backend/internal/server/ui_dist.
-        run: |
-          make embed
+        run: &embed-dashboard-and-adapters |
+          make docs-embed
+          npm --prefix frontend ci --no-audit --no-fund
+          npm --prefix frontend run build
+          rm -rf backend/internal/server/ui_dist
+          cp -r frontend/dist backend/internal/server/ui_dist
           make adapters-embed
 
       - name: go vet
         run: go vet ./...
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
 
@@ -308,10 +301,6 @@ jobs:
         run: |
           node --test backend/runtimes/test/node_sdk_channel.test.js
           python3 -m unittest discover -s backend/runtimes/test -p 'test_*.py'
-
-      - name: go test
-        # database alone runs ~14 min under -race; the 10 min default panics it.
-        run: go test -count=1 -race -timeout 30m ./...
 
       - name: go build (server binary)
         run: |
@@ -337,22 +326,88 @@ jobs:
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -format json ./... > govulncheck.json
           python3 scripts/govulncheck-gate.py govulncheck.json
 
+  go-race:
+    name: Go race (${{ matrix.suite }})
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'push' || github.event_name == 'pull_request') &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [packages, database, database-authority, database-maintenance]
+    env:
+      DATABASE_PACKAGE: ./backend/internal/database
+      DATABASE_AUTHORITY_TESTS: ^Test(Workload|PublishWorkload|Managed|IAM|CreateManaged|SDKPermission|DeploymentCredentials|Exposure)
+      DATABASE_MAINTENANCE_TESTS: ^Test(Scrub|Sweep|DeleteFunction|ResumeFunctionDeletes|Reclaim)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache: false
+
+      # The database shards compile the same test package.
+      # Every test still runs with -count=1.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.GOCACHE }}
+          key: go-race-v1-ubuntu26-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.suite == 'packages' && 'packages' || 'database' }}-${{ hashFiles('go.mod', 'go.sum') }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.suite == 'packages'
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Embed dashboard and adapters
+        if: matrix.suite == 'packages'
+        run: *embed-dashboard-and-adapters
+
+      - name: Run race tests outside the database package
+        if: matrix.suite == 'packages'
+        shell: bash
+        run: |
+          database="$(go list -race "$DATABASE_PACKAGE")"
+          packages="$(go list -race ./... | grep -Fvx "$database")"
+          mapfile -t test_packages <<< "$packages"
+          go test -count=1 -race -timeout 30m "${test_packages[@]}"
+
+      - name: Run remaining database race tests
+        if: matrix.suite == 'database'
+        run: go test -count=1 -race -timeout 30m -skip "$DATABASE_AUTHORITY_TESTS|$DATABASE_MAINTENANCE_TESTS" "$DATABASE_PACKAGE"
+
+      - name: Run database workload authority race tests
+        if: matrix.suite == 'database-authority'
+        run: go test -count=1 -race -timeout 30m -run "$DATABASE_AUTHORITY_TESTS" "$DATABASE_PACKAGE"
+
+      - name: Run database maintenance race tests
+        if: matrix.suite == 'database-maintenance'
+        run: go test -count=1 -race -timeout 30m -run "$DATABASE_MAINTENANCE_TESTS" "$DATABASE_PACKAGE"
+
   ui:
     name: ui build
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' || github.event_name == 'pull_request') &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
-          cache: ""
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: npm ci
         working-directory: frontend
@@ -378,18 +433,18 @@ jobs:
     name: docker image smoke
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' || github.event_name == 'pull_request') &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: build image (no push, no cache)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: false
@@ -454,17 +509,14 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    concurrency:
-      group: e2e-source-${{ matrix.arch }}-${{ github.ref }}
-      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
 
@@ -472,7 +524,7 @@ jobs:
       # compiled without building it first: //go:embed all:ui_dist is a
       # compile error on an absent directory. `make build` runs the Vite
       # build itself when ui_dist is empty, which is why this job needs Node.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: ""
@@ -650,7 +702,7 @@ jobs:
     name: CLI unit tests
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         needs.changes.result == 'success' &&
@@ -659,8 +711,8 @@ jobs:
         (inputs.suite == 'cli' || inputs.suite == 'all')))
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           check-latest: true
@@ -675,11 +727,11 @@ jobs:
     needs: cli-unit
     # Do not inherit the PR-only `changes` job's skipped state through
     # cli-unit: run whenever the direct CLI unit-test gate actually passed.
-    if: always() && needs.cli-unit.result == 'success'
+    if: ${{ !cancelled() && needs.cli-unit.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           # CLI release binaries are built here; keep them on the same patched toolchain.
@@ -694,7 +746,7 @@ jobs:
     name: CLI installer (Linux/${{ matrix.arch }})
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         needs.changes.result == 'success' &&
@@ -718,7 +770,7 @@ jobs:
       ORVA_CLI_TEST_IMAGE: ubuntu:24.04
       EXPECTED_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install jq + curl
         run: sudo apt-get -o Acquire::Retries=6 -o Acquire::http::Timeout=60 update -qq &&
           sudo apt-get -o Acquire::Retries=6 -o Acquire::http::Timeout=60 install -y jq curl
@@ -752,7 +804,7 @@ jobs:
     name: CLI installer (macOS/${{ matrix.arch }})
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         needs.changes.result == 'success' &&
@@ -775,7 +827,7 @@ jobs:
       ORVA_VERSION: ${{ inputs.tag || github.event.release.tag_name }}
       EXPECTED_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: fetch exact released installer
         if: github.event_name == 'release' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
@@ -814,7 +866,7 @@ jobs:
     name: CLI installer (Windows/${{ matrix.arch }})
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         needs.changes.result == 'success' &&
@@ -837,7 +889,7 @@ jobs:
       ORVA_VERSION: ${{ inputs.tag || github.event.release.tag_name }}
       EXPECTED_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: fetch exact released installer
         if: github.event_name == 'release' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: pwsh
@@ -899,11 +951,11 @@ jobs:
     name: released CLI upgrade round-trip
     needs: cli-install-linux
     # cli-install-linux itself depends on the PR-only `changes` router and uses
-    # always() so it can run for releases. Without an explicit status guard
+    # !cancelled() so it can run for releases. Without an explicit status guard
     # here, GitHub propagates that skipped ancestor and silently skips this job
     # even after both Linux installer matrix legs succeed.
     if: >-
-      always() &&
+      !cancelled() &&
       needs.cli-install-linux.result == 'success' &&
       (github.event_name == 'release' ||
        (github.event_name == 'schedule' && github.event.schedule == '0 4 * * 0') ||
@@ -914,7 +966,7 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install jq + curl
         run: sudo apt-get -o Acquire::Retries=6 -o Acquire::http::Timeout=60 update -qq &&
           sudo apt-get -o Acquire::Retries=6 -o Acquire::http::Timeout=60 install -y jq curl
@@ -933,7 +985,7 @@ jobs:
     name: server installer (${{ matrix.distro }})
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         needs.changes.result == 'success' &&
@@ -956,7 +1008,7 @@ jobs:
     env:
       ORVA_VERSION: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install jq + curl
         run: |
           sudo apt-get update -qq
@@ -1025,7 +1077,7 @@ jobs:
     name: native systemd + Node/Python engine (${{ matrix.arch }})
     needs: changes
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         needs.changes.result == 'success' &&
@@ -1047,7 +1099,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install jq
         run: |
           sudo apt-get update -qq
@@ -1110,7 +1162,7 @@ jobs:
       IMAGE: ghcr.io/harsh-2002/orva:latest
       EXPECTED_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
