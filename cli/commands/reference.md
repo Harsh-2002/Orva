@@ -363,7 +363,11 @@ MCP invocation tools report storage pressure as a tool error before execution.
 Cron dispatch checks the same reservation and records a failed schedule tick
 without running user code; queued jobs reserve before claiming an attempt.
 
-For writer-drain checks, `GET {{ORIGIN}}/api/v1/system/health` reports
+`GET {{ORIGIN}}/api/v1/system/health` includes `image`, the publication reference
+linked by the container build. Native and unstamped builds return an empty string;
+retagging an image leaves its build metadata unchanged.
+
+For writer-drain checks, the same endpoint reports
 `writer.critical_queue_bytes`, `writer.activity_queue_bytes`, and
 `writer.telemetry_queue_bytes`. These include
 accepted jobs still in the channel, being committed, or awaiting retry; a

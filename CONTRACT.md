@@ -202,6 +202,8 @@ never been executed.
   **Makefile → Dockerfile → release.yml**. Go silently ignores unknown `-X` targets,
   so renaming the `version` package or its vars must be done in **all three** or the
   binary ships `dev`/`unknown`.
+  The container-only `version.ImageRef` uses `IMAGE_REF` from Release → Dockerfile;
+  native builds leave it empty.
 
 ## 8. CLI hard constraints (`cli/`)
 

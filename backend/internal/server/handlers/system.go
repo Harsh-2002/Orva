@@ -178,14 +178,12 @@ func (h *SystemHandler) Health(w http.ResponseWriter, r *http.Request) {
 		warnings = append(warnings, "cgroup v2 controllers are not delegated; per-sandbox CPU, pid, and hard memory caps are unavailable")
 	}
 
-	// Only a container image stamps ORVA_IMAGE: the release publishes one tag
-	// (:latest) and bare metal has none, so a Version-derived ref would 404.
 	resp := map[string]any{
 		"status":         overall,
 		"version":        version.Version,
 		"commit":         version.Commit,
 		"build_time":     version.BuildTime,
-		"image":          os.Getenv("ORVA_IMAGE"),
+		"image":          version.ImageRef,
 		"uptime_seconds": int(uptime),
 		"database": map[string]any{
 			"status": dbStatus,
