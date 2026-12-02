@@ -755,12 +755,8 @@ func TestDownloadVerifyApply(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := filepath.EvalSymlinks(real)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resolved != want {
-			t.Fatalf("EvalSymlinks(link) = %q, want %q", resolved, want)
+		if resolved != real {
+			t.Fatalf("EvalSymlinks(link) = %q, want %q", resolved, real)
 		}
 		checksumsBody = goodSum + "  " + asset + "\n"
 		if err := downloadVerifyApply(context.Background(), rel, resolved); err != nil {

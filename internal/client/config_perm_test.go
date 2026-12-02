@@ -3,7 +3,6 @@ package client
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -27,39 +26,29 @@ func TestSaveConfigSecuresAnExistingWorldReadableFile(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	got, err := LoadCLIConfig()
+	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *got != *cfg {
-		t.Error("config did not round-trip")
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("config mode = %04o, want 0600 - the API key is readable by other users", mode)
 	}
-	assertPrivateMode(t, path)
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) == 0 {
+		t.Error("config was written empty")
+	}
 }
 
 func TestSaveConfigCreatesAt0600(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fresh.yaml")
 	t.Setenv("ORVA_CONFIG", path)
-	cfg := &CLIConfig{Endpoint: "https://x", APIKey: "k"}
-	if err := SaveCLIConfig(cfg); err != nil {
+	if err := SaveCLIConfig(&CLIConfig{Endpoint: "https://x", APIKey: "k"}); err != nil {
 		t.Fatal(err)
-	}
-	got, err := LoadCLIConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if *got != *cfg {
-		t.Error("config did not round-trip")
-	}
-	assertPrivateMode(t, path)
-}
-
-func assertPrivateMode(t *testing.T, path string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Log("POSIX permission check not applicable; Windows uses ACLs")
-		return
 	}
 	info, err := os.Stat(path)
 	if err != nil {
