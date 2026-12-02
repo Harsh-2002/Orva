@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Run against a disposable loopback instance with ORVA_WRITE_TIMEOUT_SEC=1."""
+import hashlib
+import hmac
+import json
 import os
 import socket
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -22,6 +26,10 @@ async function* stream() {
 }
 
 exports.handler = async event => {
+  if (event.headers["x-orva-trigger"] === "inbound_webhook") {
+    await wait(event.body === "timeout" ? 10000 : 1400);
+    return "signed webhook";
+  }
   switch (event.path) {
     case "/work":
       await wait(1400);
@@ -32,7 +40,7 @@ exports.handler = async event => {
     case "/stream":
       return stream();
     case "/large":
-      return "x".repeat(8 * 1024 * 1024);
+      return "x".repeat(16 * 1024 * 1024);
     default:
       return "ready";
   }
@@ -70,13 +78,61 @@ def exercise(c, origin, fid):
         while time.monotonic() < deadline:
             executions = c.get(f"/api/v1/executions?function_id={fid}&limit=10")["executions"]
             timed_out = any("write response:" in row["error_message"]
-                            and "timeout" in row["error_message"] for row in executions)
+                            and ("timeout" in row["error_message"] or "deadline exceeded" in row["error_message"])
+                            for row in executions)
             if timed_out:
                 break
             time.sleep(0.1)
         check("buffered write timed out while the client was still connected and not reading", timed_out)
     status, body = c.req("GET", base)
     check("a subsequent invocation still returned normally", status == 200 and body == "ready")
+
+
+def request(c, path, body=None, headers=None):
+    req = urllib.request.Request(c.base + path, data=body, headers={**c._headers(), **(headers or {})})
+    try:
+        resp = urllib.request.urlopen(req, timeout=15)
+    except urllib.error.HTTPError as exc:
+        resp = exc
+    with resp:
+        return resp.status, resp.headers, resp.read()
+
+
+def exercise_triggers(c, fid):
+    for route, expected_status, expected_body in (
+        ("/work", 200, b"finished"),
+        ("/timeout", 504, None),
+    ):
+        _, headers, _ = request(c, f"/fn/{fid}{route}")
+        original = headers["X-Orva-Execution-ID"]
+        if not original:
+            raise AssertionError("original execution ID missing")
+        execution = f"/api/v1/executions/{original}"
+        deadline = time.monotonic() + 5
+        while any(c.req("GET", path, expect=(200, 404))[0] == 404
+                  for path in (execution, execution + "/request")):
+            if time.monotonic() >= deadline:
+                raise AssertionError("original request was not captured")
+            time.sleep(0.1)
+        status, replayed, body = request(c, execution + "/replay", b"{}")
+        check(f"replay {route} returned its full HTTP {expected_status} response",
+              status == expected_status and (body == expected_body if expected_body is not None
+                                              else json.loads(body)["error"]["code"] == "TIMEOUT"),
+              f"HTTP {status}; body={body[:120]!r}" if status != expected_status else f"HTTP {status}")
+        if expected_status == 200:
+            check("replay response identified the original execution", replayed["X-Orva-Replay-Of"] == original)
+
+    c.review_permissions(fid)
+    created = c.post(f"/api/v1/functions/{fid}/inbound-webhooks", {
+        "name": "deadline", "signature_format": "hmac_sha256_hex",
+        **c.exposure_revision("inbound", fid),
+    })
+    for data, expected_status in ((b"work", 200), (b"timeout", 502)):
+        signature = hmac.new(created["secret"].encode(), data, hashlib.sha256).hexdigest()
+        status, _, body = request(c, created["trigger_url"], data, {"X-Orva-Signature": signature})
+        check(f"signed webhook returned its full HTTP {expected_status} response",
+              status == expected_status and (body == b"signed webhook" if status == 200
+                                              else json.loads(body)["error"]["code"] == "INVOKE_FAILED"))
 
 
 def main():
@@ -98,6 +154,7 @@ def main():
             raise AssertionError("scratch function did not become active")
         c.configure_function(fn["id"], timeout_ms=5000, memory_mb=256)
         exercise(c, origin, fn["id"])
+        exercise_triggers(c, fn["id"])
     finally:
         c.delete(base)
     return summary()

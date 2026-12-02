@@ -48,11 +48,12 @@ const maxInboundBody = 6 * 1024 * 1024 // 6 MiB
 // so the middleware applies — but we read the raw body via io.ReadAll
 // so signature verification sees exactly what the upstream sent).
 type InboundTriggerHandler struct {
-	DB       *database.Database
-	Registry *registry.Registry
-	Pool     *pool.Manager
-	Metrics  *metrics.Metrics
-	SDKAuth  *sdkauth.Authenticator
+	DB                   *database.Database
+	Registry             *registry.Registry
+	Pool                 *pool.Manager
+	Metrics              *metrics.Metrics
+	SDKAuth              *sdkauth.Authenticator
+	BufferedWriteTimeout time.Duration
 
 	// Managed resolves only attested, published mappings and dispatches only to
 	// the exact current managed Factory generation. There is no legacy fallback.
@@ -186,6 +187,7 @@ func (h *InboundTriggerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
+	w = respond.BufferWriteDeadline(w, h.BufferedWriteTimeout)
 	acq, err := h.Pool.Acquire(r.Context(), fn.ID)
 	if err != nil {
 		// Shared taxonomy, as on the HTTP invoke path: a webhook sender

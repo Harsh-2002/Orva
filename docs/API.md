@@ -644,7 +644,8 @@ This prevents an accepted function's completion record from being lost just
 because the writer queue filled after the function executed.
 The function's `timeout_ms` starts after admission, when a worker is ready.
 For buffered HTTP results and execution errors, the write deadline starts
-when Orva is ready to send the response.
+when Orva is ready to send the response. The same applies to execution replay
+and inbound webhook execution responses.
 Replay capture begins only after a worker has been acquired, so rejected
 requests have no replay body even when capture is enabled.
 

@@ -772,7 +772,8 @@ loopback instance with `ORVA_WRITE_TIMEOUT_SEC=1` and a working Node sandbox.
 Set `ORVA_URL` and `ORVA_API_KEY` for that instance and run
 `ORVA_WRITE_DEADLINE_TEST=disposable python3 test/e2e/write_deadline.py`.
 The probe deploys and removes its own function and checks cold startup, the
-execution-timeout response, streaming, and a stalled buffered-response reader.
+execution-timeout response, streaming, a stalled buffered-response reader,
+replay, and signed inbound webhooks.
 
 Modules are discovered from `test/e2e/tests/test_*.py`; inspect that directory
 for the current inventory. Runtime check counts vary where loops are involved.
