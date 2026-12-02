@@ -331,12 +331,17 @@ results for each run. Qualify Docker Desktop on Apple Silicon and Windows
 11/WSL2 first, then OrbStack on macOS and Kiri on each supported desktop OS.
 Linux Docker results do not qualify desktop engines.
 
-In the [hosted server run](https://github.com/Harsh-2002/Orva/actions/runs/46934018555),
-`macos-26` had no Docker CLI and `windows-2025` had a Windows-container daemon.
-Neither built or ran the server. GitHub-hosted macOS arm64 does not expose
-nested virtualization, and Docker Desktop does not support Windows Server.
-Use a Mac and Windows 11 with a working local Linux engine to qualify those
-developer setups.
+The [hosted Windows Server 2025 run](https://github.com/Harsh-2002/Orva/actions/runs/46936641923/job/143659964885)
+passed on x64 with Orva `c35e5d99`, Ubuntu 24.04 under WSL 2 (kernel
+6.18.58.1), Docker Engine 29.1.3, and Compose 2.40.3. All 35 modules
+(1,227 checks, zero skips), both restart invocations, and all three cgroup
+probes passed. An earlier Windows run hit the same intermittent Python
+recursive SDK failure seen on Linux.
+
+The [hosted macOS arm64 run](https://github.com/Harsh-2002/Orva/actions/runs/46936641923/job/143659963513)
+was blocked before the build: it had no Docker CLI and reported
+`kern.hv_support: 0`. Docker Desktop on macOS and Windows still requires
+separate qualification on those developer setups.
 
 Linux baseline (2026-12-02): Orva `f5aeb3d5`, Debian 13 amd64, Docker
 29.9.3, Compose 5.7.0, kernel 7.2.11. The launcher passed all 35 modules
