@@ -26,8 +26,10 @@ a terminal, it defaults to Docker Compose if available, otherwise native Linux.
 To choose explicitly, add `-s -- --docker`, `-s -- --bare-metal`, or
 `-s -- --cli-only` after `sh`.
 
-Once the server is running, open the URL printed by the installer (port **8443**
-by default) and create your administrator account.
+Open the URL printed by the installer and create your administrator account.
+The default port is **8443**. To use a different port, append
+`-s -- --port 8080` after `sh`. For native Linux this changes the server's
+listen port; for Docker it changes the published host port.
 
 ### Just the CLI
 
@@ -81,10 +83,11 @@ It is under active development and best suited to homelabs and internal tools.
 
 ## Environment variables
 
-The default install does not require any environment variables. To change
-server settings, set them on the `orva` service or under `environment:` in
-Docker Compose. To change the **host port** in the installer's Compose setup,
-pass `--port` to the installer instead.
+You don't need to set any environment variables for a default install. The
+server supports the nine optional variables below. Native installs can set
+them in the service configuration; Docker deployments can set them under
+`environment:`. To change only the Docker host port, use the installer's
+`--port` option or edit the Compose `ports` mapping.
 
 ### Common server settings
 
@@ -97,8 +100,15 @@ pass `--port` to the installer instead.
 | `ORVA_TRUSTED_PROXY` | Trust forwarded client addresses (default: `false`). Enable only behind a trusted proxy that supplies `X-Forwarded-For`. |
 
 For longer HTTP responses, use `orva serve --write-timeout=90s` (default `60s`).
-Set the HTTP listener with `orva serve --host=127.0.0.1 --port=8443` (defaults: `0.0.0.0:8443`).
-Restrict browser origins with `orva serve --cors-origin=https://dashboard.example`; repeat the flag for multiple origins.
+For a direct launch, these two commands are equivalent:
+
+```sh
+ORVA_HOST=127.0.0.1 ORVA_PORT=8080 orva serve
+orva serve --host=127.0.0.1 --port=8080
+```
+
+Restrict browser origins with `orva serve --cors-origin=https://dashboard.example`;
+repeat the flag for multiple origins.
 
 ### Advanced deployment and diagnostics
 

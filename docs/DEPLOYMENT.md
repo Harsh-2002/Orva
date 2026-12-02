@@ -356,13 +356,20 @@ and restates the existing command with the flag appended. On OpenRC, set
 `orva_write_timeout=90s` (or your configured duration) in `/etc/conf.d/orva`;
 the installed service passes it as `--write-timeout`.
 
-The bare-metal installer uses `serve --port` in the service command and
-preserves the port in its previous generated unit unless you supply a new one.
-For systemd, set `Environment=ORVA_HOST=127.0.0.1` in a drop-in to bind to
-loopback. For OpenRC, set `orva_listen_host=127.0.0.1` in `/etc/conf.d/orva`.
-Pass `--port` to the installer to change the generated service port. If you
-manage the command yourself, either use `--host` and `--port` or set
-`ORVA_HOST` and `ORVA_PORT`; each explicit flag overrides its variable.
+The bare-metal installer sets the service's default `ORVA_PORT` from
+`--port` or the install-time `ORVA_PORT`. To change the native listener after
+installing, set both variables in a systemd drop-in (`systemctl edit orva`):
+
+```ini
+[Service]
+Environment=ORVA_HOST=127.0.0.1
+Environment=ORVA_PORT=8080
+```
+
+Then run `systemctl restart orva`. For OpenRC, put `ORVA_HOST=127.0.0.1`
+and `ORVA_PORT=8080` on separate lines in `/etc/conf.d/orva`, then run
+`rc-service orva restart`. If your service command includes `--host` or
+`--port`, each explicit flag overrides its variable.
 
 New systemd units also set `RestartPreventExitStatus=78`. An exit 78 is a
 [startup configuration refusal](OPERATIONS.md#serving-startup-exits-78), not a

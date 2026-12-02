@@ -22,7 +22,8 @@ unreleased range, and the sections below as the record for everything before it.
 
 - The HTTP listener accepts either `ORVA_HOST` and `ORVA_PORT` or
   `orva serve --host` and `--port`. Explicit flags take precedence per setting.
-  Update the generated bare-metal service port with the installer's `--port`.
+  The native installer sets the service's default `ORVA_PORT`; override it
+  in a systemd drop-in or `/etc/conf.d/orva`.
 - Replace `ORVA_CORS_ORIGINS` with one `orva serve --cors-origin` flag per
   origin. Keep those flags in the destination service configuration so
   same-owner and portable restores keep the local policy. Startup refuses

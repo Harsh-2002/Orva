@@ -85,8 +85,9 @@ host address and port while leaving the container listener at its default.
 The same loopback setup can use `ORVA_HOST=127.0.0.1 ORVA_PORT=8080 orva serve`.
 For each setting, the order is explicit flag, nonempty environment variable,
 then default. An invalid effective setting refuses startup. At install time,
-the Linux installer's `ORVA_PORT` configures the service port on bare metal or
-the published host port for Docker.
+the Linux installer's `--port` (or `ORVA_PORT`) sets the native service's
+default listen port or the published host port for Docker. See
+[deployment](DEPLOYMENT.md#bare-metal) for native service overrides.
 
 ## Browser origins
 

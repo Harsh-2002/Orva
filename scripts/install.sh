@@ -139,7 +139,8 @@ OPTIONS:
   --data-dir <dir>    data directory (default: /var/lib/orva)         [ORVA_DATA_DIR]
   --cli-path <path>   CLI destination (default: /usr/local/bin/orva)  [ORVA_CLI_PATH]
   --compose-dir <d>   Docker compose dir (default: /opt/orva)         [ORVA_COMPOSE_DIR]
-  --port <n>          listen port / Docker host port (default: 8443)  [ORVA_PORT]
+  --port <n>          native listen port / Docker published port     [ORVA_PORT]
+                      (default: 8443; explicit flag wins)
   --runtime <name>    Docker container runtime (auto-detected if unset; [ORVA_DOCKER_RUNTIME]
                       Kata qemu/clh supported, gVisor/runsc refused)
   --repo <owner/name> GitHub repo (default: ${REPO})                  [ORVA_REPO]
@@ -980,7 +981,7 @@ Wants=network-online.target
 Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_USER}
-ExecStart=${PREFIX}/bin/orva serve --port=${PORT}
+ExecStart=${PREFIX}/bin/orva serve
 Restart=on-failure
 # The restore endpoint exits 70 on purpose to force a restart under
 # Restart=on-failure. Listed explicitly so the intent survives a future
@@ -1009,6 +1010,7 @@ ProtectKernelModules=true
 LimitNOFILE=65536
 LimitNPROC=8192
 Environment=ORVA_DATA_DIR=${DATA_DIR}
+Environment=ORVA_PORT=${PORT}
 Environment=ORVA_DISABLE_USERNS=${SERVICE_DISABLE_USERNS}
 
 [Install]
@@ -1018,10 +1020,7 @@ EOF
 #!/sbin/openrc-run
 description="Orva self-hosted serverless platform"
 command="${PREFIX}/share/orva/scripts/orva-openrc-launch"
-command_args="${SERVICE_USER} ${PREFIX}/bin/orva --port=${PORT}"
-if [ -n "\${orva_listen_host:-}" ]; then
-    command_args="\$command_args --host=\$orva_listen_host"
-fi
+command_args="${SERVICE_USER} ${PREFIX}/bin/orva"
 if [ -n "\${orva_write_timeout:-}" ]; then
     command_args="\$command_args --write-timeout=\$orva_write_timeout"
 fi
@@ -1036,6 +1035,8 @@ output_log="/var/log/orva.log"
 error_log="/var/log/orva.log"
 
 export ORVA_DATA_DIR="${DATA_DIR}"
+export ORVA_HOST="\${ORVA_HOST:-\${orva_listen_host:-}}"
+export ORVA_PORT="\${ORVA_PORT:-${PORT}}"
 export ORVA_DISABLE_USERNS="${SERVICE_DISABLE_USERNS}"
 export orva_cors_origins
 

@@ -160,7 +160,7 @@ else
         || die "orva openrc unit would not restart after a backup restore"
     [[ "$unit" != *"command_background="* ]] \
         || die "command_background backgrounds the daemon out of supervise-daemon's view"
-    grep -Eq '^command_args=".* --port=[0-9]+"$|^export ORVA_PORT="[0-9]+"$' <<<"$unit" \
+    grep -Eq '^command_args=".* --port=[0-9]+"$|^export ORVA_PORT="([0-9]+|\$\{ORVA_PORT:-[0-9]+\})"$' <<<"$unit" \
         || die "orva openrc unit ignores --port, so the installer's URL would lie"
     docker exec "$CONTAINER" rc-update add orva default \
         || warn "rc-update add reported error"
