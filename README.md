@@ -84,7 +84,7 @@ It is under active development and best suited to homelabs and internal tools.
 ## Environment variables
 
 You don't need to set any environment variables for a default install. The
-server supports the nine optional variables below. Native installs can set
+server supports the seven optional variables below. Native installs can set
 them in the service configuration; Docker deployments can set them under
 `environment:`. To change only the Docker host port, use the installer's
 `--port` option or edit the Compose `ports` mapping.
@@ -96,8 +96,6 @@ them in the service configuration; Docker deployments can set them under
 | `ORVA_HOST` | HTTP bind address (default `0.0.0.0`, all IPv4 interfaces). `serve --host` overrides it. |
 | `ORVA_PORT` | HTTP listen port (default `8443`). `serve --port` overrides it. |
 | `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. With the standard Docker image, change the host volume or bind mount source and keep the container path `/var/lib/orva`. |
-| `ORVA_LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, or `error`. |
-| `ORVA_TRUSTED_PROXY` | Trust forwarded client addresses (default: `false`). Enable only behind a trusted proxy that supplies `X-Forwarded-For`. |
 
 For longer HTTP responses, use `orva serve --write-timeout=90s` (default `60s`).
 For a direct launch, these two commands are equivalent:
@@ -109,6 +107,8 @@ orva serve --host=127.0.0.1 --port=8080
 
 Restrict browser origins with `orva serve --cors-origin=https://dashboard.example`;
 repeat the flag for multiple origins.
+Use `orva serve --log-level=debug` for startup diagnostics. Enable
+`--trusted-proxy` only when all traffic reaches Orva through a proxy you control.
 
 ### Advanced deployment and diagnostics
 

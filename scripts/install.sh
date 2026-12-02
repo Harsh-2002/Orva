@@ -1038,7 +1038,7 @@ export ORVA_DATA_DIR="${DATA_DIR}"
 export ORVA_HOST="\${ORVA_HOST:-\${orva_listen_host:-}}"
 export ORVA_PORT="\${ORVA_PORT:-${PORT}}"
 export ORVA_DISABLE_USERNS="${SERVICE_DISABLE_USERNS}"
-export orva_cors_origins
+export orva_cors_origins orva_log_level orva_trusted_proxy
 
 depend() {
     need net
@@ -1088,6 +1088,9 @@ done <<ORVA_ORIGINS
 ${orva_cors_origins:-}
 ORVA_ORIGINS
 unset orva_cors_origins
+[ -z "${orva_log_level:-}" ] || set -- "$@" "--log-level=$orva_log_level"
+[ -z "${orva_trusted_proxy:-}" ] || set -- "$@" "--trusted-proxy=$orva_trusted_proxy"
+unset orva_log_level orva_trusted_proxy
 exec /usr/bin/setpriv --reuid "$user" --regid "$user" --init-groups -- "$binary" serve "$@"
 EOF
     chmod 0755 "$PREFIX/share/orva/scripts/orva.openrc" "$PREFIX/share/orva/scripts/orva-openrc-launch"

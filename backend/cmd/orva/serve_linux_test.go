@@ -187,6 +187,41 @@ func TestServeRefusesUnmigratedCORSEnvironment(t *testing.T) {
 	}
 }
 
+func TestServeRejectsInvalidStartupSettingsBeforeStorage(t *testing.T) {
+	for _, tc := range []struct {
+		name, env, value, flag, diagnostic string
+	}{
+		{name: "legacy log level", env: "ORVA_LOG_LEVEL", value: "debug", diagnostic: "supply --log-level explicitly"},
+		{name: "legacy proxy trust", env: "ORVA_TRUSTED_PROXY", value: "true", diagnostic: "supply --trusted-proxy explicitly"},
+		{name: "invalid log level", flag: "--log-level=verbose", diagnostic: "--log-level must be debug, info, warn, or error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ORVA_LOG_LEVEL", "")
+			t.Setenv("ORVA_TRUSTED_PROXY", "")
+			t.Setenv("ORVA_CORS_ORIGINS", "")
+			if tc.env != "" {
+				t.Setenv(tc.env, tc.value)
+			}
+			dir := filepath.Join(t.TempDir(), "instance")
+			t.Setenv("ORVA_DATA_DIR", dir)
+			cmd := newServeCmd()
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			if tc.flag != "" {
+				if err := cmd.ParseFlags([]string{tc.flag}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := runServe(cmd, nil); got != exitConfig || !strings.Contains(stderr.String(), tc.diagnostic) {
+				t.Fatalf("exit = %d, stderr = %q; want %d and %q", got, stderr.String(), exitConfig, tc.diagnostic)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("invalid startup setting accessed the instance directory: %v", err)
+			}
+		})
+	}
+}
+
 func TestPprofListenerUsesLoopback(t *testing.T) {
 	profiler, err := startPprof(0)
 	if err != nil {

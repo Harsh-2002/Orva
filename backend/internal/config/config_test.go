@@ -28,14 +28,12 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestSupportedEnvVars(t *testing.T) {
-	const expected = 3
+	const expected = 1
 	if len(SupportedEnvVars) != expected {
 		t.Errorf("SupportedEnvVars: want %d entries, got %d (%v)", expected, len(SupportedEnvVars), SupportedEnvVars)
 	}
 	want := map[string]bool{
-		"ORVA_DATA_DIR":      true,
-		"ORVA_LOG_LEVEL":     true,
-		"ORVA_TRUSTED_PROXY": true,
+		"ORVA_DATA_DIR": true,
 	}
 	for _, v := range SupportedEnvVars {
 		if !want[v] {
@@ -78,9 +76,7 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 // SupportedEnvVars so adding a knob without a loader block fails the build's
 // tests rather than shipping a name operators can set to no effect.
 var validSample = map[string]string{
-	"ORVA_DATA_DIR":      "/custom/data",
-	"ORVA_LOG_LEVEL":     "debug",
-	"ORVA_TRUSTED_PROXY": "true",
+	"ORVA_DATA_DIR": "/custom/data",
 }
 
 // TestEverySupportedEnvVarIsRead guards the phantom-knob regression: a name
@@ -147,7 +143,7 @@ func TestLoadNoEnv(t *testing.T) {
 
 func TestLoadEnvOverrides(t *testing.T) {
 	clearOrvaEnv(t)
-	t.Setenv("ORVA_LOG_LEVEL", "debug")
+	t.Setenv("ORVA_DATA_DIR", "/custom/data")
 	t.Setenv("ORVA_SESSION_DAYS", "30")
 
 	cfg, err := Load()
@@ -155,8 +151,8 @@ func TestLoadEnvOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Logging.Level != "debug" {
-		t.Errorf("log level: want debug, got %s", cfg.Logging.Level)
+	if cfg.Data.Dir != "/custom/data" {
+		t.Errorf("data dir: want /custom/data, got %s", cfg.Data.Dir)
 	}
 	if cfg.Security.SessionDays != 30 {
 		t.Errorf("session days: want 30, got %d", cfg.Security.SessionDays)

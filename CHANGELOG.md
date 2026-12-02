@@ -20,6 +20,9 @@ unreleased range, and the sections below as the record for everything before it.
 
 ### Upgrade notes
 
+- Move `ORVA_LOG_LEVEL` and `ORVA_TRUSTED_PROXY` to `serve --log-level`
+  and `--trusted-proxy`. Proxy trust is still off by default. A leftover
+  variable without its explicit flag causes startup to refuse.
 - The HTTP listener accepts either `ORVA_HOST` and `ORVA_PORT` or
   `orva serve --host` and `--port`. Explicit flags take precedence per setting.
   The native installer sets the service's default `ORVA_PORT`; override it

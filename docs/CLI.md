@@ -1145,6 +1145,10 @@ resolvable hostname; use unbracketed IPv6 such as `--host=::1`.
 You can also set `ORVA_HOST` and `ORVA_PORT`; an explicit flag overrides its
 corresponding variable.
 
+`--log-level` sets startup and server logging (`debug`, `info`, `warn`, or
+`error`). `--trusted-proxy` enables forwarded client addresses; use it only
+when the listener is reachable exclusively through your reverse proxy.
+
 Repeat `orva serve --cors-origin=https://dashboard.example` for each browser
 origin allowed by REST and MCP. Omit the flag or use `--cors-origin='*'` by
 itself to allow all origins. The setting belongs to the destination service

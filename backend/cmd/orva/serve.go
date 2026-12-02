@@ -57,6 +57,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().Int("port", 8443, "HTTP listen port (1–65535; overrides ORVA_PORT)")
 	cmd.Flags().Int("pprof-port", 0, "optional Go profiling port on 127.0.0.1 (0 disables profiling)")
 	cmd.Flags().StringArray("cors-origin", []string{"*"}, "allowed browser origin for REST and MCP (repeat for each origin)")
+	cmd.Flags().String("log-level", "info", "startup and server log level (debug, info, warn, error)")
+	cmd.Flags().Bool("trusted-proxy", false, "use forwarded client IPs from a trusted reverse proxy")
 	cmd.Flags().Duration("write-timeout", config.DefaultWriteTimeout, "HTTP response write timeout (positive duration, e.g. 90s or 2m)")
 	return cmd
 }
@@ -141,6 +143,23 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		fmt.Fprintln(cmd.ErrOrStderr(), err)
 		return exitConfig
 	}
+	for _, setting := range []struct{ env, flag string }{
+		{"ORVA_LOG_LEVEL", "log-level"},
+		{"ORVA_TRUSTED_PROXY", "trusted-proxy"},
+	} {
+		if os.Getenv(setting.env) != "" && !cmd.Flags().Changed(setting.flag) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s no longer configures serve; supply --%s explicitly before removing it\n", setting.env, setting.flag)
+			return exitConfig
+		}
+	}
+	logLevel, _ := cmd.Flags().GetString("log-level")
+	switch logLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		fmt.Fprintln(cmd.ErrOrStderr(), "--log-level must be debug, info, warn, or error")
+		return exitConfig
+	}
+	trustedProxy, _ := cmd.Flags().GetBool("trusted-proxy")
 	listenAddr, err := serveListenAddr(cmd)
 	if err != nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), err)
@@ -153,6 +172,8 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	}
 	cfg.Server.WriteTimeout = writeTimeout
 	cfg.Security.CORSOrigins = origins
+	cfg.Security.TrustedProxy = trustedProxy
+	cfg.Logging.Level = logLevel
 	setupLogger(cfg.Logging)
 	cfg.Data.Dir, err = filepath.Abs(cfg.Data.Dir)
 	if err != nil {

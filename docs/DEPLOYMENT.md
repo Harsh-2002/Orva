@@ -404,6 +404,11 @@ https://ops.example'
 Same-owner and portable restores do not import the source's startup policy.
 Keep the intended flags on the destination service before starting it.
 
+Append `--log-level=debug` or `--trusted-proxy` to the service command where
+needed. On OpenRC use `orva_log_level=debug` or `orva_trusted_proxy=true` in
+`/etc/conf.d/orva`. Remove `ORVA_LOG_LEVEL` and `ORVA_TRUSTED_PROXY` after
+moving their values to the new settings.
+
 - **Body size**: increase the proxy's body limit if you'll deploy
   large tarballs. Default Orva cap is 6 MB for invoke bodies (an
   over-limit body now returns `413 PAYLOAD_TOO_LARGE`, including chunked
@@ -413,7 +418,7 @@ Keep the intended flags on the destination service before starting it.
 - **Read timeout**: must exceed the longest function `timeout_ms`. SSE
   streams need a long read timeout (≥ 5 min recommended).
 - **`X-Forwarded-For`**: Orva **ignores** this header (and `X-Real-IP`)
-  unless you set `ORVA_TRUSTED_PROXY=true`. Left off, every rate limiter —
+  unless you pass `orva serve --trusted-proxy`. Left off, every rate limiter —
   per-function `rate_limit_per_min`, the login brute-force throttle, and the
   OAuth dynamic-registration limiter that is the only abuse control on the
   unauthenticated `POST /register` — keys on your proxy's own address, so

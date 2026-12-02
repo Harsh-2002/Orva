@@ -975,7 +975,7 @@ brute-force throttle, and the OAuth dynamic-registration cap on
 `POST /register` — buckets on one shared identity, and by default that is the
 **TCP peer address**, which cannot be forged over a completed handshake.
 `X-Forwarded-For` and `X-Real-IP` are ignored unless the operator sets
-`ORVA_TRUSTED_PROXY=true`. They used to be trusted unconditionally, so a caller
+`serve --trusted-proxy`. They used to be trusted unconditionally, so a caller
 who sent a different `X-Forwarded-For` on each request had no invoke limit and
 no login throttle at all.
 

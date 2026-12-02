@@ -9,8 +9,6 @@ import (
 // Supported server environment variables. Alphabetical order.
 var SupportedEnvVars = []string{
 	"ORVA_DATA_DIR",
-	"ORVA_LOG_LEVEL",
-	"ORVA_TRUSTED_PROXY",
 }
 
 type Config struct {
@@ -89,14 +87,6 @@ func applyEnvOverrides(cfg *Config) []string {
 		cfg.Data.Dir = v
 		cfg.Database.Path = v + "/orva.db"
 		cfg.Sandbox.RootfsDir = v + "/rootfs"
-	}
-	if v := os.Getenv("ORVA_LOG_LEVEL"); v != "" {
-		active = append(active, "ORVA_LOG_LEVEL")
-		cfg.Logging.Level = v
-	}
-	if v := os.Getenv("ORVA_TRUSTED_PROXY"); v == "true" || v == "1" {
-		active = append(active, "ORVA_TRUSTED_PROXY")
-		cfg.Security.TrustedProxy = true
 	}
 	// Accepted for first-boot import into the stored setting.
 	if v := os.Getenv("ORVA_SESSION_DAYS"); v != "" {
