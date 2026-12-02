@@ -756,11 +756,12 @@ make lint    # go vet ./...                 — 1.7 s, clean
 make test    # go test -count=1 ./...       — 23 s, all packages ok, zero skips
 ```
 
-**`make test` is not the CI command.** CI runs
-`go test -count=1 -race -timeout 30m ./...`. The `database` package alone takes
-about 14 minutes under `-race`, so omit `-timeout` and Go's 10-minute default
-panics it. A data race passes `make test` and reddens CI. Use the `-race` form
-before you claim green.
+**`make test` omits the race detector.** The local equivalent of the required
+CI race jobs is `go test -count=1 -race -timeout 30m ./...`. CI runs four
+parallel jobs: all other packages, database workload authority tests,
+database maintenance tests, and the remaining database tests.
+Keep `-timeout 30m` when running the combined command; the database package
+has exceeded Go's default 10-minute timeout on hosted runners.
 
 What this layer cannot tell you: anything involving nsjail, HTTP, the database
 on disk, the UI, the CLI as a shipped binary, or arm64.
@@ -2530,9 +2531,9 @@ A regression in `env.py` is invisible to CI.
 | CI job | Local equivalent | Where it differs |
 |---|---|---|
 | `agent-docs` | run the `require regular AGENTS.md files` step from `ci.yml` | none — checks tracked guide names and Git file modes |
-| `lint` | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`; then the `dash -n` + `shellcheck` invocations verbatim from `ci.yml:185-205` | shellcheck version drift; actionlint shells out to shellcheck if present |
-| `go` vet | `make lint` | CI runs `make embed` first, which **rewrites tracked files** |
-| `go` test | **`go test -count=1 -race ./...`** | `make test` omits `-race` |
+| `lint` | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`; then the `dash -n` + `shellcheck` invocations from `ci.yml` | shellcheck version drift; actionlint shells out to shellcheck if present |
+| `go` vet | `make lint` | CI first builds the dashboard with `npm ci` and refreshes the embedded docs and runtime adapters |
+| `go-race` | **`go test -count=1 -race -timeout 30m ./...`** | CI shards the command across four runners. It caches compilation outputs by runner, Go patch version, and module graph, with one cache for the database package and one for the other packages. `-count=1` reruns all tests |
 | `go` vuln | `govulncheck@v1.10.0 -format json ./...` piped through `scripts/govulncheck-gate.py` | a new advisory reddens CI with zero code change; the gate allows one expiring exception, GO-2026-6911 (see `docs/SECURITY.md`) |
 | `ui` | `cd frontend && npm audit --audit-level=moderate && npm test && npm run lint && npm run build` | CI uses **`npm ci`** (lockfile-strict); `make ui` uses `npm install` and may rewrite the lockfile. `npm audit` is the classic green-locally-red-in-CI leg. `npm test` is two runners — `node --test test/*.test.js` and `vitest run` over `test/components/**` — and `make ui`/`make embed`/`make build-all` run **neither**, so a frontend change verified only through the Makefile has run no frontend test at all |
 | `docker` | `docker build -t orva:ci . && docker run -d -p 127.0.0.1:18443:8443 …` then poll health | CI uses `no-cache: true, pull: true`. Neither passes `--build-arg VERSION`, so both report `dev`/`unknown` — only `release.yml` stamps identity. The first 2–3 health curls fail with `Empty reply`; the 30× loop is required |
