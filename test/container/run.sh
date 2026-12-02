@@ -105,7 +105,7 @@ if dk exec "$NAME" /usr/local/bin/nsjail -Mo --chroot / -- /bin/true >/dev/null 
   echo "    nsjail can create namespaces"
 else
   echo "    nsjail CANNOT create namespaces -- the container lacks privileges."
-  echo "    Check --cgroupns=host and --pid=host; see test/container/CLAUDE.md."
+  echo "    Check --cgroupns=host and --pid=host; see test/container/AGENTS.md."
   exit 1
 fi
 

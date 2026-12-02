@@ -2,19 +2,16 @@
 
 The single, canonical, present-tense operating contract for anyone (human or AI
 agent) changing this repo. Read this **before** proposing changes. It is the one
-place the load-bearing operational facts live; `CLAUDE.md`/`AGENTS.md` and
+place the load-bearing operational facts live; `AGENTS.md` and
 `docs/CONTRIBUTING.md` reference it rather than restating it, so it cannot drift.
 
 - **Orientation** (what each subsystem is / how it works): the per-directory
-  `CLAUDE.md` (root + `backend/`, `cli/`, `frontend/`, `docs/`, `scripts/`,
-  `test/`, `test/e2e/`). Each is mirrored by an `AGENTS.md` symlink so
-  Codex/opencode read it too.
+  `AGENTS.md` files (root + `backend/`, `cli/`, `frontend/`, `docs/`, `scripts/`,
+  `test/`, `test/browser/`, `test/container/`, `test/e2e/`).
 - **This file** (`CONTRACT.md`): the mechanical rules that make a change land green.
 - **Human onboarding / PR etiquette**: `docs/CONTRIBUTING.md`.
 
-> All commands run from the **repo root** unless stated otherwise. This repo uses
-> tracked symlinks (`AGENTS.md` → `CLAUDE.md`); on Windows, clone with
-> `git clone -c core.symlinks=true …` or the mirrors materialize as plain text.
+> All commands run from the **repo root** unless stated otherwise.
 
 ## 1. Toolchain (pinned, lock-step)
 
@@ -152,7 +149,7 @@ and docs not.
 | a sandbox boundary, credential, or revocation path | `docs/SECURITY.md` |
 | an operational procedure, or anything an operator recovers with | `docs/OPERATIONS.md`, `docs/DEPLOYMENT.md` |
 | an MCP tool's name, arguments, or description | `docs/reference.md` (the tool descriptions are themselves documentation) |
-| how a subsystem works | that directory's `CLAUDE.md` |
+| how a subsystem works | that directory's `AGENTS.md` |
 | anything an operator must do differently after upgrading | `CHANGELOG.md` — **Breaking** or **Upgrade notes** (§7) |
 
 **Two traps specific to this repo:**

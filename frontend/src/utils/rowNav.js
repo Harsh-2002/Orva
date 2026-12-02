@@ -1,7 +1,7 @@
 // Whole-row navigation for list views: the row (or card) opens its detail page,
 // as the owner expects, while the name inside it stays a real <router-link> so
 // keyboard and screen-reader users have a focusable target (a clickable <tr>
-// alone is invisible to them; see test/browser/CLAUDE.md). The row handler is
+// alone is invisible to them; see test/browser/AGENTS.md). The row handler is
 // for the mouse and must never fight the controls inside the row.
 
 // Anything inside the row that does its own thing, or that holds text you may

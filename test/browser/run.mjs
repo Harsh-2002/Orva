@@ -12,7 +12,7 @@
 //
 // Exit codes:  0 all checks passed   1 at least one failed   2 could not start
 //
-// See CLAUDE.md in this directory for what each suite covers and why.
+// See AGENTS.md in this directory for what each suite covers and why.
 
 import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync } from 'node:fs'
