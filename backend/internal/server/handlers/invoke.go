@@ -219,7 +219,11 @@ func (h *InvokeHandler) serveHTTP(w http.ResponseWriter, r *http.Request, manage
 	// pool.buildEnv merges env_vars + decrypted secrets there. Decrypting them
 	// per request only to discard them was pure cost on the hot path.
 
-	// Forward request through nsjail sandbox.
+	// Clear the server deadline before waiting for a worker. An expired
+	// deadline cannot be extended when the function is ready to reply.
+	if h.Proxy.Config.BufferedWriteTimeout > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}
 	result, err := h.Proxy.Forward(
 		w, r, codeDir, lang,
 		fnID, execID, timeoutMS,
@@ -271,6 +275,7 @@ func (h *InvokeHandler) serveHTTP(w http.ResponseWriter, r *http.Request, manage
 			if opts.Message == "" || opts.Code == "SANDBOX_ERROR" {
 				opts.Message = errMsg
 			}
+			h.Proxy.SetBufferedWriteDeadline(w)
 			respond.ErrorWithDetail(w, status, opts)
 		}
 		return

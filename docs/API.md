@@ -643,6 +643,8 @@ Orva returns `429 STORAGE_BACKPRESSURE` with `Retry-After: 1`; no user code ran.
 This prevents an accepted function's completion record from being lost just
 because the writer queue filled after the function executed.
 The function's `timeout_ms` starts after admission, when a worker is ready.
+For buffered HTTP results and execution errors, the write deadline starts
+when Orva is ready to send the response.
 Replay capture begins only after a worker has been acquired, so rejected
 requests have no replay body even when capture is enabled.
 

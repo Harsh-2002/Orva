@@ -87,12 +87,13 @@ func (r *managedRuntime) routeDeps(nsjail string) *managedRouteDeps {
 // managedServerInput is supplied only after exclusive, admission-closed
 // recovery. The caller retains the DB and artifact Owner until Shutdown succeeds.
 type managedServerInput struct {
-	artifacts          *artifactfs.Owner
-	output             builder.OutputConfig
-	runtimeGenerations map[sandbox.Language]string
-	dataDir, nsjail    string
-	chatGuard          firewall.Guard
-	security           config.SecurityConfig
+	artifacts            *artifactfs.Owner
+	output               builder.OutputConfig
+	runtimeGenerations   map[sandbox.Language]string
+	dataDir, nsjail      string
+	chatGuard            firewall.Guard
+	security             config.SecurityConfig
+	bufferedWriteTimeout time.Duration
 }
 
 type managedServer struct {
@@ -152,6 +153,7 @@ func newManagedServer(ctx context.Context, db *database.Database, in managedServ
 		DataDir: in.dataDir, NsjailBin: in.nsjail, DefaultSeccomp: "default", ManagedDomain: assets.Domain,
 		ManagedSpawnReady: spawnReady.Load, EgressPolicy: fw.EgressPolicy,
 	}, sandbox.NewLimiter(config.Defaults().Sandbox.MaxConcurrent))
+	runtime.invoke.Proxy.Config.BufferedWriteTimeout = in.bufferedWriteTimeout
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, runtime.pool.Shutdown(context.Background()))

@@ -93,7 +93,7 @@ pass `--port` to the installer instead.
 | `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. With the standard Docker image, change the host volume or bind mount source and keep the container path `/var/lib/orva`. |
 | `ORVA_HOST` | HTTP bind address (default: `0.0.0.0`). |
 | `ORVA_PORT` | HTTP listen port (default: `8443`). |
-| `ORVA_WRITE_TIMEOUT_SEC` | Write timeout for buffered responses (default: `60` seconds). |
+| `ORVA_WRITE_TIMEOUT_SEC` | Write timeout (default: `60` seconds). For buffered function invocations, it starts when the response is ready. |
 | `ORVA_CORS_ORIGINS` | Comma-separated browser origins allowed to access the API or MCP (default: `*`). |
 | `ORVA_LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, or `error`. |
 | `ORVA_TRUSTED_PROXY` | Trust forwarded client addresses (default: `false`). Enable only behind a trusted proxy that supplies `X-Forwarded-For`. |

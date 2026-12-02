@@ -219,11 +219,13 @@ func runServeManaged(ctx context.Context, cfg *config.Config, pprofPort int) (er
 		}
 	}
 	urlhint.TrustProxyHeaders = cfg.Security.TrustedProxy
+	writeTimeout := time.Duration(cfg.Server.WriteTimeoutSec) * time.Second
 	instance, err = server.StartManaged(ctx, server.ManagedOptions{
 		DataDir: cfg.Data.Dir, LayoutLock: lock, Artifacts: owner, NsjailBin: cfg.Sandbox.NsjailBin,
-		Output:    managedOutputConfig(cfg.Data.Dir, managedOwnerConfig(cfg.Data.Dir).CodeLimits),
-		RootfsDir: cfg.Sandbox.RootfsDir,
-		Security:  cfg.Security,
+		Output:               managedOutputConfig(cfg.Data.Dir, managedOwnerConfig(cfg.Data.Dir).CodeLimits),
+		RootfsDir:            cfg.Sandbox.RootfsDir,
+		Security:             cfg.Security,
+		BufferedWriteTimeout: writeTimeout,
 	})
 	if err != nil {
 		return fmt.Errorf("start managed server: %w", err)
@@ -245,7 +247,7 @@ func runServeManaged(ctx context.Context, cfg *config.Config, pprofPort int) (er
 	}
 	httpServer = &http.Server{Handler: instance, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 120 * time.Second,
 		ReadTimeout:  time.Duration(cfg.Server.ReadTimeoutSec) * time.Second,
-		WriteTimeout: time.Duration(cfg.Server.WriteTimeoutSec) * time.Second}
+		WriteTimeout: writeTimeout}
 	slog.Info("managed server listening", "addr", ln.Addr())
 	done := make(chan error, 1)
 	go func() { done <- httpServer.Serve(ln) }()
