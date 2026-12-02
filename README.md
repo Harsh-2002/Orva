@@ -93,12 +93,12 @@ pass `--port` to the installer instead.
 | `ORVA_HOST` | HTTP bind address (default `0.0.0.0`, all IPv4 interfaces). `serve --host` overrides it. |
 | `ORVA_PORT` | HTTP listen port (default `8443`). `serve --port` overrides it. |
 | `ORVA_DATA_DIR` | Where Orva stores its database and runtime files. With the standard Docker image, change the host volume or bind mount source and keep the container path `/var/lib/orva`. |
-| `ORVA_CORS_ORIGINS` | Comma-separated browser origins allowed to access the API or MCP (default: `*`). |
 | `ORVA_LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, or `error`. |
 | `ORVA_TRUSTED_PROXY` | Trust forwarded client addresses (default: `false`). Enable only behind a trusted proxy that supplies `X-Forwarded-For`. |
 
 For longer HTTP responses, use `orva serve --write-timeout=90s` (default `60s`).
 Set the HTTP listener with `orva serve --host=127.0.0.1 --port=8443` (defaults: `0.0.0.0:8443`).
+Restrict browser origins with `orva serve --cors-origin=https://dashboard.example`; repeat the flag for multiple origins.
 
 ### Advanced deployment and diagnostics
 

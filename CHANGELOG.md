@@ -23,6 +23,10 @@ unreleased range, and the sections below as the record for everything before it.
 - The HTTP listener accepts either `ORVA_HOST` and `ORVA_PORT` or
   `orva serve --host` and `--port`. Explicit flags take precedence per setting.
   Update the generated bare-metal service port with the installer's `--port`.
+- Replace `ORVA_CORS_ORIGINS` with one `orva serve --cors-origin` flag per
+  origin. Keep those flags in the destination service configuration so
+  same-owner and portable restores keep the local policy. Startup refuses
+  a stale environment value without an explicit replacement flag.
 - Remove `ORVA_IMAGE` from the server's environment. Compose still accepts it
   for image selection. Health and Build info report the reference linked at
   build time, even when the image is mirrored or retagged.

@@ -55,7 +55,6 @@ func Defaults() *Config {
 			Format: "json",
 		},
 		Security: SecurityConfig{
-			CORSOrigins: []string{"*"},
 			SessionDays: 7,
 		},
 		Data: DataConfig{

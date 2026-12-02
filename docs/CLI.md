@@ -1145,6 +1145,11 @@ resolvable hostname; use unbracketed IPv6 such as `--host=::1`.
 You can also set `ORVA_HOST` and `ORVA_PORT`; an explicit flag overrides its
 corresponding variable.
 
+Repeat `orva serve --cors-origin=https://dashboard.example` for each browser
+origin allowed by REST and MCP. Omit the flag or use `--cors-origin='*'` by
+itself to allow all origins. The setting belongs to the destination service
+and is unaffected by database restore.
+
 ---
 
 ## Code signing — current status and plan

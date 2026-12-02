@@ -381,6 +381,22 @@ Retry logic at the caller (or the SDK) handles it.
 
 ## Reverse proxy considerations
 
+Configure browser origins in the destination's startup command. Repeat
+`--cors-origin=https://dashboard.example` for each allowed origin; remove
+`ORVA_CORS_ORIGINS` when upgrading. For Docker Compose, append the flags to
+the `command` array after `serve` and keep any existing listener or timeout
+flags. For systemd, append them to the `ExecStart` command in a drop-in.
+On OpenRC, set `orva_cors_origins` in `/etc/conf.d/orva` to a quoted,
+newline-separated list, for example:
+
+```sh
+orva_cors_origins='https://dashboard.example
+https://ops.example'
+```
+
+Same-owner and portable restores do not import the source's startup policy.
+Keep the intended flags on the destination service before starting it.
+
 - **Body size**: increase the proxy's body limit if you'll deploy
   large tarballs. Default Orva cap is 6 MB for invoke bodies (an
   over-limit body now returns `413 PAYLOAD_TOO_LARGE`, including chunked

@@ -7,10 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -54,6 +56,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().String("host", "0.0.0.0", "HTTP bind address (IP address or hostname; overrides ORVA_HOST)")
 	cmd.Flags().Int("port", 8443, "HTTP listen port (1–65535; overrides ORVA_PORT)")
 	cmd.Flags().Int("pprof-port", 0, "optional Go profiling port on 127.0.0.1 (0 disables profiling)")
+	cmd.Flags().StringArray("cors-origin", []string{"*"}, "allowed browser origin for REST and MCP (repeat for each origin)")
 	cmd.Flags().Duration("write-timeout", config.DefaultWriteTimeout, "HTTP response write timeout (positive duration, e.g. 90s or 2m)")
 	return cmd
 }
@@ -90,6 +93,34 @@ func serveListenAddr(cmd *cobra.Command) (*net.TCPAddr, error) {
 	return addr, nil
 }
 
+func validateCORSOrigins(origins []string) error {
+	if len(origins) == 0 {
+		return fmt.Errorf("--cors-origin requires at least one origin")
+	}
+	for i, origin := range origins {
+		if origin == "*" {
+			if len(origins) == 1 {
+				return nil
+			}
+			return fmt.Errorf("--cors-origin=* must be used alone")
+		}
+		if origin == "null" {
+			continue
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme == "" || u.Hostname() == "" || u.User != nil || u.Path != "" ||
+			strings.ContainsAny(origin, "?#") || strings.HasSuffix(u.Host, ":") {
+			return fmt.Errorf("--cors-origin entry %d must be an origin without credentials, path, query, or fragment", i+1)
+		}
+		if port := u.Port(); port != "" {
+			if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+				return fmt.Errorf("--cors-origin entry %d has an invalid port", i+1)
+			}
+		}
+	}
+	return nil
+}
+
 func runServe(cmd *cobra.Command, _ []string) int {
 	pprofPort, _ := cmd.Flags().GetInt("pprof-port")
 	if pprofPort < 0 || pprofPort > 65535 {
@@ -99,6 +130,15 @@ func runServe(cmd *cobra.Command, _ []string) int {
 	writeTimeout, _ := cmd.Flags().GetDuration("write-timeout")
 	if writeTimeout <= 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), "--write-timeout must be a positive duration")
+		return exitConfig
+	}
+	if !cmd.Flags().Changed("cors-origin") && os.Getenv("ORVA_CORS_ORIGINS") != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "ORVA_CORS_ORIGINS no longer configures browser origins; pass --cors-origin explicitly before removing it")
+		return exitConfig
+	}
+	origins, _ := cmd.Flags().GetStringArray("cors-origin")
+	if err := validateCORSOrigins(origins); err != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), err)
 		return exitConfig
 	}
 	listenAddr, err := serveListenAddr(cmd)
@@ -112,6 +152,7 @@ func runServe(cmd *cobra.Command, _ []string) int {
 		return 1
 	}
 	cfg.Server.WriteTimeout = writeTimeout
+	cfg.Security.CORSOrigins = origins
 	setupLogger(cfg.Logging)
 	cfg.Data.Dir, err = filepath.Abs(cfg.Data.Dir)
 	if err != nil {

@@ -13,6 +13,10 @@ If `serve` reports an invalid listener setting, correct the flag or environment
 variable named in the error. Explicit flags override their corresponding
 environment variables.
 
+If `serve` reports `ORVA_CORS_ORIGINS`, replace the list with one `--cors-origin`
+flag per origin and remove the variable. See [origin policy
+migration](DEPLOYMENT.md#reverse-proxy-considerations).
+
 Read the startup log before retrying. The daemon and recovery coordinator
 take the same exclusive lock in the outer data directory. Startup and offline
 relocation require a service-owned outer
