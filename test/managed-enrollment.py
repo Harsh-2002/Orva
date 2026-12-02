@@ -109,7 +109,6 @@ def main():
     scratch = data.parent
     witness = scratch / "witness-host" / "witness"
     env = {**os.environ, "ORVA_DATA_DIR": str(data),
-           "ORVA_HOST": "127.0.0.1", "ORVA_PORT": "18443",
            "ORVA_MANAGED_WITNESS_PATH": str(witness),
            "ORVA_MANAGED_WORKLOAD_PARENT": str(budget / "orva.workers")}
     key = None
@@ -124,6 +123,10 @@ def main():
         run_env.pop("ORVA_SERVING_MODE", None)
         if mode == "legacy":
             run_env["ORVA_SERVING_MODE"] = "legacy"
+            run_env["ORVA_HOST"] = "127.0.0.1"
+            run_env["ORVA_PORT"] = "18443"
+        elif args[0] == "serve":
+            argv += ["--host=127.0.0.1", "--port=18443"]
         if log:
             return subprocess.Popen(argv, env=run_env,
                                     stdout=log, stderr=log)

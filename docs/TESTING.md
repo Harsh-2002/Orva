@@ -226,7 +226,7 @@ Docker and no root:
 mkdir -p /tmp/orva-scratch/rootfs
 ln -s /var/lib/orva/rootfs/node   /tmp/orva-scratch/rootfs/node
 ln -s /var/lib/orva/rootfs/python /tmp/orva-scratch/rootfs/python
-ORVA_DATA_DIR=/tmp/orva-scratch ORVA_PORT=18443 ./build/orva serve
+ORVA_DATA_DIR=/tmp/orva-scratch ./build/orva serve --host=127.0.0.1 --port=18443
 ```
 
 (The symlinks reuse rootfs trees an existing install already built. On a machine
@@ -1138,7 +1138,7 @@ functions on `localhost:3000`):
   mkdir -p /tmp/orva-virgin/rootfs
   ln -s /var/lib/orva/rootfs/node   /tmp/orva-virgin/rootfs/node
   ln -s /var/lib/orva/rootfs/python /tmp/orva-virgin/rootfs/python
-  ORVA_DATA_DIR=/tmp/orva-virgin ORVA_PORT=18444 ./build/orva serve &
+  ORVA_DATA_DIR=/tmp/orva-virgin ./build/orva serve --host=127.0.0.1 --port=18444 &
   BASE_URL=http://127.0.0.1:18444 bash test/onboarding-flow.sh
   ```
 
@@ -1395,7 +1395,7 @@ admin key throughout.
 > mkdir -p /tmp/orva-doccheck/rootfs
 > ln -s /var/lib/orva/rootfs/node   /tmp/orva-doccheck/rootfs/node
 > ln -s /var/lib/orva/rootfs/python /tmp/orva-doccheck/rootfs/python
-> ORVA_DATA_DIR=/tmp/orva-doccheck ORVA_PORT=18446 ./build/orva serve &
+> ORVA_DATA_DIR=/tmp/orva-doccheck ./build/orva serve --host=127.0.0.1 --port=18446 &
 >
 > export B=http://127.0.0.1:18446
 > export K=$(cat /tmp/orva-doccheck/.admin-key)

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/Harsh-2002/Orva/backend/internal/artifactfs"
@@ -127,7 +126,7 @@ func setupManagedLayout(ctx context.Context, action, dataDir string) (err error)
 	}
 }
 
-func runServeManaged(ctx context.Context, cfg *config.Config, pprofPort int) (err error) {
+func runServeManaged(ctx context.Context, cfg *config.Config, listenAddr *net.TCPAddr, pprofPort int) (err error) {
 	lock, err := servingmode.Acquire(cfg.Data.Dir)
 	if err != nil {
 		return err
@@ -233,7 +232,7 @@ func runServeManaged(ctx context.Context, cfg *config.Config, pprofPort int) (er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Server.Port)))
+	ln, err := net.ListenTCP("tcp", listenAddr)
 	if err != nil {
 		return fmt.Errorf("listen for managed HTTP: %w", err)
 	}

@@ -1138,6 +1138,11 @@ them. The slim build is just smaller.
 is `60s`; use a positive duration with a unit, such as `90s` or `2m`.
 This does not change a function's execution timeout.
 
+`orva serve --host=127.0.0.1 --port=8080` restricts the HTTP listener to local
+connections. The default is `0.0.0.0:8443`. `--host` accepts an IP address or
+resolvable hostname; use unbracketed IPv6 such as `--host=::1`.
+`--port` accepts ports from `1` to `65535`.
+
 ---
 
 ## Code signing — current status and plan

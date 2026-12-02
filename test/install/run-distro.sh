@@ -148,7 +148,7 @@ if [[ "$DISTRO_INIT" == "systemd" ]]; then
         || die "orva.service would not restart after a backup restore"
     grep -qx 'RestartPreventExitStatus=78' <<<"$unit" \
         || die "orva.service would restart after a serving-mode refusal"
-    [[ "$unit" == *"Environment=ORVA_PORT="* ]] \
+    grep -Eq '^ExecStart=.* serve --port=[0-9]+$|^Environment=ORVA_PORT=[0-9]+$' <<<"$unit" \
         || die "orva.service ignores --port, so the installer's URL would lie"
     ok "orva.service sandbox capability set"
 else
@@ -160,7 +160,7 @@ else
         || die "orva openrc unit would not restart after a backup restore"
     [[ "$unit" != *"command_background="* ]] \
         || die "command_background backgrounds the daemon out of supervise-daemon's view"
-    [[ "$unit" == *"export ORVA_PORT="* ]] \
+    grep -Eq '^command_args=".* --port=[0-9]+"$|^export ORVA_PORT="[0-9]+"$' <<<"$unit" \
         || die "orva openrc unit ignores --port, so the installer's URL would lie"
     docker exec "$CONTAINER" rc-update add orva default \
         || warn "rc-update add reported error"

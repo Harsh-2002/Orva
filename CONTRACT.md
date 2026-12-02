@@ -97,8 +97,8 @@ hand-maintained view — update it alongside if content changes.)
 
 - **Data dir** `/var/lib/orva` (env `ORVA_DATA_DIR`) — `orva.db` (SQLite WAL) +
   `functions/<id>/versions/`.
-- **Server config is environment variables only** (`docs/CONFIG.md`); there is no
-  server config file. **CLI config** is `~/.orva/config.yaml` (`endpoint` + `api_key`).
+- **Server startup config** uses `serve` flags and environment variables
+  (`docs/CONFIG.md`). **CLI config** is `~/.orva/config.yaml` (`endpoint` + `api_key`).
 
 ## 6. Definition of Done (minimum green)
 

@@ -102,8 +102,10 @@ func TestManagedDaemonKernel(t *testing.T) {
 		t.Skip("requires explicit disposable VM and owned launch budget")
 	}
 	if args := os.Getenv("ORVA_MANAGED_BOOT_CHILD"); args != "" {
-		if args == "serve" {
-			os.Exit(runServe(newServeCmd(), nil))
+		if name, flags, _ := strings.Cut(args, " "); name == "serve" {
+			cmd := newServeCmd()
+			mustManagedBoot(t, cmd.ParseFlags(strings.Fields(flags)))
+			os.Exit(runServe(cmd, nil))
 		}
 		cmd := newSetupCmd()
 		cmd.SetArgs(strings.Fields(args))
@@ -125,14 +127,15 @@ func TestManagedDaemonKernel(t *testing.T) {
 	t.Setenv("ORVA_DATA_DIR", data)
 	t.Setenv(managedWitnessEnv, witness)
 	t.Setenv(managedParentEnv, parent)
-	t.Setenv("ORVA_HOST", "127.0.0.1")
 	_, port, err := net.SplitHostPort(addr)
 	mustManagedBoot(t, err)
-	t.Setenv("ORVA_PORT", port)
 	bin, err := os.Executable()
 	mustManagedBoot(t, err)
 	start := func(group, args string) *exec.Cmd {
 		t.Helper()
+		if args == "serve" {
+			args += " --host=127.0.0.1 --port=" + port
+		}
 		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-ec",
 			`printf '%s' "$$" > "$1/cgroup.procs"; shift; exec "$@"`, "sh", group, bin,
 			"-test.run=^TestManagedDaemonKernel$")

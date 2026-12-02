@@ -52,7 +52,7 @@ trap cleanup EXIT
 boot_orvad() {
     local label="$1"
     blue "booting orvad ($label)"
-    ORVA_DATA_DIR="$DATA" ORVA_PORT="$PORT" "$BIN" serve >>"$LOG" 2>&1 &
+    ORVA_DATA_DIR="$DATA" "$BIN" serve --host=127.0.0.1 --port="$PORT" >>"$LOG" 2>&1 &
     SERVER_PID=$!
 
     local waited=0

@@ -9,12 +9,6 @@ import (
 
 func TestDefaults(t *testing.T) {
 	cfg := Defaults()
-	if cfg.Server.Port != 8443 {
-		t.Errorf("expected default port 8443, got %d", cfg.Server.Port)
-	}
-	if cfg.Server.Host != "0.0.0.0" {
-		t.Errorf("expected default host 0.0.0.0, got %s", cfg.Server.Host)
-	}
 	wantConc := runtime.NumCPU() * 64
 	if wantConc < 200 {
 		wantConc = 200
@@ -34,16 +28,14 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestSupportedEnvVars(t *testing.T) {
-	const expected = 6
+	const expected = 4
 	if len(SupportedEnvVars) != expected {
 		t.Errorf("SupportedEnvVars: want %d entries, got %d (%v)", expected, len(SupportedEnvVars), SupportedEnvVars)
 	}
 	want := map[string]bool{
 		"ORVA_CORS_ORIGINS":  true,
 		"ORVA_DATA_DIR":      true,
-		"ORVA_HOST":          true,
 		"ORVA_LOG_LEVEL":     true,
-		"ORVA_PORT":          true,
 		"ORVA_TRUSTED_PROXY": true,
 	}
 	for _, v := range SupportedEnvVars {
@@ -87,9 +79,7 @@ func TestServerEnvDocumentationIsComplete(t *testing.T) {
 var validSample = map[string]string{
 	"ORVA_CORS_ORIGINS":  "https://a.example",
 	"ORVA_DATA_DIR":      "/custom/data",
-	"ORVA_HOST":          "127.0.0.1",
 	"ORVA_LOG_LEVEL":     "debug",
-	"ORVA_PORT":          "7070",
 	"ORVA_TRUSTED_PROXY": "true",
 }
 
@@ -150,9 +140,6 @@ func TestLoadNoEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.Port != 8443 {
-		t.Errorf("port: want 8443, got %d", cfg.Server.Port)
-	}
 	if len(cfg.ActiveEnvVars) != 0 {
 		t.Errorf("ActiveEnvVars: want empty, got %v", cfg.ActiveEnvVars)
 	}
@@ -160,7 +147,6 @@ func TestLoadNoEnv(t *testing.T) {
 
 func TestLoadEnvOverrides(t *testing.T) {
 	clearOrvaEnv(t)
-	t.Setenv("ORVA_PORT", "7070")
 	t.Setenv("ORVA_LOG_LEVEL", "debug")
 	t.Setenv("ORVA_SESSION_DAYS", "30")
 
@@ -169,23 +155,19 @@ func TestLoadEnvOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Server.Port != 7070 {
-		t.Errorf("port: want 7070, got %d", cfg.Server.Port)
-	}
 	if cfg.Logging.Level != "debug" {
 		t.Errorf("log level: want debug, got %s", cfg.Logging.Level)
 	}
 	if cfg.Security.SessionDays != 30 {
 		t.Errorf("session days: want 30, got %d", cfg.Security.SessionDays)
 	}
-	if len(cfg.ActiveEnvVars) != 3 {
-		t.Errorf("ActiveEnvVars: want 3 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
+	if len(cfg.ActiveEnvVars) != 2 {
+		t.Errorf("ActiveEnvVars: want 2 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
 	}
 }
 
 func TestLoadHardeningOverrides(t *testing.T) {
 	clearOrvaEnv(t)
-	t.Setenv("ORVA_HOST", "127.0.0.1")
 	t.Setenv("ORVA_CORS_ORIGINS", "https://a.example, https://b.example")
 
 	cfg, err := Load()
@@ -193,9 +175,6 @@ func TestLoadHardeningOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Server.Host != "127.0.0.1" {
-		t.Errorf("host: want 127.0.0.1, got %s", cfg.Server.Host)
-	}
 	if got := cfg.Security.CORSOrigins; len(got) != 2 || got[0] != "https://a.example" || got[1] != "https://b.example" {
 		t.Errorf("cors origins: want [a b], got %v", got)
 	}
@@ -235,11 +214,8 @@ func TestLoadDataDirDerivedPaths(t *testing.T) {
 	}
 }
 
-// Invalid numeric env values must be ignored — the default stays in place
-// and the var is NOT reported as active in the startup log.
-func TestLoadIgnoresInvalidNumericEnv(t *testing.T) {
+func TestLoadIgnoresInvalidSessionLifetime(t *testing.T) {
 	clearOrvaEnv(t)
-	t.Setenv("ORVA_PORT", "not-a-number")
 	t.Setenv("ORVA_SESSION_DAYS", "0") // zero is rejected: must be >0
 
 	cfg, err := Load()
@@ -247,17 +223,11 @@ func TestLoadIgnoresInvalidNumericEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Server.Port != 8443 {
-		t.Errorf("port: invalid value should preserve default, got %d", cfg.Server.Port)
-	}
 	if cfg.Security.SessionDays != 7 {
 		t.Errorf("session days: zero should preserve default 7, got %d", cfg.Security.SessionDays)
 	}
-	for _, v := range cfg.ActiveEnvVars {
-		switch v {
-		case "ORVA_PORT", "ORVA_SESSION_DAYS":
-			t.Errorf("invalid env var leaked into ActiveEnvVars: %s", v)
-		}
+	if len(cfg.ActiveEnvVars) != 0 {
+		t.Errorf("invalid env var leaked into ActiveEnvVars: %v", cfg.ActiveEnvVars)
 	}
 }
 

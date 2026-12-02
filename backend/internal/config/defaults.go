@@ -32,8 +32,6 @@ func Defaults() *Config {
 	dataDir := defaultDataDir()
 	return &Config{
 		Server: ServerConfig{
-			Host:           "0.0.0.0",
-			Port:           8443,
 			ReadTimeoutSec: 30,
 			WriteTimeout:   DefaultWriteTimeout,
 			MaxBodyBytes:   6 * 1024 * 1024, // 6MB
