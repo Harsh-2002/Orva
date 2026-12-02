@@ -143,7 +143,6 @@ func TestLoadNoEnv(t *testing.T) {
 func TestLoadEnvOverrides(t *testing.T) {
 	clearOrvaEnv(t)
 	t.Setenv("ORVA_DATA_DIR", "/custom/data")
-	t.Setenv("ORVA_SESSION_DAYS", "30")
 
 	cfg, err := Load()
 	if err != nil {
@@ -153,11 +152,8 @@ func TestLoadEnvOverrides(t *testing.T) {
 	if cfg.Data.Dir != "/custom/data" {
 		t.Errorf("data dir: want /custom/data, got %s", cfg.Data.Dir)
 	}
-	if cfg.Security.SessionDays != 30 {
-		t.Errorf("session days: want 30, got %d", cfg.Security.SessionDays)
-	}
-	if len(cfg.ActiveEnvVars) != 2 {
-		t.Errorf("ActiveEnvVars: want 2 entries, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
+	if len(cfg.ActiveEnvVars) != 1 {
+		t.Errorf("ActiveEnvVars: want 1 entry, got %d (%v)", len(cfg.ActiveEnvVars), cfg.ActiveEnvVars)
 	}
 }
 
@@ -195,20 +191,17 @@ func TestLoadDataDirDerivedPaths(t *testing.T) {
 	}
 }
 
-func TestLoadIgnoresInvalidSessionLifetime(t *testing.T) {
+func TestLoadIgnoresRetiredSessionLifetimeEnv(t *testing.T) {
 	clearOrvaEnv(t)
-	t.Setenv("ORVA_SESSION_DAYS", "0") // zero is rejected: must be >0
+	t.Setenv("ORVA_SESSION_DAYS", "30")
 
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if cfg.Security.SessionDays != 7 {
-		t.Errorf("session days: zero should preserve default 7, got %d", cfg.Security.SessionDays)
-	}
 	if len(cfg.ActiveEnvVars) != 0 {
-		t.Errorf("invalid env var leaked into ActiveEnvVars: %v", cfg.ActiveEnvVars)
+		t.Errorf("retired env var leaked into ActiveEnvVars: %v", cfg.ActiveEnvVars)
 	}
 }
 

@@ -23,11 +23,12 @@ import (
 // guessing to a crawl; bcrypt's cost is the second brake.
 const loginAttemptsPerMin = 10
 
+const DefaultSessionLifetimeDays = 7
+
 // AuthHandler handles user authentication endpoints.
 type AuthHandler struct {
-	DB                *database.Database
-	SessionMaxAgeSecs int // 0 → default 7 days
-	SessionLifetime   func() time.Duration
+	DB              *database.Database
+	SessionLifetime func() time.Duration
 
 	// InvalidateSession evicts a session token from the auth middleware's
 	// memo. Deleting the sessions row is only half a revocation: the
@@ -64,10 +65,7 @@ func (h *AuthHandler) sessionMaxAge() int {
 	if h.SessionLifetime != nil {
 		return int(h.SessionLifetime() / time.Second)
 	}
-	if h.SessionMaxAgeSecs > 0 {
-		return h.SessionMaxAgeSecs
-	}
-	return 7 * 24 * 60 * 60 // 604800 — 7 days
+	return DefaultSessionLifetimeDays * 24 * 60 * 60
 }
 
 // setSessionCookie writes the session cookie, and is the only place that

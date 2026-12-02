@@ -17,22 +17,15 @@ const sessionLifetimeKey = "browser_session_days"
 const day = 24 * time.Hour
 const maxSessionDays = int((1<<63 - 1) / day)
 
-func seedSessionLifetime(ctx context.Context, db *database.Database, days int) error {
-	if days < 1 || days > maxSessionDays {
-		days = 7
-	}
-	return db.SeedSystemConfig(ctx, sessionLifetimeKey, strconv.Itoa(days))
+func seedSessionLifetime(ctx context.Context, db *database.Database) error {
+	return db.SeedSystemConfig(ctx, sessionLifetimeKey, strconv.Itoa(handlers.DefaultSessionLifetimeDays))
 }
 
 func mountManagedWebAuth(mux *http.ServeMux, db *database.Database, ops *managedRouteDeps) {
-	fallback := ops.Security.SessionDays
-	if fallback < 1 || fallback > maxSessionDays {
-		fallback = 7
-	}
 	sessionDays := func() int {
-		days := db.GetSystemConfigInt(sessionLifetimeKey, fallback)
+		days := db.GetSystemConfigInt(sessionLifetimeKey, handlers.DefaultSessionLifetimeDays)
 		if days < 1 || days > maxSessionDays {
-			return fallback
+			return handlers.DefaultSessionLifetimeDays
 		}
 		return days
 	}

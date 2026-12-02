@@ -54,9 +54,7 @@ func Defaults() *Config {
 			Level:  "info",
 			Format: "json",
 		},
-		Security: SecurityConfig{
-			SessionDays: 7,
-		},
+		Security: SecurityConfig{},
 		Data: DataConfig{
 			Dir: dataDir,
 		},

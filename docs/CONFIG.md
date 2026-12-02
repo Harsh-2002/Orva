@@ -167,10 +167,9 @@ and forward the actual scheme for remote dashboard access.
 Set the lifetime in **Settings → Active sessions**. Orva stores it in
 `system_config` as `browser_session_days` and uses it for new and refreshed
 browser sessions without a restart. Existing sessions keep their expiration.
-The default is seven days. The first startup with this version imports a valid
-legacy `ORVA_SESSION_DAYS` value if no lifetime is stored yet. Keep the variable
-for that startup, then remove it after confirming the value in Settings.
-Subsequent changes to the variable do not overwrite the stored value.
+The default is seven days when no lifetime has been saved. `ORVA_SESSION_DAYS`
+is no longer read. If you previously configured the lifetime only through that
+variable, set the desired value in Settings.
 
 ## Runtime-tunable: pool config (per-function)
 

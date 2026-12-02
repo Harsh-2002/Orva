@@ -127,7 +127,7 @@ func newManagedServer(ctx context.Context, db *database.Database, in managedServ
 	if err := validateManagedRuntimeSelections(assets.Runtime, in.runtimeGenerations); err != nil {
 		return nil, err
 	}
-	if err := seedSessionLifetime(ctx, db, in.security.SessionDays); err != nil {
+	if err := seedSessionLifetime(ctx, db); err != nil {
 		return nil, fmt.Errorf("initialize browser session lifetime: %w", err)
 	}
 	sm := secrets.New(db, in.dataDir)

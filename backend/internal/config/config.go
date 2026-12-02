@@ -2,7 +2,6 @@ package config
 
 import (
 	"os"
-	"strconv"
 	"time"
 )
 
@@ -62,7 +61,6 @@ type SecurityConfig struct {
 	// rate limiter buckets on (invoke, login, OAuth DCR), and trusting a
 	// client-settable header made all three bypassable one header at a time.
 	TrustedProxy bool
-	SessionDays  int
 }
 
 type DataConfig struct {
@@ -88,13 +86,5 @@ func applyEnvOverrides(cfg *Config) []string {
 		cfg.Database.Path = v + "/orva.db"
 		cfg.Sandbox.RootfsDir = v + "/rootfs"
 	}
-	// Accepted for first-boot import into the stored setting.
-	if v := os.Getenv("ORVA_SESSION_DAYS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			active = append(active, "ORVA_SESSION_DAYS")
-			cfg.Security.SessionDays = n
-		}
-	}
-
 	return active
 }
