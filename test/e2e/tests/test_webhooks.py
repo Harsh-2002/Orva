@@ -69,13 +69,13 @@ def main():
         section("signing secret is returned once at create, never after")
         plaintext = (created or {}).get("secret") if isinstance(created, dict) else None
         check("create echoes plaintext secret once", isinstance(plaintext, str) and len(plaintext) >= 16,
-              f"type={type(plaintext).__name__} length={len(plaintext) if isinstance(plaintext, str) else 'n/a'}")
+              "expected a signing secret of at least 16 characters")
         check("subscription object exposes only preview, not plaintext",
               not has_plaintext_secret(sub))
         check("subscription object has secret_preview",
               isinstance(sub, dict) and isinstance(sub.get("secret_preview"), str)
               and sub.get("secret_preview").endswith("…"),
-              str(sub.get("secret_preview") if isinstance(sub, dict) else None))
+              "expected a masked preview ending in an ellipsis")
 
         section("get + list")
         if wid:

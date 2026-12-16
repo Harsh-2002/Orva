@@ -45,8 +45,9 @@ def main():
         check("channel name matches", created.get("name") == CHAN)
         tok = created.get("token") or ""
         check("returns orva_chn_ token", isinstance(tok, str) and tok.startswith("orva_chn_"),
-              f"type={type(tok).__name__} length={len(tok) if isinstance(tok, str) else 'n/a'}")
-        check("token has 32 hex body", len(tok) == len("orva_chn_") + 32, f"len={len(tok)}")
+              "expected an orva_chn_ token")
+        check("token has 32 hex body", len(tok) == len("orva_chn_") + 32,
+              "expected 32 hex characters after the channel prefix")
         check("prefix is orva_chn_ public head",
               isinstance(created.get("prefix"), str) and created["prefix"].startswith("orva_chn_"))
         check("function_ids echoes member", created.get("function_ids") == ([fid] if fid else []))

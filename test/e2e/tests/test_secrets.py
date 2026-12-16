@@ -70,7 +70,7 @@ def main():
         glc, got = c.req("GET", base, expect=range(200, 599))
         check("list -> 200", glc == 200, f"status {glc}")
         keys = (((got or {}).get("secrets")) or []) if isinstance(got, dict) else []
-        check("secret NAME appears in list", KEY in keys, str(keys)[:160])
+        check("secret NAME appears in list", KEY in keys, "expected secret name to be listed")
         # Critical: the plaintext value must not leak anywhere in the response.
         check("plaintext VALUE not in list response", VALUE not in json.dumps(got or {}))
 
@@ -95,7 +95,7 @@ def main():
         ac, after = c.req("GET", base, expect=range(200, 599))
         check("list -> 200", ac == 200, f"status {ac}")
         after_keys = (((after or {}).get("secrets")) or []) if isinstance(after, dict) else []
-        check("secret no longer listed", KEY not in after_keys, str(after_keys)[:160])
+        check("secret no longer listed", KEY not in after_keys, "secret name still present after delete")
 
         section("cleanup function")
         fc, _ = c.req("DELETE", f"/api/v1/functions/{fid}", expect=range(200, 599))

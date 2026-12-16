@@ -44,7 +44,7 @@ def main():
         plaintext = (created or {}).get("key") if isinstance(created, dict) else None
         check("created has id", bool(kid))
         check("plaintext key returned once", bool(plaintext) and str(plaintext).startswith("orva_"),
-              f"type={type(plaintext).__name__} length={len(plaintext) if isinstance(plaintext, str) else 'n/a'}")
+              "expected an orva_ prefixed key")
         check("created name matches", isinstance(created, dict) and created.get("name") == NAME)
         check("permissions echoed = [read]", isinstance(created, dict) and created.get("permissions") == ["read"],
               str((created or {}).get("permissions")))
