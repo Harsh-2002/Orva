@@ -8,20 +8,7 @@ import datetime
 import json
 import sys
 
-ALLOW = {
-    # mark3labs/mcp-go redirect SSRF, reached only via Bifrost's MCP client, which
-    # Orva never builds (llm.TestGatewayHasNoMCPManager). mcp-go v1.6.0 includes
-    # the default-client fix (#1192); the Go advisory still has no fixed version.
-    "GO-2026-6911": {
-        "module": "github.com/mark3labs/mcp-go",
-        "expires": datetime.date(2026, 12, 7),
-        "frames": (
-            "github.com/mark3labs/mcp-go/",
-            "github.com/maximhq/bifrost/core",
-            "github.com/Harsh-2002/Orva/backend/internal/ai/llm",
-        ),
-    },
-}
+ALLOW = {}
 
 
 def messages(path):
