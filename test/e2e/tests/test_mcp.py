@@ -198,10 +198,9 @@ def main():
         result = (msg or {}).get("result") or {}
         check("tools/list cacheScope == private", result.get("cacheScope") == "private",
               f"cacheScope={result.get('cacheScope')!r}")
-        # 0 == immediately stale: the catalog changes on any deploy/permission
-        # change and statelessness removed the channel a list-changed
-        # notification would have used, so any positive TTL would be a lie.
-        check("tools/list ttlMs == 0", result.get("ttlMs") == 0,
+        # Operator catalogs are fixed per permission set, so private clients may
+        # reuse them for 60s. Channel lists and live reads stay at 0.
+        check("operator tools/list ttlMs == 60000", result.get("ttlMs") == 60000,
               f"ttlMs={result.get('ttlMs')!r}")
 
         section("server/discover")
@@ -223,6 +222,7 @@ def main():
               str(sorted(dres.keys()))[:200])
         check("discover is cacheScope private", dres.get("cacheScope") == "private",
               f"cacheScope={dres.get('cacheScope')!r}")
+        check("discover ttlMs == 0", dres.get("ttlMs") == 0, f"ttlMs={dres.get('ttlMs')!r}")
 
         section("back-compat: legacy initialize")
         # Old clients open a session-style handshake; a stateless server must
@@ -320,6 +320,8 @@ def main():
         cres = (cmsg or {}).get("result") or {}
         check("channel tools/list is cacheScope private",
               cres.get("cacheScope") == "private", f"cacheScope={cres.get('cacheScope')!r}")
+        check("channel tools/list ttlMs == 0", cres.get("ttlMs") == 0,
+              f"ttlMs={cres.get('ttlMs')!r}")
         check("channel response issues no session id",
               header(chdrs, "Mcp-Session-Id") is None)
         ctitle = ((((cmsg or {}).get("result") or {}).get("_meta") or {})
