@@ -21,6 +21,7 @@ let deployGate = null
 let sourcePrefix = 'source of'
 let sourceGate = null
 let sourceFailure = null
+let sourceEmpty = false
 const apiClient = {
   get: vi.fn(async (url) => {
     if (url === '/functions') return { data: { functions: [FN_A, FN_B] } }
@@ -31,7 +32,7 @@ const apiClient = {
         sourceFailure = null
         throw err
       }
-      return { data: { code: `${sourcePrefix} ${url}`, dependencies: '' } }
+      return { data: { code: sourceEmpty ? '' : `${sourcePrefix} ${url}`, dependencies: '' } }
     }
     return { data: {} }
   }),
@@ -122,7 +123,7 @@ const isReadOnly = (w) => w.find('[data-code]').attributes('data-readonly')
 const radio = (w, label) => w.findAll('button[role="radio"]').find((b) => b.text() === label)
 const checkedLabel = (w) => w.findAll('button[role="radio"]').find((b) => b.attributes('aria-checked') === 'true')?.text()
 
-beforeEach(() => { vi.clearAllMocks(); deployGate = null; sourceGate = null; sourceFailure = null; sourcePrefix = 'source of'; delete FN_A.sdk })
+beforeEach(() => { vi.clearAllMocks(); deployGate = null; sourceGate = null; sourceFailure = null; sourceEmpty = false; sourcePrefix = 'source of'; delete FN_A.sdk })
 afterEach(() => { while (mounted.length) mounted.pop().unmount() })
 
 describe('editor view / edit mode', () => {
@@ -145,6 +146,29 @@ describe('editor view / edit mode', () => {
     expect(confirm.visible).toBe(true)
     expect(confirm.title).toBe('Could not open function')
     expect(confirm.message).toContain('Sealed managed source unavailable')
+  })
+
+  it('keeps the template fallback for a successful empty source response', async () => {
+    sourceEmpty = true
+    const { wrapper, confirm } = await boot('/functions/alpha')
+    expect(wrapper.find('[data-code]').text()).toContain('def handler(event)')
+    expect(confirm.visible).toBe(false)
+  })
+
+  it('ignores a late source failure after navigating to another function', async () => {
+    const { wrapper, router, confirm } = await boot('/functions/alpha')
+    let rejectSource
+    sourceGate = new Promise((_, reject) => { rejectSource = reject })
+    window.dispatchEvent(new window.Event('focus'))
+    await settle()
+    sourceGate = null
+    await router.push('/functions/beta')
+    await settle()
+    expect(wrapper.find('[data-code]').text()).toBe('source of /functions/fn-b/source')
+    rejectSource(new Error('late alpha source failure'))
+    await settle()
+    expect(wrapper.find('[data-code]').text()).toBe('source of /functions/fn-b/source')
+    expect(confirm.visible).toBe(false)
   })
 
   it('Edit shows Deploy and Reset, unlocks the editor and puts ?mode=edit in the URL', async () => {
@@ -612,6 +636,23 @@ describe('editor SDK opt-in lifecycle', () => {
     vm.applyTemplate()
     expect(vm.form.sdk).toBe(true)
     expect(vm.form.network_mode).toBe('none')
+  })
+
+  it('reports a rollback source refresh failure without replacing code with boilerplate', async () => {
+    FN_A.sdk = true
+    const { wrapper, confirm } = await boot('/functions/alpha?mode=edit')
+    const vm = await editorVM(wrapper)
+    const { rollbackFunction } = await import('@/api/endpoints')
+    rollbackFunction.mockImplementationOnce(async () => { FN_A.sdk = false; return { data: {} } })
+    sourceFailure = { response: { data: { error: { message: 'source unavailable' } } } }
+    const rollback = vm.rollbackToVersion({ deployment_id: 'old', version: 1, short_hash: 'old' })
+    await settle()
+    confirm.settle(true)
+    await rollback
+    await settle()
+    expect(confirm.visible).toBe(true)
+    expect(confirm.title).toBe('Source refresh failed')
+    expect(wrapper.find('[data-code]').text()).toBe('source of /functions/fn-a/source')
   })
 
   it('reloads the rolled-back SDK value and adopts it as the clean baseline', async () => {

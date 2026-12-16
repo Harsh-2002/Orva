@@ -703,7 +703,7 @@ against a live instance in 2.6 s total:
 | 9 | `POST /executions/{id}/replay` returns the same body | request capture + replay |
 | 10 | secret set → redeploy → handler reads `process.env` | secrets decrypt into the jail |
 | 11 | `GET /functions/{id}/secrets` → names only | no plaintext leak |
-| 12 | `POST /mcp tools/list` → 73 tools | MCP surface + auth |
+| 12 | `POST /mcp tools/list` → 73 legacy / 83 managed tools | MCP surface + auth |
 | 13 | `GET /web/` → 200 | the embedded UI is present |
 
 Steps 10 and 11 are the only two rows this document has not already handed you a
@@ -1827,7 +1827,7 @@ curl -s -X POST $B/mcp -H "Authorization: Bearer $K" \
 The response is **SSE-framed even for POST** (`event: message\ndata: {…}`) —
 parse accordingly.
 
-Operator key → **73 tools**, `"cacheScope":"private"`, `"ttlMs":60000`, with **no
+Operator key → **73 tools (legacy) or 83 (managed)**, `"cacheScope":"private"`, `"ttlMs":60000`, with **no
 `initialize` handshake and no `Mcp-Session-Id`** (stateless transport). The
 private cache scope is a real security property: a `"public"` scope would let an
 intermediary serve one principal's catalog to another.
@@ -1852,7 +1852,7 @@ and `body` must be `{type:'json',json:{…}}`, `{type:'string',string:'…'}`, o
 `{status_code, headers, body (string), execution_id, cold_start, duration_ms,
 stderr?}` in both `content[0].text` and `structuredContent`.
 
-`get_orva_docs` returned **75,565 bytes** with **0** unsubstituted `{{ORIGIN}}`
+`get_orva_docs` returned the full embedded reference (**115,521 bytes** before origin substitution) with **0** unsubstituted `{{ORIGIN}}`
 placeholders.
 
 `test_mcp.py` covers all 13 sections (51 checks) including per-principal

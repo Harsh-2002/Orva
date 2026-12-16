@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -90,6 +91,13 @@ func TestOperatorCatalogMatchesChat(t *testing.T) {
 					keepsSchema := strings.HasSuffix(tool.Name, "_cron_schedule") || tool.Name == "list_cron_schedules"
 					if keepsSchema != (tool.OutputSchema != nil) {
 						t.Fatalf("tool %s outputSchema present=%v, want %v", tool.Name, tool.OutputSchema != nil, keepsSchema)
+					}
+					if keepsSchema {
+						raw, err := json.Marshal(tool.OutputSchema)
+						if err != nil {
+							t.Fatalf("tool %s outputSchema marshal: %v", tool.Name, err)
+						}
+						assertSchemaPortable(t, "outputSchema."+tool.Name, raw)
 					}
 					external = append(external, tool.Name)
 				}

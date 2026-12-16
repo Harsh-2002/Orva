@@ -18,8 +18,8 @@ Four properties are asserted:
      preference.
   3. **Back-compat.** A legacy `initialize` must still negotiate 2025-11-25,
      and — because the server is now stateless — must issue no session id.
-  4. **The catalog is per-principal.** An operator key sees all 73
-     management tools; a channel token sees exactly the functions bundled
+  4. **The catalog is per-principal.** An operator key sees the full catalog
+     (73 tools legacy, 83 managed); a channel token sees exactly the functions bundled
      into its channel, invoke-only, and is refused outright at `/api/v1/*`.
      Two callers hitting the identical URL are entitled to different answers,
      which is precisely what makes (2) load-bearing rather than cosmetic.

@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	authpkg "github.com/Harsh-2002/Orva/backend/internal/auth"
 	"github.com/Harsh-2002/Orva/backend/internal/database"
 	"github.com/Harsh-2002/Orva/backend/internal/registry"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -464,30 +465,51 @@ func TestEveryCacheableResultIsScopedPrivate(t *testing.T) {
 	handled := cacheableResultTypes()
 
 	t.Run("middleware rewrites every handled result type", func(t *testing.T) {
+		contexts := []struct {
+			name     string
+			ctx      context.Context
+			operator bool
+		}{
+			{"anonymous", t.Context(), false},
+			{"operator", context.WithValue(t.Context(), principalCtxKey{}, &authpkg.Principal{Kind: authpkg.KindAPIKey}), true},
+			{"channel", context.WithValue(t.Context(), principalCtxKey{}, &authpkg.Principal{Kind: authpkg.KindChannel}), false},
+		}
 		for name, empty := range handled {
-			t.Run(name, func(t *testing.T) {
-				result := empty
-				next := func(_ context.Context, _ string, _ mcpsdk.Request) (mcpsdk.Result, error) {
-					return result, nil
-				}
-				got, err := cacheScopeMiddleware()(next)(t.Context(), "test/method", nil)
-				if err != nil {
-					t.Fatalf("middleware returned error: %v", err)
-				}
-				cacheable, ok := got.(mcpsdk.CacheableResult)
-				if !ok {
-					t.Fatalf("%s does not implement CacheableResult — it does not belong in "+
-						"cacheScopeMiddleware's switch", name)
-				}
-				if scope := cacheable.GetCacheScope(); scope != cacheScopePrivate {
-					t.Errorf("%s cacheScope = %q, want %q. cachescope.go's switch is missing "+
-						"this type. Called in isolation the value is empty because the "+
-						"middleware runs before the SDK's setDefaultCacheableValues; on a real "+
-						"server that default lands and the result ships as \"public\", so any "+
-						"shared cache may serve one principal's answer to another.",
-						name, scope, cacheScopePrivate)
-				}
-			})
+			for _, cc := range contexts {
+				t.Run(name+"/"+cc.name, func(t *testing.T) {
+					result := empty
+					next := func(_ context.Context, _ string, _ mcpsdk.Request) (mcpsdk.Result, error) {
+						return result, nil
+					}
+					got, err := cacheScopeMiddleware()(next)(cc.ctx, "test/method", nil)
+					if err != nil {
+						t.Fatalf("middleware returned error: %v", err)
+					}
+					cacheable, ok := got.(mcpsdk.CacheableResult)
+					if !ok {
+						t.Fatalf("%s does not implement CacheableResult — it does not belong in "+
+							"cacheScopeMiddleware's switch", name)
+					}
+					if scope := cacheable.GetCacheScope(); scope != cacheScopePrivate {
+						t.Errorf("%s cacheScope = %q, want %q. cachescope.go's switch is missing "+
+							"this type. Called in isolation the value is empty because the "+
+							"middleware runs before the SDK's setDefaultCacheableValues; on a real "+
+							"server that default lands and the result ships as \"public\", so any "+
+							"shared cache may serve one principal's answer to another.",
+							name, scope, cacheScopePrivate)
+					}
+					wantTTL := 0
+					if cc.operator {
+						switch name {
+						case "ListToolsResult", "ListResourcesResult", "ListResourceTemplatesResult", "ListPromptsResult":
+							wantTTL = operatorCatalogTTLMs
+						}
+					}
+					if ttl := cacheable.GetTTLMs(); ttl != wantTTL {
+						t.Errorf("%s/%s ttlMs = %d, want %d", name, cc.name, ttl, wantTTL)
+					}
+				})
+			}
 		}
 	})
 

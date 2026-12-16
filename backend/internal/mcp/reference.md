@@ -939,8 +939,8 @@ app.post('/webhooks/orva', (req, res) => {
 
 ## MCP — Model Context Protocol
 
-Same API surface the dashboard uses, exposed as 73 tools an agent can
-call directly. API key permissions scope the available tool set.
+Ops the dashboard uses, exposed as MCP tools an agent can call directly: 73
+on the legacy catalog and 83 on managed. API key permissions scope the available tool set.
 
 - **Endpoint:** `{{ORIGIN}}/mcp`
 - **Auth header:** `Authorization: Bearer <token>`
@@ -1008,7 +1008,7 @@ call directly. API key permissions scope the available tool set.
 > `resources/list`, `resources/templates/list`, `prompts/list`,
 > `resources/read` and `server/discover` results carry `ttlMs` and `cacheScope`.
 > Orva returns `cacheScope: "private"` because the catalog is permission-scoped
-> (a full-permission key lists 73 tools; a `read`-only key lists 28) and
+> (legacy lists 73 tools with full permission and 28 read-only; managed lists 83 and 26) and
 > channel-specific (a channel token sees only that channel's functions) — a
 > shared cache entry would hand one caller another caller's tool surface.
 > Operator list results use `ttlMs: 60000` because those tool and resource-template
@@ -1066,7 +1066,7 @@ call directly. API key permissions scope the available tool set.
 
 ### MCP — Claude Code
 
-> Anthropic's `claude` CLI. Restart Claude Code afterwards; `/mcp` lists Orva's 73 operator-mode tools.
+> Anthropic's `claude` CLI. Restart Claude Code afterwards; `/mcp` lists Orva's operator tools (73 legacy, 83 managed).
 
 ```bash
 claude mcp add --transport http --scope user orva {{ORIGIN}}/mcp --header "Authorization: Bearer <YOUR_ORVA_TOKEN>"
