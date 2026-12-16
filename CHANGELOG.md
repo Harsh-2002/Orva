@@ -12,15 +12,16 @@ the commit messages. Only the current release's tag exists — older tags are
 pruned with their releases — so use `git log <current-tag>..HEAD` for the
 unreleased range, and the sections below as the record for everything before it.
 
-## Unreleased
+## v2026.12.16
 
 - Buffered HTTP function invocations, execution replay, and inbound webhooks
   get a fresh write deadline when the execution response is ready. Cold
   starts and execution no longer consume that budget.
 - Legacy enrolled functions show their authored source in the editor again.
   A failed source read now reports an error instead of presenting boilerplate.
-- MCP operator catalogs omit inferred output schemas and carry shorter
-  instructions; operator list results cache privately for 60 seconds.
+- MCP operator catalogs omit inferred output schemas and use shorter
+  instructions and tool descriptions; operator list results cache privately
+  for 60 seconds.
 
 ### Upgrade notes
 
