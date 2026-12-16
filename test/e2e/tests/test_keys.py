@@ -39,12 +39,12 @@ def main():
         section("create scoped api key")
         body = {"name": NAME, "permissions": ["read"], "expires_in_days": 1}
         code, created = c.req("POST", "/api/v1/keys", body, expect=range(200, 599))
-        check("create -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:160]}")
+        check("create -> 2xx", 200 <= code < 300, f"status {code}")
         kid = (created or {}).get("id") if isinstance(created, dict) else None
         plaintext = (created or {}).get("key") if isinstance(created, dict) else None
         check("created has id", bool(kid))
         check("plaintext key returned once", bool(plaintext) and str(plaintext).startswith("orva_"),
-              str(created)[:160])
+              f"type={type(plaintext).__name__} length={len(plaintext) if isinstance(plaintext, str) else 'n/a'}")
         check("created name matches", isinstance(created, dict) and created.get("name") == NAME)
         check("permissions echoed = [read]", isinstance(created, dict) and created.get("permissions") == ["read"],
               str((created or {}).get("permissions")))
