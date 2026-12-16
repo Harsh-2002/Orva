@@ -10,7 +10,7 @@ func RequestSchema(operation string) map[string]any {
 	expectedFields := map[string]any{}
 	requiredExpected := []string{"function_version", "artifact_revision", "artifact_epoch", "generation", "policy_revision", "authority_epoch", "approved_artifact"}
 	for _, name := range []string{"function_version", "artifact_revision", "artifact_epoch", "policy_revision", "authority_epoch"} {
-		expectedFields[name] = map[string]any{"type": "string", "pattern": "^[1-9][0-9]*$", "description": "Exact inspected revision, never a JSON number or automatic retry."}
+		expectedFields[name] = map[string]any{"type": "string", "pattern": "^[1-9][0-9]*$", "description": "Exact inspected decimal revision; never a number or auto-retry."}
 	}
 	expectedFields["generation"] = map[string]any{"type": "string", "description": "Exact durable generation UUID; not proof of current execution."}
 	expectedFields["approved_artifact"] = map[string]any{"type": "string", "description": "Exact stored approval CAS token (digest or iam:unbound); never authorizes the new configuration."}

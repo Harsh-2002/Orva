@@ -48,9 +48,9 @@ type ListAPIKeysOutput struct {
 }
 
 type CreateAPIKeyInput struct {
-	Name          string   `json:"name" jsonschema:"human-readable label for this key (e.g. 'ci-deploys', 'mobile-app-prod'). Surfaces in list_api_keys and the dashboard's API keys page."`
-	Permissions   []string `json:"permissions" jsonschema:"REQUIRED — subset of [invoke, read, write, admin]. 'invoke' = call functions; 'read' = list/get resources; 'write' = create/update/delete functions+secrets+routes etc.; 'admin' = manage API keys + system settings. Pick the smallest set the consumer actually needs (least-privilege); 'admin' should be rare. Empty / silently-defaulted to 'all four' was the previous behaviour and produced over-privileged keys."`
-	ExpiresInDays int      `json:"expires_in_days" jsonschema:"REQUIRED — days until the key auto-expires. Pick from intent: short-lived CI runs ~1-7, dev/staging ~30, production rotations ~90, long-lived service accounts up to 365. Pass 0 ONLY if the user explicitly asked for a never-expiring key (rare; usually wrong)."`
+	Name          string   `json:"name" jsonschema:"human-readable key label (e.g. ci-deploys)"`
+	Permissions   []string `json:"permissions" jsonschema:"REQUIRED — least-privilege subset of invoke, read, write, admin"`
+	ExpiresInDays int      `json:"expires_in_days" jsonschema:"REQUIRED — days until expiry; 0 only for explicitly requested non-expiring keys"`
 }
 
 type CreateAPIKeyOutput struct {
@@ -95,7 +95,7 @@ func registerKeyTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "create_api_key",
 			Title:       "Create API Key",
-			Description: "Mint a new API key. The plaintext value is returned ONLY in this response; the server keeps a SHA256 hash and forgets the plaintext. `permissions` and `expires_in_days` are REQUIRED — least-privilege scope and finite lifetime are the cheapest defenses against a leaked key. Marked destructive because issuing a key with admin permissions is high-blast-radius — confirm with the user what permissions to grant and how long it should live before calling.",
+			Description: "Mint a new API key. Plaintext is returned only here; only its SHA-256 hash is stored. permissions and expires_in_days are REQUIRED: grant least privilege and a finite lifetime.",
 			Annotations: &mcpsdk.ToolAnnotations{DestructiveHint: ptrTrue(), OpenWorldHint: ptrFalse()},
 		},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, in CreateAPIKeyInput) (*mcpsdk.CallToolResult, CreateAPIKeyOutput, error) {

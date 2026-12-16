@@ -33,7 +33,7 @@ var orvaDocsMarkdown string
 // omitted we fall back to the instance's own base URL (if known) and
 // finally a generic placeholder.
 type GetOrvaDocsInput struct {
-	Origin string `json:"origin,omitempty" jsonschema:"optional Orva instance origin (e.g. https://orva.example.com); used to substitute {{ORIGIN}} placeholders in the returned markdown"`
+	Origin string `json:"origin,omitempty" jsonschema:"optional Orva origin replacing {{ORIGIN}} placeholders"`
 }
 
 type GetOrvaDocsOutput struct {

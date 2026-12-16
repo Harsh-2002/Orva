@@ -166,7 +166,9 @@ func regAddTool[In, Out any](
 				if err != nil {
 					return nil, err
 				}
-				return &mcpsdk.CallToolResult{StructuredContent: out, Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(raw)}}}, nil
+				// Reuse the already-marshaled bytes for both fields instead of
+				// serializing the typed output a second time on the wire path.
+				return &mcpsdk.CallToolResult{StructuredContent: json.RawMessage(append([]byte(nil), raw...)), Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(raw)}}}, nil
 			})
 		} else if o.outputSchema {
 			mcpsdk.AddTool(rc.srv, def, h)

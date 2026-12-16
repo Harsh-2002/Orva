@@ -153,20 +153,20 @@ type GetFunctionInput struct {
 // ─── create_function ───────────────────────────────────────────────
 
 type CreateFunctionInput struct {
-	Name              string            `json:"name" jsonschema:"unique function name (lowercase, dash-separated, URL-safe — appears in invoke_url and logs)"`
-	Description       string            `json:"description" jsonschema:"REQUIRED — one-sentence summary of what the function does (e.g. 'resize uploaded images to webp thumbnails'). Surfaces in list_functions, the dashboard's function card, and channel-mode tool descriptions exposed to other agents — so this is how a future operator or LLM identifies what this function is for. Empty / placeholder values rejected."`
-	Runtime           string            `json:"runtime" jsonschema:"one of node (Node.js 26) or python (Python 3.15)"`
-	Entrypoint        string            `json:"entrypoint" jsonschema:"REQUIRED — handler file path relative to deploy dir (e.g. 'handler.js' for Node, 'handler.py' for Python, 'src/index.ts' for TypeScript). Set explicitly so the runtime+entrypoint pairing is intentional; mismatched values silently fail to spawn."`
-	TimeoutMS         int64             `json:"timeout_ms" jsonschema:"REQUIRED — per-invocation timeout in ms. Cap on how long any single request can run before the sandbox is killed. Pick from the handler's expected work: a quick CRUD endpoint can use 5000-10000; an LLM/AI call usually 30000-60000; a heavy report 120000+. Must be > 0."`
-	MemoryMB          int64             `json:"memory_mb" jsonschema:"REQUIRED — sandbox RAM in MB. Hard cap; a handler that exceeds it gets OOM-killed. Pick from runtime baseline + working set: tiny Node/Python with no deps ~64; with frameworks ~128-256; image/PDF/ML work 512+. Must be > 0."`
-	CPUs              float64           `json:"cpus" jsonschema:"REQUIRED — CPU shares (fractional ok, e.g. 0.25, 0.5, 1, 2). Roughly 'how many cores worth of CPU time can this handler burn'. IO-bound (HTTP fetch, DB) → 0.25-0.5; mixed → 0.5-1; CPU-bound (image, crypto, ML) → 1+. Must be > 0."`
-	EnvVars           map[string]string `json:"env_vars,omitempty" jsonschema:"plaintext env vars injected into the sandbox at spawn time (use set_secret for credentials — env_vars are stored unencrypted). Empty map is fine."`
-	NetworkMode       string            `json:"network_mode" jsonschema:"REQUIRED — choose explicitly. 'none' blocks external network; 'egress' permits outbound network subject to egress policy. SDK permission is separate."`
-	SDK               bool              `json:"sdk,omitempty" jsonschema:"Opt in to the orva platform SDK; default false regardless of network_mode. SDK channel calls work with none or egress. Does not change incoming invocation auth."`
+	Name              string            `json:"name" jsonschema:"URL-safe unique name (lowercase, dash-separated)"`
+	Description       string            `json:"description" jsonschema:"REQUIRED — one-sentence summary for lists, dashboard, and channel tools"`
+	Runtime           string            `json:"runtime" jsonschema:"node (Node.js 26) or python (Python 3.15)"`
+	Entrypoint        string            `json:"entrypoint" jsonschema:"REQUIRED — authored handler path (handler.js, handler.py, or src/index.ts); must match runtime"`
+	TimeoutMS         int64             `json:"timeout_ms" jsonschema:"REQUIRED — per-invocation timeout in ms (>0)"`
+	MemoryMB          int64             `json:"memory_mb" jsonschema:"REQUIRED — hard sandbox RAM cap in MB (>0)"`
+	CPUs              float64           `json:"cpus" jsonschema:"REQUIRED — fractional CPU shares (>0)"`
+	EnvVars           map[string]string `json:"env_vars,omitempty" jsonschema:"plaintext env vars; use set_secret for credentials"`
+	NetworkMode       string            `json:"network_mode" jsonschema:"REQUIRED — none blocks external network; egress allows outbound"`
+	SDK               bool              `json:"sdk,omitempty" jsonschema:"platform SDK opt-in; default false; independent of network_mode"`
 	MaxConcurrency    int               `json:"max_concurrency,omitempty" jsonschema:"max parallel invocations, 0 (default) = unlimited"`
-	ConcurrencyPolicy string            `json:"concurrency_policy,omitempty" jsonschema:"queue (default) or reject when at max"`
-	AuthMode          string            `json:"auth_mode" jsonschema:"REQUIRED — invocation auth gate. 'none' = anyone with the URL can invoke (use only for genuinely public endpoints); 'platform_key' = caller must present an Orva API key via X-Orva-API-Key or Bearer (use for server-to-server, internal dashboards, cron); 'signed' = caller signs the request HMAC-SHA256 over '<unix_ts>.<raw_body>' using ORVA_SIGNING_SECRET (use for partner integrations). Default-allow ('none') silently exposes data — pick consciously."`
-	RateLimitPerMin   int               `json:"rate_limit_per_min,omitempty" jsonschema:"per-IP rate limit, 0 (default) = unlimited"`
+	ConcurrencyPolicy string            `json:"concurrency_policy,omitempty" jsonschema:"queue (default) or reject at max"`
+	AuthMode          string            `json:"auth_mode" jsonschema:"REQUIRED — none (public), platform_key, or signed"`
+	RateLimitPerMin   int               `json:"rate_limit_per_min,omitempty" jsonschema:"per-IP limit per minute, 0 (default) = unlimited"`
 }
 
 // ─── update_function ───────────────────────────────────────────────
@@ -332,20 +332,10 @@ func registerFunctionTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:  "create_function",
 			Title: "Create Function",
-			Description: "BEFORE calling this: if you have not already called `get_orva_docs` in this conversation, call it first. Orva's handler contract, SDK shape, and event envelope diverge from Lambda / Vercel / Cloudflare Workers; agents that skip the docs and rely on training-data defaults consistently produce code that fails at first invoke (`require('orva')` not `import orva`, `kv.put` not `kv.set`, `exports.handler` not `export default`, etc.). Reading the docs once costs ~3 KB and prevents 4-6 round-trips of trial-and-error.\n\n" +
-				"Create a new function shell (no code yet). The function starts in `created` status — call deploy_function_inline next to ship code and have it activate. " +
-				"Most fields are REQUIRED so the function record carries explicit intent rather than silent defaults. Specifically you MUST provide: " +
-				"`name` (URL-safe identifier), " +
-				"`description` (one-sentence summary of what the function does — visible in list_functions and the dashboard), " +
-				"`runtime` (node or python), " +
-				"`entrypoint` (handler file path; e.g. handler.js / handler.py / src/index.ts), " +
-				"`timeout_ms` (per-invocation cap; pick from your handler's expected work — fast CRUD ~5000-10000, AI/LLM ~30000-60000, heavy reports 120000+), " +
-				"`memory_mb` (RAM cap; tiny handlers 64, with frameworks 128-256, image/PDF/ML 512+), " +
-				"`cpus` (CPU shares; IO-bound 0.25-0.5, mixed 0.5-1, CPU-bound 1+), " +
-				"`network_mode` ('egress' for external HTTPS, 'none' to block external network), optional `sdk` (default false; set true for platform SDK calls), " +
-				"`auth_mode` ('platform_key' / 'signed' for anything that handles user data; 'none' only for genuinely public endpoints). " +
-				"Optional: env_vars, max_concurrency, concurrency_policy, rate_limit_per_min — sane defaults. " +
-				"Choose required fields consciously (auth=none exposes endpoints; undersized memory kills workers). SDK permission does not imply external network access.",
+			Description: "Call get_orva_docs before writing handler code; Orva's contract differs from Lambda/Vercel/Workers. " +
+				"Create a function shell (no code) in created status; call deploy_function_inline next. " +
+				"Required intent fields: name, description, runtime, entrypoint, timeout_ms, memory_mb, cpus, network_mode, auth_mode. " +
+				"Optional resource, SDK and rate controls use conservative defaults.",
 			Annotations: &mcpsdk.ToolAnnotations{
 				DestructiveHint: ptrFalse(),
 				OpenWorldHint:   ptrFalse(),
@@ -364,8 +354,8 @@ func registerFunctionTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:  "update_function",
 			Title: "Update Function",
-			Description: "BEFORE calling this with code-shape implications (entrypoint changes, runtime swaps, etc.): if you have not already called `get_orva_docs` in this conversation, call it first. Orva's handler contract diverges from Lambda / Vercel / Workers and skipping the docs is the leading cause of update_function calls that activate broken handlers.\n\n" +
-				"Patch a function's settings. Any field omitted is left unchanged. Flipping memory/cpus/env_vars/network_mode/sdk drains the warm pool so the next invocation respawns with the new config. SDK is separate from external egress and incoming auth.",
+			Description: "Call get_orva_docs before code-shape changes. Patch omitted fields unchanged; changing memory, cpus, env_vars, network_mode or sdk drains the warm pool. " +
+				"SDK is independent of network_mode and auth_mode.",
 			Annotations: &mcpsdk.ToolAnnotations{
 				IdempotentHint: true,
 				OpenWorldHint:  ptrFalse(),

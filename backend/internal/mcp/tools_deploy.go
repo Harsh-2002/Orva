@@ -21,11 +21,11 @@ import (
 // ─── deploy_function_inline ────────────────────────────────────────
 
 type DeployInlineInput struct {
-	FunctionID   string `json:"function_id" jsonschema:"function id (UUID) or name (legacy fn_ prefix is tolerated but unnecessary)"`
-	Code         string `json:"code" jsonschema:"full source code for the handler file (handler.py or handler.js)"`
-	Filename     string `json:"filename,omitempty" jsonschema:"override the entrypoint filename — defaults to handler.{py|js}"`
-	Dependencies string `json:"dependencies,omitempty" jsonschema:"contents of requirements.txt (Python) or package.json (Node) — leave empty if no third-party deps"`
-	Wait         bool   `json:"wait" jsonschema:"REQUIRED — true blocks until the build terminates (succeeded or failed) and the response carries the final state; false returns immediately with status='queued' and the agent must poll get_deployment / wait_deployment. Chat agents that intend to invoke right after should pass true; long-running agents that fan out parallel deploys may pass false. No silent default — racing invoke against a still-queued build is the bug we're avoiding."`
+	FunctionID   string `json:"function_id" jsonschema:"function id (UUID) or name"`
+	Code         string `json:"code" jsonschema:"full source code for the authored handler file"`
+	Filename     string `json:"filename,omitempty" jsonschema:"override the entrypoint filename (defaults to handler.py or handler.js)"`
+	Dependencies string `json:"dependencies,omitempty" jsonschema:"requirements.txt or package.json content; omit if no third-party dependencies"`
+	Wait         bool   `json:"wait" jsonschema:"REQUIRED — true blocks until the build finishes; false returns status=queued for polling"`
 }
 
 type DeployInlineOutput struct {
@@ -213,8 +213,8 @@ func registerDeployTools(rc *regCtx) {
 			&mcpsdk.Tool{
 				Name:  "deploy_function_inline",
 				Title: "Deploy Function Inline",
-				Description: "BEFORE calling this: if you have not already called `get_orva_docs` in this conversation, call it first. Orva's handler contract, SDK shape, and event envelope diverge from Lambda / Vercel / Cloudflare Workers; agents that skip the docs and rely on training-data defaults consistently produce code that fails at first invoke (`require('orva')` not `import orva`, `kv.put` not `kv.set`, `exports.handler` not `export default`, no `event.query` parsing of arbitrary URLs, etc.). Reading the docs once costs ~3 KB and prevents 4-6 round-trips of trial-and-error rebuilds.\n\n" +
-					"Deploy source code to a function. Pass the full handler file as `code`, optional dependency-file content as `dependencies`. `wait` is REQUIRED — pass true to block until the build terminates (so invoke_function won't race a still-queued build), or false to return immediately with status='queued' and poll yourself. Returns deployment_id either way; carries a `warning` field when the source imports the orva SDK but sdk permission is false (enable sdk independently of network_mode).",
+				Description: "Call get_orva_docs before writing handler code. Deploy the full handler in code with optional dependency content in dependencies. " +
+					"wait is required: true blocks until the build finishes; false returns queued status. The result warns when source imports the SDK without sdk permission.",
 				Annotations: &mcpsdk.ToolAnnotations{
 					DestructiveHint: ptrFalse(),
 					OpenWorldHint:   ptrFalse(),

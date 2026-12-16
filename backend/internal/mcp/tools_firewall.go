@@ -92,11 +92,8 @@ func registerFirewallTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:  "get_egress_policy_status",
 			Title: "Get Egress Policy Status",
-			Description: "Report what the sandbox egress policy is actually enforcing right now, as opposed to what list_firewall_rules says is stored. " +
-				"`enforced` is false when no policy has compiled — every network_mode=egress invocation then fails closed with EGRESS_POLICY_UNAVAILABLE rather than running unfiltered. " +
-				"`policy_stale` means a recompile failed and the last known-good generation is still in force; read `last_compile_error` for why. " +
-				"`unenforced_rules` lists stored rules the compiler deliberately dropped (a wildcard, or a malformed value) — check it before telling anyone a destination is blocked. " +
-				"SDK calls use a private per-worker channel; there is no HTTP control-plane carve-out.",
+			Description: "Report the egress policy actually enforced now, not stored rules. enforced=false fails closed for egress invocations. " +
+				"policy_stale keeps the last good generation and exposes last_compile_error. unenforced_rules lists stored rules the compiler dropped.",
 			Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptrFalse()},
 		},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, firewall.Snapshot, error) {
@@ -113,7 +110,7 @@ func registerFirewallTools(rc *regCtx) {
 		&mcpsdk.Tool{
 			Name:        "add_firewall_rule",
 			Title:       "Add Firewall Rule",
-			Description: "Add a custom sandbox egress rule. Value is a CIDR (10.0.0.0/8) or a hostname (example.com); the type is auto-detected. A wildcard (*.example.com) is refused — the policy filters packets by address, so a name pattern can never be enforced; block the CIDR or the exact hostname instead. The rule is compiled into a new policy generation immediately, which recycles the warm egress workers so running functions pick it up.",
+			Description: "Add a custom sandbox egress rule: CIDR or exact hostname, never a wildcard. Compiling a new policy generation recycles warm egress workers.",
 			Annotations: &mcpsdk.ToolAnnotations{OpenWorldHint: ptrFalse()},
 		},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, in AddFirewallRuleInput) (*mcpsdk.CallToolResult, FirewallRuleView, error) {

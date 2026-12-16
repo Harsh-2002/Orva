@@ -71,7 +71,7 @@ func registerExposureTools(rc *regCtx, routes bool) {
 			opts = append(opts, withOneTimeResult(onetime.Fields["create_inbound_webhook"]...))
 		}
 		regAddTool(rc, perm, &mcpsdk.Tool{Name: item.name,
-			Description: "Opt-in exact-CAS public exposure management. Inspect first. Live ADMIN required for either protected owner, WRITE for truly empty review-free owners. Does not change SDK authority, artifact approval or secrets. Delete requires confirm:true; webhook create returns its new signature secret once.",
+			Description: "Exact-CAS exposure management: inspect first. Protected owners require live ADMIN; empty owners allow WRITE. Delete needs confirm:true; webhook create returns its signing secret once.",
 			InputSchema: workloadtrigger.RequestSchema(item.op), Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: item.op == "inspect", DestructiveHint: &destructive}},
 			func(ctx context.Context, _ *mcpsdk.CallToolRequest, in exposureArguments) (*mcpsdk.CallToolResult, any, error) {
 				out, err := rc.deps.Triggers.Execute(ctx, item.op, in.raw)
