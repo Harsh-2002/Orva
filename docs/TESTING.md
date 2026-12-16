@@ -1827,7 +1827,7 @@ curl -s -X POST $B/mcp -H "Authorization: Bearer $K" \
 The response is **SSE-framed even for POST** (`event: message\ndata: {…}`) —
 parse accordingly.
 
-Operator key → **73 tools**, `"cacheScope":"private"`, `"ttlMs":0`, with **no
+Operator key → **73 tools**, `"cacheScope":"private"`, `"ttlMs":60000`, with **no
 `initialize` handshake and no `Mcp-Session-Id`** (stateless transport). The
 private cache scope is a real security property: a `"public"` scope would let an
 intermediary serve one principal's catalog to another.

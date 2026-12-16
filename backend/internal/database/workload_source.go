@@ -44,14 +44,17 @@ func (db *Database) ReadWorkloadSource(ctx context.Context, owner string) (Workl
 		}
 		return source, nil
 	}
-	artifact, err := readWorkloadArtifactTx(ctx, tx, owner)
+	// Display follows the active succeeded deployment, including legacy
+	// deployments enrolled before managed phases were introduced. Resume and
+	// admission keep their stricter artifact/promotion checks.
+	a, err := readRollbackAssociationTx(ctx, tx, fn.ID, fn.ActiveDeploymentID)
 	if err != nil {
 		return WorkloadSource{}, err
 	}
-	association, _, err := readResumeAssociationTx(ctx, tx, fn, artifact.Generation)
-	if err != nil {
-		return WorkloadSource{}, err
+	if a.runtime != fn.Runtime || a.authored != fn.Entrypoint ||
+		a.output.CodeHash != fn.CodeHash || a.output.Entrypoint != executedEntrypoint(fn) {
+		return WorkloadSource{}, ErrWorkloadResumeAssociation
 	}
-	source.Output = association.output
+	source.Output = a.output
 	return source, nil
 }

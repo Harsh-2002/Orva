@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -103,7 +104,10 @@ func (r *Registry) Dispatch(ctx context.Context, name string, args json.RawMessa
 	return t.invoke(ctx, args)
 }
 
-type regOptions struct{ sensitive []string }
+type regOptions struct {
+	sensitive    []string
+	outputSchema bool
+}
 
 // regOption adjusts one regAddTool declaration.
 type regOption func(*regOptions)
@@ -112,6 +116,13 @@ type regOption func(*regOptions)
 // credential shown only once. Every tool that mints one must declare it.
 func withOneTimeResult(paths ...string) regOption {
 	return func(o *regOptions) { o.sensitive = append(o.sensitive, paths...) }
+}
+
+// withOutputSchema keeps the SDK's inferred output schema for tools whose
+// structured output contract is part of the public MCP interface (the cron
+// decimal revision fields). Most tools omit it to keep the catalog compact.
+func withOutputSchema() regOption {
+	return func(o *regOptions) { o.outputSchema = true }
 }
 
 // regAddTool declares one tool. It is generic over the input/output types so
@@ -157,8 +168,19 @@ func regAddTool[In, Out any](
 				}
 				return &mcpsdk.CallToolResult{StructuredContent: out, Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(raw)}}}, nil
 			})
-		} else {
+		} else if o.outputSchema {
 			mcpsdk.AddTool(rc.srv, def, h)
+		} else {
+			// Output schemas are optional; omitting the inferred schema keeps the
+			// tool catalog compact while preserving structuredContent and input
+			// validation. Keep the SDK's typed nil-pointer normalization.
+			mcpsdk.AddTool[In, any](rc.srv, def, func(ctx context.Context, req *mcpsdk.CallToolRequest, in In) (*mcpsdk.CallToolResult, any, error) {
+				res, out, err := h(ctx, req, in)
+				if value := reflect.ValueOf(out); value.IsValid() && value.Kind() == reflect.Pointer && value.IsNil() {
+					return res, reflect.Zero(value.Type().Elem()).Interface(), err
+				}
+				return res, out, err
+			})
 		}
 	}
 

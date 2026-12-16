@@ -259,6 +259,9 @@ func TestStatelessMCP20260728(t *testing.T) {
 			wantStatus: http.StatusOK,
 			check: func(t *testing.T, w *httptest.ResponseRecorder) {
 				out := decodeResult[mcpsdk.ListToolsResult](t, decodeRPC(t, w))
+				if out.TTLMs != operatorCatalogTTLMs {
+					t.Fatalf("operator tools/list ttlMs = %d, want %d", out.TTLMs, operatorCatalogTTLMs)
+				}
 				if out.CacheScope != cacheScopePrivate {
 					t.Fatalf("tools/list cacheScope = %q, want %q. The SDK's default is "+
 						"\"public\", meaning any client OR INTERMEDIARY may cache this "+
@@ -644,6 +647,9 @@ func TestChannelPathIsAlsoCacheScopedPrivate(t *testing.T) {
 			w.Code, truncBody(w.Body.String()))
 	}
 	out := decodeResult[mcpsdk.ListToolsResult](t, decodeRPC(t, w))
+	if out.TTLMs != 0 {
+		t.Fatalf("channel tools/list ttlMs = %d, want 0; channel catalogs change with membership", out.TTLMs)
+	}
 	if out.CacheScope != cacheScopePrivate {
 		t.Fatalf("channel tools/list cacheScope = %q, want %q. cacheScopeMiddleware is "+
 			"registered separately on the channel server in NewHandler and has been "+

@@ -57,6 +57,7 @@ func TestOperatorCatalogMatchesChat(t *testing.T) {
 			handler := NewHandler(tc.deps)
 			var external []string
 			var cursor string
+			totalBytes := 0
 			for page := 0; ; page++ {
 				if page == 20 {
 					t.Fatal("catalog did not finish paging")
@@ -77,8 +78,19 @@ func TestOperatorCatalogMatchesChat(t *testing.T) {
 				if w.Code != http.StatusOK {
 					t.Fatalf("tools/list HTTP status: %d", w.Code)
 				}
+				totalBytes += w.Body.Len()
 				list := decodeResult[mcpsdk.ListToolsResult](t, decodeRPC(t, w))
+				if list.TTLMs != operatorCatalogTTLMs {
+					t.Fatalf("operator tools/list ttlMs = %d, want %d", list.TTLMs, operatorCatalogTTLMs)
+				}
+				if list.CacheScope != cacheScopePrivate {
+					t.Fatalf("operator tools/list cacheScope = %q, want %q", list.CacheScope, cacheScopePrivate)
+				}
 				for _, tool := range list.Tools {
+					keepsSchema := strings.HasSuffix(tool.Name, "_cron_schedule") || tool.Name == "list_cron_schedules"
+					if keepsSchema != (tool.OutputSchema != nil) {
+						t.Fatalf("tool %s outputSchema present=%v, want %v", tool.Name, tool.OutputSchema != nil, keepsSchema)
+					}
 					external = append(external, tool.Name)
 				}
 				cursor = list.NextCursor
@@ -110,7 +122,10 @@ func TestOperatorCatalogMatchesChat(t *testing.T) {
 			if len(external) != tc.count {
 				t.Fatalf("catalog has %d tools, documented count %d", len(external), tc.count)
 			}
-			t.Logf("%s: %d tools; external MCP and Chat names match", tc.name, len(external))
+			if totalBytes > 90000 {
+				t.Fatalf("operator tools/list is %d bytes (budget 90000); keep the catalog compact", totalBytes)
+			}
+			t.Logf("%s: %d tools, %d bytes; external MCP and Chat names match", tc.name, len(external), totalBytes)
 		})
 	}
 }

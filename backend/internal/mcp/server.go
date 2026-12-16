@@ -347,94 +347,11 @@ func NewHandler(deps Deps) http.Handler {
 // the agent at the most useful tools first, and explains the "deploy
 // then wait then invoke" workflow.
 const serverInstructions = `Orva is a self-hosted serverless platform.
+Tools manage functions, deployments, invocations, secrets, routes, cron, jobs, KV, webhooks, fixtures, traces, IAM and system health. Call get_orva_docs for the full handler and SDK reference instead of guessing.
 
-You can use these tools to do everything a developer or operator can do
-from the web UI: list and create functions, deploy code, watch builds,
-invoke functions, read execution logs, manage secrets, configure
-custom routes, schedule cron jobs, enqueue background work, store
-key/value state, subscribe to system-event webhooks, accept signed
-inbound webhook POSTs, save reusable request fixtures, and inspect
-system health.
+Typical function flow: create_function -> optional set_secret/update_function -> deploy_function_inline(wait=true) -> invoke_function -> get_execution_logs on failure. Use list_functions/get_function for exact UUIDs and invoke_url values; never construct /fn/ URLs by hand. Destructive tools require confirm: true.
 
-A typical workflow to ship a new function:
-  1. list_runtimes  — see which Python/Node/TypeScript versions are available
-     (Python 3.15, Node.js 26, and TypeScript on the Node runtime in v0.4).
-  2. create_function — give it a name, runtime, and resource limits.
-  3. (optional) set_secret — store API keys the function will read at runtime.
-  4. (optional) update_function with network_mode="egress" if it needs to call external HTTPS.
-  5. deploy_function_inline with wait=true — pass the handler source as a string.
-  6. invoke_function — call it and inspect the response.
-  7. get_execution_logs — read stderr if invocation failed.
-
-v0.2 / v0.3 capabilities:
-  - create_cron_schedule / list_cron_schedules — fire a function on a cron expression.
-  - enqueue_job / list_jobs / retry_job — background queue with retries + exp backoff.
-  - kv_get / kv_put / kv_delete / kv_list — per-function KV store with optional TTL.
-    Humans can also browse / edit this state from the dashboard at
-    /web/functions/<name>/kv (or the REST mirror /api/v1/functions/<id>/kv);
-    don't reach for these MCP tools when the operator is happy clicking around.
-  - create_webhook / list_webhooks / test_webhook — subscribe to system events
-    (deployment.failed, job.failed, cron.failed, etc.) with HMAC-signed POSTs.
-
-v0.4 capabilities:
-  - Inbound webhook triggers — list_inbound_webhooks / create_inbound_webhook /
-    delete_inbound_webhook expose signed external POST endpoints that fan into
-    a function. Five signature formats are supported out of the box: GitHub
-    (X-Hub-Signature-256), Stripe (Stripe-Signature t=…,v1=…), Slack (v0=…),
-    generic HMAC-SHA256, and unsigned (token-in-header).
-  - Saved request fixtures — list_fixtures / save_fixture / delete_fixture
-    plus test_function_with_fixture, a Postman-style invoke variant that
-    replays a stored body+headers preset against a function.
-  - Streaming responses — invoke_function transparently streams when the
-    handler emits chunked output; SSE is preserved end-to-end.
-  - Backup / restore — full system backup (DB + functions tree) and one-shot
-    restore endpoints, exposed via the REST API and the dashboard's Settings
-    page; not yet wrapped as MCP tools.
-  - Settings storage + vacuum — GET /api/v1/system/storage breaks down DB,
-    WAL, and functions-tree sizes; POST /api/v1/system/vacuum runs
-    PRAGMA wal_checkpoint(TRUNCATE) followed by VACUUM to reclaim space.
-    A checkpoint blocked by an active reader fails without running VACUUM.
-  - TypeScript runtime — first-class TS support on the Node 26 runtime; pick
-    runtime="node" and a .ts handler source.
-  - /metrics histograms — orva_invocation_duration_ms_bucket{le=…} +
-    orva_sandbox_spawn_duration_ms_bucket{le=…} are emitted alongside the
-    legacy quantile lines, so Grafana can render heatmaps and recompute
-    percentiles via histogram_quantile().
-
-Operators can browse saved fixtures and configured inbound webhook
-triggers from the dashboard (/web/functions/<name>/fixtures and
-/web/functions/<name>/triggers); prefer pointing humans there over
-driving these tools when the workflow is interactive.
-
-Destructive tools (delete_*, rollback_*) require an explicit
-"confirm: true" argument so a runaway loop can't accidentally delete
-production state.
-
-Function URLs:
-  - Every list_functions / get_function result includes an "invoke_url"
-    field — the fully-qualified canonical URL. Use it verbatim for
-    HTTP invocations. Never construct URLs by concatenating "/fn/" +
-    id; the MCP server already knows its public host and renders the
-    correct URL per response.
-  - If a function has custom routes registered, they appear in the
-    "routes" array as fully-qualified URLs. Prefer a route URL when
-    the human asked for the function by route path
-    (e.g. "POST to /api/payments").
-  - The "id" field is a UUIDv7 — pass it back to MCP tools verbatim.
-    There is no separate "short id" form anymore.
-
-Agent channels:
-  Operators can bundle a subset of deployed functions under a name
-  plus a static bearer token (orva_chn_<32 hex>) and hand that token
-  to a third-party agent. When that token is presented at /mcp, the
-  agent sees ONE invoke-only MCP tool per bundled function and
-  nothing else — no list_functions, no deploy, no system_*. This is
-  the right surface to expose curated function toolboxes to other
-  agentic workflows. The operator manages channels at
-  /web/channels in the dashboard or /api/v1/channels via REST. The
-  current MCP session you're connected to is full operator power
-  (you're on the API-key / OAuth path); channel-mode is what the
-  external agents you spin up will see.`
+Channel tokens expose only one invoke-only tool per bundled function and no operator tools.`
 
 // PRMHandler returns the RFC 9728 OAuth Protected Resource Metadata
 // document for /mcp. Mounted at /.well-known/oauth-protected-resource

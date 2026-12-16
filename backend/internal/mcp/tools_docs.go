@@ -74,10 +74,9 @@ func registerDocsTools(rc *regCtx) {
 	rc.group = "docs"
 	regAddTool(rc, permRead,
 		&mcpsdk.Tool{
-			Name:  "get_orva_docs",
-			Title: "Get Orva Docs",
-			Description: "The authoritative, complete Orva reference — the single source of truth. Consult it instead of guessing: Orva's handler contract, in-sandbox SDK, and event envelope diverge from Lambda / Vercel / Cloudflare Workers, so guessing wastes a deploy/invoke cycle. Call this BEFORE writing or modifying handler code, choosing a runtime/config value, or using the SDK. It covers the rules an agent's training-data defaults get wrong: require('orva') (CommonJS, not ESM import), kv.put (not kv.set), exports.handler = async (event) => ... (not export default), the event envelope (event.method / event.path / event.headers / event.body / event.query), network_mode and auth_mode rules.\n\n" +
-				"Returns the entire reference as one Markdown string — the same content the dashboard's 'Copy as Markdown' icon serves: handler contract, deploy/invoke, configuration, the in-sandbox SDK (KV / invoke / jobs), schedules, system-event webhooks, MCP setup, tracing, error taxonomy, and the orva CLI. Read the whole thing; it is the current spec for this build. Pass `origin` (e.g. https://orva.example.com) to substitute the {{ORIGIN}} placeholders with the live Orva URL (defaults to this instance's URL when known, else a generic placeholder) so returned snippets are pasteable as-is.",
+			Name:        "get_orva_docs",
+			Title:       "Get Orva Docs",
+			Description: "Return Orva's complete reference markdown (handler contract, in-sandbox SDK, deploy, config, MCP, tracing, CLI). Call before writing or changing handler code: Orva diverges from Lambda/Vercel/Cloudflare defaults. Optional origin fills {{ORIGIN}} links in the returned content.",
 			Annotations: &mcpsdk.ToolAnnotations{
 				ReadOnlyHint:  true,
 				OpenWorldHint: ptrFalse(),

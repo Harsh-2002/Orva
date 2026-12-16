@@ -809,7 +809,7 @@
 
       <Callout
         :icon="Lock"
-        title="List results are private and immediately stale"
+        title="List results are private; operator catalogs cache briefly"
       >
         <code class="doc-chip">tools/list</code>,
         <code class="doc-chip">resources/list</code>,
@@ -822,14 +822,15 @@
         <code class="doc-chip">cacheScope: "private"</code> because the tool
         list depends on the caller. On a standard server, a full-permission
         key lists 73 tools and a read-only key lists 28. Channel tokens list
-        only their bundled functions. The managed server lists 82 and 25
+        only their bundled functions. The managed server lists 83 and 26
         tools respectively and dispatches channel calls through the managed pool.
         Use <code class="doc-chip">tools/list</code> for your exact count.
-        <code class="doc-chip">ttlMs</code> is
-        <code class="doc-chip">0</code> because the catalog changes on any
-        deploy, channel edit, or permission change, and statelessness removed
-        the session a <code class="doc-chip">tools/list_changed</code>
-        notification would have travelled over. Re-list instead of caching.
+        Operator list results use <code class="doc-chip">ttlMs: 60000</code>
+        because their catalogs are fixed per permission set. Channel lists,
+        <code class="doc-chip">resources/read</code> and
+        <code class="doc-chip">server/discover</code> use
+        <code class="doc-chip">ttlMs: 0</code> because channel membership or
+        live data can change independently.
       </Callout>
 
       <!-- Token bar -->

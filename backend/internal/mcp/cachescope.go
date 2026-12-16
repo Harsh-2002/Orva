@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 
+	authpkg "github.com/Harsh-2002/Orva/backend/internal/auth"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -23,13 +24,10 @@ import (
 // disclosure of what other principals can do. Resource reads carry instance
 // data and are no more shareable.
 //
-// TTLMs is deliberately left at the SDK's 0, which the spec defines as
-// immediately stale. Orva's catalog changes whenever a function is deployed or
-// deleted, a channel is edited, or a key's permissions change, and statelessness
-// removed the session that a list-changed notification would have travelled
-// over. A positive TTL would therefore be a promise Orva cannot keep: the
-// correct answer is "ask again", and the win from caching a cheap local list is
-// not worth serving a catalog that no longer matches the instance.
+// Operator tool and resource-template catalogs are static per permission set,
+// so a short private TTL lets clients reuse them without refetching every turn.
+// Channel catalogs stay at TTL 0 because channel membership and function names
+// can change independently. Resource reads and server/discover remain 0.
 func cacheScopeMiddleware() mcpsdk.Middleware {
 	return func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
 		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
@@ -37,6 +35,8 @@ func cacheScopeMiddleware() mcpsdk.Middleware {
 			if err != nil {
 				return result, err
 			}
+			principal, _ := ctx.Value(principalCtxKey{}).(*authpkg.Principal)
+			operatorCatalog := principal != nil && principal.Kind != authpkg.KindChannel
 			// Every cacheable result type is handled explicitly rather than
 			// through the CacheableResult interface, which is read-only
 			// (GetCacheScope, no setter). A new cacheable result added by a
@@ -44,13 +44,13 @@ func cacheScopeMiddleware() mcpsdk.Middleware {
 			// list is checked by TestEveryCacheableResultIsScopedPrivate.
 			switch r := result.(type) {
 			case *mcpsdk.ListToolsResult:
-				r.CacheScope = cacheScopePrivate
+				r.CacheScope, r.TTLMs = cacheScopePrivate, catalogTTL(operatorCatalog)
 			case *mcpsdk.ListResourcesResult:
-				r.CacheScope = cacheScopePrivate
+				r.CacheScope, r.TTLMs = cacheScopePrivate, catalogTTL(operatorCatalog)
 			case *mcpsdk.ListResourceTemplatesResult:
-				r.CacheScope = cacheScopePrivate
+				r.CacheScope, r.TTLMs = cacheScopePrivate, catalogTTL(operatorCatalog)
 			case *mcpsdk.ListPromptsResult:
-				r.CacheScope = cacheScopePrivate
+				r.CacheScope, r.TTLMs = cacheScopePrivate, catalogTTL(operatorCatalog)
 			case *mcpsdk.ReadResourceResult:
 				r.CacheScope = cacheScopePrivate
 			case *mcpsdk.DiscoverResult:
@@ -63,4 +63,14 @@ func cacheScopeMiddleware() mcpsdk.Middleware {
 
 // cacheScopePrivate is the spec's value for "only the requesting user's client
 // may cache this".
-const cacheScopePrivate = "private"
+const (
+	cacheScopePrivate    = "private"
+	operatorCatalogTTLMs = 60_000
+)
+
+func catalogTTL(operator bool) int {
+	if operator {
+		return operatorCatalogTTLMs
+	}
+	return 0
+}

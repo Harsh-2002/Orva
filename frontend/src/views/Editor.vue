@@ -2217,9 +2217,10 @@ watch(() => props.mode, (m) => {
 
 // reloadSource pulls the function's currently-deployed source from
 // `/api/v1/functions/<id>/source` and slams it into the editor buffer
-// + dependency text. If the function exists but hasn't been deployed
-// (or the source endpoint 404s), fall back to the runtime default
-// template so the buffer is never blank for an existing function.
+// + dependency text. Only a successful response with no deployed code
+// (for example a created-but-never-deployed function) falls back to the
+// runtime template. A failed read throws so the caller reports it instead
+// of presenting boilerplate as if it were the deployed handler.
 //
 // Used by:
 //   - Initial load (loadRouteData)
@@ -2232,19 +2233,20 @@ const reloadSource = async (fn, { skipIfDirty = false, current = editorScope() }
   if (!fn) return
   // Judged after the fetch, not before: typing while it was in flight is work too.
   const stale = () => !current() || (skipIfDirty && !viewMode.value && isDirty.value)
+  let srcRes
   try {
-    const srcRes = await apiClient.get(`/functions/${fn.id}/source`)
+    srcRes = await apiClient.get(`/functions/${fn.id}/source`)
+  } catch (e) {
     if (stale()) return
-    if (srcRes.data.code) {
-      code.value = srcRes.data.code
-      dependencyText.value = srcRes.data.dependencies || ''
-      markSourceClean()
-      return
-    }
-  } catch {
-    /* fall through to template */
+    throw e
   }
   if (stale()) return
+  if (srcRes.data.code) {
+    code.value = srcRes.data.code
+    dependencyText.value = srcRes.data.dependencies || ''
+    markSourceClean()
+    return
+  }
   code.value = defaultCode[fn.runtime] || ''
   dependencyText.value = ''
   markSourceClean()
@@ -3065,7 +3067,17 @@ const rollbackToVersion = async (v) => {
       } else {
         envVars.value = []
       }
-      await reloadSource(fn, { current: currentMode })
+      try {
+        await reloadSource(fn, { current: currentMode })
+      } catch {
+        if (!currentMode()) return
+        confirmStore.notify({
+          title: 'Source refresh failed',
+          message: 'The version was restored. Reopen the editor to load its source before editing.',
+          danger: true,
+        })
+        return
+      }
       if (!currentMode()) return
       markFormClean()
       await loadVersions(fn, currentMode)

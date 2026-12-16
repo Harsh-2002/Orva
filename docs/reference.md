@@ -1004,17 +1004,17 @@ call directly. API key permissions scope the available tool set.
 > all, and a bare `tools/list` with `"params":{}` and no protocol headers still
 > returns the full catalog.
 
-> **List results are private and immediately stale.** `tools/list`,
+> **List results are private; operator catalogs may be cached briefly.** `tools/list`,
 > `resources/list`, `resources/templates/list`, `prompts/list`,
 > `resources/read` and `server/discover` results carry `ttlMs` and `cacheScope`.
 > Orva returns `cacheScope: "private"` because the catalog is permission-scoped
 > (a full-permission key lists 73 tools; a `read`-only key lists 28) and
 > channel-specific (a channel token sees only that channel's functions) — a
 > shared cache entry would hand one caller another caller's tool surface.
-> `ttlMs` is `0` because the catalog changes on any deploy, channel edit, or
-> permission change, and statelessness removed the session a
-> `tools/list_changed` notification would have travelled over. Re-list instead
-> of caching.
+> Operator list results use `ttlMs: 60000` because those tool and resource-template
+> catalogs are fixed per permission set. Channel list results, `resources/read`
+> and `server/discover` use `ttlMs: 0` because channel membership or live data can
+> change independently.
 
 > **Strict input contract.** The MCP tool surface is required-by-default: optional fields are exceptions
 > (pagination, list filters, true patches, opt-in TTLs). Notable required fields the agent must declare

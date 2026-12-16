@@ -17,6 +17,10 @@ unreleased range, and the sections below as the record for everything before it.
 - Buffered HTTP function invocations, execution replay, and inbound webhooks
   get a fresh write deadline when the execution response is ready. Cold
   starts and execution no longer consume that budget.
+- Legacy enrolled functions show their authored source in the editor again.
+  A failed source read now reports an error instead of presenting boilerplate.
+- MCP operator catalogs omit inferred output schemas and carry shorter
+  instructions; operator list results cache privately for 60 seconds.
 
 ### Upgrade notes
 

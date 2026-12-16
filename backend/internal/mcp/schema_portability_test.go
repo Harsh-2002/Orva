@@ -21,6 +21,9 @@ import (
 // called, connect a client over an in-memory transport, call ListTools,
 // then walk each tool's emitted JSON Schema.
 func TestSchemaPortability(t *testing.T) {
+	if len(serverInstructions) > 1000 {
+		t.Fatalf("server instructions are %d bytes (budget 1000); keep startup context compact", len(serverInstructions))
+	}
 	srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test", Version: "test"}, nil)
 	deps := Deps{} // empty deps — handlers won't run; we only inspect schemas
 	perms := allPerms()
@@ -106,6 +109,10 @@ func assertPortableTool(t *testing.T, tt *mcpsdk.Tool) {
 	}
 	assertSchemaPortable(t, "inputSchema", inSchema)
 
+	keepsSchema := strings.HasSuffix(tt.Name, "_cron_schedule") || tt.Name == "list_cron_schedules"
+	if keepsSchema != (tt.OutputSchema != nil) {
+		t.Errorf("outputSchema present for %s = %v, want %v", tt.Name, tt.OutputSchema != nil, keepsSchema)
+	}
 	if tt.OutputSchema != nil {
 		outSchema, err := json.Marshal(tt.OutputSchema)
 		if err != nil {

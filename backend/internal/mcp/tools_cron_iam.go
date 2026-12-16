@@ -122,7 +122,7 @@ func registerIAMCronTools(rc *regCtx) {
 				out.Schedules = append(out.Schedules, iamCronView(c))
 			}
 			return nil, out, nil
-		})
+		}, withOutputSchema())
 	regAddTool(rc, permAdmin, &mcpsdk.Tool{Name: "create_cron_schedule", Title: "Create Cron Schedule", Description: "Create durable admin-owned work with live commit-time admin checks. Accepted work is independent of later submitter key revocation. Never supply origin or approval fields.",
 		Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: false, OpenWorldHint: ptrFalse()}},
 		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in IAMCronCreate) (*mcpsdk.CallToolResult, IAMCronView, error) {
@@ -151,7 +151,7 @@ func registerIAMCronTools(rc *regCtx) {
 			}
 			c.FunctionName = fn.Name
 			return nil, iamCronView(c), nil
-		})
+		}, withOutputSchema())
 	for _, action := range []string{"update", "resume", "delete"} {
 		destructive := action == "delete"
 		description := "Revalidate original authority; preserve provenance and require exact decimal CAS revisions. Update cannot resume suspended work; use resume explicitly. Resume schedules only a future firing, without catch-up. Quarantined work cannot resume."
@@ -184,6 +184,6 @@ func registerIAMCronTools(rc *regCtx) {
 					return nil, IAMCronView{CronView: CronView{ID: in.ID}}, nil
 				}
 				return nil, iamCronView(c), nil
-			})
+			}, withOutputSchema())
 	}
 }

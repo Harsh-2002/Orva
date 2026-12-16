@@ -1301,9 +1301,10 @@ things follow that are visible on the wire:
 
 List results carry the new `ttlMs` and `cacheScope` hints. Orva returns
 `cacheScope: "private"` — the tool catalog is scoped to the caller's permissions
-and to their channel, so it is never safe for an intermediary to share — and
-`ttlMs: 0`, because the catalog changes on any deploy, channel edit, or
-permission change.
+and to their channel, so it is never safe for an intermediary to share.
+Operator list results use `ttlMs: 60000` because those catalogs are fixed per
+permission set; channel lists, `resources/read` and `server/discover` use
+`ttlMs: 0` because channel membership or live data changes independently.
 
 OAuth-capable MCP clients discover and authorize through:
 

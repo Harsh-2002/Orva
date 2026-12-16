@@ -20,13 +20,19 @@ const FN_B = { id: 'fn-b', name: 'beta', runtime: 'python', entrypoint: 'handler
 let deployGate = null
 let sourcePrefix = 'source of'
 let sourceGate = null
+let sourceFailure = null
 const apiClient = {
   get: vi.fn(async (url) => {
     if (url === '/functions') return { data: { functions: [FN_A, FN_B] } }
     if (url.endsWith('/source')) {
       if (sourceGate) await sourceGate
+      if (sourceFailure) {
+        const err = sourceFailure
+        sourceFailure = null
+        throw err
+      }
+      return { data: { code: `${sourcePrefix} ${url}`, dependencies: '' } }
     }
-    if (url.endsWith('/source')) return { data: { code: `${sourcePrefix} ${url}`, dependencies: '' } }
     return { data: {} }
   }),
   post: vi.fn(async (url) => {
@@ -116,7 +122,7 @@ const isReadOnly = (w) => w.find('[data-code]').attributes('data-readonly')
 const radio = (w, label) => w.findAll('button[role="radio"]').find((b) => b.text() === label)
 const checkedLabel = (w) => w.findAll('button[role="radio"]').find((b) => b.attributes('aria-checked') === 'true')?.text()
 
-beforeEach(() => { vi.clearAllMocks(); deployGate = null; sourceGate = null; sourcePrefix = 'source of'; delete FN_A.sdk })
+beforeEach(() => { vi.clearAllMocks(); deployGate = null; sourceGate = null; sourceFailure = null; sourcePrefix = 'source of'; delete FN_A.sdk })
 afterEach(() => { while (mounted.length) mounted.pop().unmount() })
 
 describe('editor view / edit mode', () => {
@@ -130,6 +136,15 @@ describe('editor view / edit mode', () => {
     expect(wrapper.text()).toContain('Test')
     expect(wrapper.text()).toContain('Invoke URL')
     expect(wrapper.text()).toContain('Bindings')
+  })
+
+  it('shows a source-read error instead of replacing failed source with boilerplate', async () => {
+    sourceFailure = { response: { data: { error: { message: 'Sealed managed source unavailable' } } } }
+    const { wrapper, confirm } = await boot('/functions/alpha')
+    expect(wrapper.find('[data-code]').text()).toBe('')
+    expect(confirm.visible).toBe(true)
+    expect(confirm.title).toBe('Could not open function')
+    expect(confirm.message).toContain('Sealed managed source unavailable')
   })
 
   it('Edit shows Deploy and Reset, unlocks the editor and puts ?mode=edit in the URL', async () => {

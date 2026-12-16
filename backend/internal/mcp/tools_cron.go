@@ -151,6 +151,7 @@ func registerCronTools(rc *regCtx) {
 			}
 			return nil, out, nil
 		},
+		withOutputSchema(),
 	)
 
 	regAddTool(rc, permWrite,
@@ -200,6 +201,7 @@ func registerCronTools(rc *regCtx) {
 			}
 			return nil, toCronView(row, fn.Name), nil
 		},
+		withOutputSchema(),
 	)
 
 	regAddTool(rc, permWrite,
@@ -227,6 +229,7 @@ func registerCronTools(rc *regCtx) {
 			}
 			return nil, toCronView(row, fnName), nil
 		},
+		withOutputSchema(),
 	)
 
 	regAddTool(rc, permWrite,
@@ -248,6 +251,7 @@ func registerCronTools(rc *regCtx) {
 			}
 			return nil, CronOpOutput{ID: in.ID}, nil
 		},
+		withOutputSchema(),
 	)
 }
 
