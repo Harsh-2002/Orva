@@ -56,7 +56,7 @@ def main():
         body = {"name": NAME, "url": URL,
                 "events": ["deployment.failed", "job.failed"], "enabled": True}
         code, created = c.req("POST", "/api/v1/webhooks", body, expect=range(200, 599))
-        check("create -> 2xx", 200 <= code < 300, f"status {code}: {str(created)[:200]}")
+        check("create -> 2xx", 200 <= code < 300, f"status {code}")
         sub = (created or {}).get("subscription") if isinstance(created, dict) else None
         wid = sub.get("id") if isinstance(sub, dict) else None
         check("created has id", bool(wid))
@@ -69,7 +69,7 @@ def main():
         section("signing secret is returned once at create, never after")
         plaintext = (created or {}).get("secret") if isinstance(created, dict) else None
         check("create echoes plaintext secret once", isinstance(plaintext, str) and len(plaintext) >= 16,
-              f"got {plaintext!r}")
+              f"type={type(plaintext).__name__} length={len(plaintext) if isinstance(plaintext, str) else 'n/a'}")
         check("subscription object exposes only preview, not plaintext",
               not has_plaintext_secret(sub))
         check("subscription object has secret_preview",

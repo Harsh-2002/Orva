@@ -15,6 +15,8 @@ SCRATCH_KEY_DIGEST = ".e2e-key.sha256"
 
 
 def key_digest(key):
+    # Equality fingerprint for a high-entropy server-minted token stored only
+    # in the disposable scratch marker; never a password hash.
     return hashlib.sha256(key.encode()).hexdigest()
 
 

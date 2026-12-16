@@ -38,14 +38,14 @@ def main():
         cbody = {"name": CHAN, "description": "e2e bundle",
                  "function_ids": [fid] if fid else []}
         cc, created = c.req("POST", "/api/v1/channels", cbody, expect=range(200, 599))
-        check("channel create -> 201", cc == 201, f"status {cc}: {str(created)[:160]}")
+        check("channel create -> 201", cc == 201, f"status {cc}")
         created = created if isinstance(created, dict) else {}
         cid = created.get("id")
         check("channel has id", bool(cid))
         check("channel name matches", created.get("name") == CHAN)
         tok = created.get("token") or ""
         check("returns orva_chn_ token", isinstance(tok, str) and tok.startswith("orva_chn_"),
-              f"token={tok[:24]!r}")
+              f"type={type(tok).__name__} length={len(tok) if isinstance(tok, str) else 'n/a'}")
         check("token has 32 hex body", len(tok) == len("orva_chn_") + 32, f"len={len(tok)}")
         check("prefix is orva_chn_ public head",
               isinstance(created.get("prefix"), str) and created["prefix"].startswith("orva_chn_"))

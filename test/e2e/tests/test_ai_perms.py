@@ -101,7 +101,7 @@ def main():
         }) or {}
         ro_key_id = created.get("id")
         ro_key = created.get("key")
-        check("key created with an id", bool(ro_key_id), str(created)[:160])
+        check("key created with an id", bool(ro_key_id), f"id={ro_key_id!r}")
         check("plaintext key returned", bool(ro_key) and str(ro_key).startswith("orva_"),
               str(created.get("prefix")))
         check("key scoped to read only", created.get("permissions") == ["read"],

@@ -281,7 +281,7 @@ def main():
                          {"name": CHAN, "description": "mcp e2e bundle",
                           "function_ids": [fid] if fid else []},
                          expect=range(200, 599))
-        check("channel create -> 201", cc == 201, f"status {cc}: {str(chan)[:200]}")
+        check("channel create -> 201", cc == 201, f"status {cc}")
         chan = chan if isinstance(chan, dict) else {}
         chan_id = chan.get("id")
         chan_tok = chan.get("token") or ""
