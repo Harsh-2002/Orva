@@ -287,7 +287,7 @@ def main():
         chan_tok = chan.get("token") or ""
         check("channel token is orva_chn_<32hex>",
               chan_tok.startswith("orva_chn_") and len(chan_tok) == len("orva_chn_") + 32,
-              f"len={len(chan_tok)}")
+              "expected orva_chn_ followed by 32 hex characters")
 
         section("channel token sees ONLY its channel (new protocol)")
         # The cross-tenant property. Same URL, same method, same protocol —
