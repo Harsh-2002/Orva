@@ -27,10 +27,13 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = ref(false)
   const loading = ref(false)
   const hasUser = ref(null) // null = unknown, true/false = answered by /auth/status
+  const oidcEnabled = ref(false)
+  const oidcDisplayName = ref('')
   const expiresAt = ref(null) // ISO string from server, or null
   const refreshing = ref(false)
   const refreshDismissedUntil = ref(0) // epoch ms; suppress toast until this time
 
+  const passwordUsable = computed(() => user.value?.password_usable !== false)
   const setHasUser = (v) => { hasUser.value = v }
 
   const login = async (username, password) => {
@@ -44,6 +47,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch (error) {
       return {
         success: false,
+        code: error.response?.data?.error?.code,
         error: error.response?.data?.error?.message || 'Login failed'
       }
     } finally {
@@ -91,6 +95,10 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const res = await authClient.get('/api/v1/auth/status')
       setHasUser(!!res.data.has_user)
+      oidcEnabled.value = !!res.data.oidc_enabled
+      oidcDisplayName.value = typeof res.data.oidc_display_name === 'string'
+        ? res.data.oidc_display_name
+        : ''
       return hasUser.value
     } catch {
       // Network blip — assume "user exists" so we route to /login rather
@@ -121,6 +129,9 @@ export const useAuthStore = defineStore('auth', () => {
   // refreshSession exchanges the current cookie for a fresh 7-day one.
   // Called from the "Stay signed in" toast action.
   const refreshSession = async () => {
+    if (!passwordUsable.value) {
+      return { success: false, error: 'This account is signed in through an identity provider.' }
+    }
     refreshing.value = true
     try {
       const res = await authClient.post('/api/v1/auth/refresh')
@@ -145,7 +156,7 @@ export const useAuthStore = defineStore('auth', () => {
   // shouldShowExpiryToast — true when the session is in the last
   // expiringSoonHours window AND the user hasn't dismissed it recently.
   const shouldShowExpiryToast = computed(() => {
-    if (!isAuthenticated.value) return false
+    if (!isAuthenticated.value || !passwordUsable.value) return false
     const s = secondsUntilExpiry.value
     if (s == null || s <= 0) return false
     if (Date.now() < refreshDismissedUntil.value) return false
@@ -165,7 +176,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return {
-    user, isAuthenticated, loading, hasUser, expiresAt, refreshing,
+    user, isAuthenticated, loading, hasUser, oidcEnabled, oidcDisplayName,
+    passwordUsable, expiresAt, refreshing,
     secondsUntilExpiry, shouldShowExpiryToast,
     login, onboard, logout, fetchAuthStatus, checkAuth, refreshSession,
     dismissExpiryToast, changePassword,

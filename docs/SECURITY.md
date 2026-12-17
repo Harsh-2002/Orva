@@ -413,6 +413,36 @@ Channels page and Settings → Connected applications, removing anything you do
 not recognise. Revoking a key takes effect at once on every surface; you do not
 need to restart.
 
+### OIDC sign-in (relying party)
+
+Orva's dashboard OIDC client is configured by an administrator in Settings →
+Single sign-on (OIDC) or through the admin-key-authenticated
+`/api/v1/settings/oidc` API/CLI. The client secret is encrypted with the
+instance `.master.key`, is never returned by API/CLI, and backups must keep that
+key. Browser-session configuration writes require same-origin proof; admin API
+keys can configure or test discovery.
+
+Login uses Authorization Code with PKCE S256, random state and nonce, a
+server-side one-use flow row with a per-flow HttpOnly cookie, an exact stored
+redirect URI, and `client_secret_basic` over a bounded redirect-rejecting HTTP
+client. Discovery must match the configured issuer exactly and advertise
+absolute HTTPS endpoints; ID tokens must use an explicitly allowed asymmetric
+algorithm and pass signature, issuer, audience, expiry, and nonce checks.
+Orva does not request offline refresh tokens or persist IdP access tokens.
+
+Every browser session is full operator admin. Enabling OIDC requires at least
+one usable local password administrator, and every OIDC login must carry a
+configured group from the ID token `groups` claim (missing or malformed groups
+fail closed). OIDC-identified users are bound by `(issuer, subject)` only, never
+linked by email or username; new users get an unusable local password.
+Auth-impacting configuration changes and disabling OIDC revoke OIDC sessions
+atomically in the same database transaction. OIDC accounts cannot refresh their
+sessions; sign in again instead. Removing a user from a group at the identity
+provider blocks future OIDC logins but does not retroactively revoke an already
+issued Orva session until it expires or is revoked, because back-channel logout
+is not implemented. Local logout does not terminate the Pocket ID/idP session.
+Keep a local password administrator as break-glass.
+
 ## What reaches user code from the request
 
 Your handler receives the inbound HTTP request as `event.headers`. Orva's own

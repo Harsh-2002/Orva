@@ -37,6 +37,12 @@
 > Admin browser sessions can read or save the browser session lifetime (days)
 > at `GET` or same-origin `PUT /api/v1/auth/session-lifetime` using `{"days":7}`
 > as an example. Existing session expirations do not change.
+> Dashboard OIDC sign-in (for example Pocket ID) is configured at runtime under
+> Settings → Single sign-on (OIDC) or with `orva oidc get / set / test`. It
+> requires a local password administrator and a non-empty `groups` allowlist;
+> the client secret is encrypted and write-only; OIDC-identified sessions cannot
+> refresh and are revoked when auth-impacting provider settings change. See
+> `docs/CONFIG.md`, `docs/SECURITY.md` and the CLI section below.
 > See
 > `docs/API.md` "Managed operator surfaces".
 > The authenticated dashboard event stream (`GET /api/v1/events`) emits
@@ -2045,11 +2051,32 @@ orva login \
 orva system health      # smoke test
 ```
 
+### Configure dashboard OIDC sign-in
+
+```bash
+# Requires an admin API key in ~/.orva/config.yaml. Show the callback URL.
+orva oidc get
+
+# Configure Pocket ID and enable sign-in; the secret is read from stdin.
+printf %s "$POCKET_ID_CLIENT_SECRET" | orva oidc set \
+  --enabled --display-name "Pocket ID" \
+  --issuer https://auth.example.com --client-id orva --client-secret - \
+  --scopes openid,profile,email,groups \
+  --allowed-groups infrastructure-admins
+
+orva oidc test
+orva oidc set --enabled=false
+
+# Register <public-origin>/api/v1/auth/oidc/callback (from `orva oidc get`)
+# in the identity provider. Local password sign-in remains break-glass.
+```
+
 ### Command index
 
 | Command | Subcommands | Purpose |
 |---|---|---|
 | `orva login` | — | Save endpoint + API key to ~/.orva/config.yaml |
+| `orva oidc` | get / set / test | Configure external OIDC sign-in, print the callback URL, validate issuer discovery; secrets accept `-`/`@-`/`@file` |
 | `orva deploy` | [path] | Package a directory and deploy as a function |
 | `orva invoke` | [name|id] | POST to /fn/<id>/ and print the response |
 | `orva logs` | [name|id] [--follow] | List recent executions; --follow streams live via SSE |

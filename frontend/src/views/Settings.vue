@@ -316,11 +316,12 @@
           Account
         </h2>
         <p class="text-xs text-foreground-muted mt-1">
-          Update your password or end your session.
+          {{ passwordUsable ? 'Update your password or end your session.' : 'Signed in through your identity provider.' }}
         </p>
       </div>
 
       <form
+        v-if="passwordUsable"
         class="space-y-3 pt-2"
         @submit.prevent="handleChangePassword"
       >
@@ -404,6 +405,18 @@
           Update password
         </Button>
       </form>
+
+      <div
+        v-else
+        class="rounded-md border border-border bg-background p-4 measure"
+      >
+        <p class="text-sm font-medium text-foreground">
+          Managed by your identity provider
+        </p>
+        <p class="text-xs text-foreground-muted mt-1">
+          This account signs in with single sign-on. Change your password with your identity provider.
+        </p>
+      </div>
 
       <div class="pt-2 border-t border-border">
         <Button
@@ -674,6 +687,8 @@
       </ul>
     </section>
 
+    <!-- Single sign-on provider settings. -->
+    <OIDCSettingsCard />
     <!-- Backup / Restore card. -->
     <section class="space-y-4">
       <div class="flex flex-wrap items-start justify-between gap-4">
@@ -773,6 +788,7 @@ import {
   ChevronRight,
 } from '@lucide/vue'
 import AISettingsPanel from '@/components/ai/AISettingsPanel.vue'
+import OIDCSettingsCard from '@/components/settings/OIDCSettingsCard.vue'
 import Button from '@/components/common/Button.vue'
 import Input from '@/components/common/Input.vue'
 import { useConfirmStore } from '@/stores/confirm'
@@ -848,6 +864,7 @@ const formatBuildTime = (ts) => {
 }
 
 // Account card state.
+const passwordUsable = computed(() => auth.user?.password_usable !== false)
 const pwForm = ref({ current: '', next: '', confirm: '' })
 const pwLoading = ref(false)
 const pwError = ref('')

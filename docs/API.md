@@ -76,6 +76,7 @@ and replaces the complete settings together.
 | Sessions | `GET /api/v1/auth/sessions` | read, session cookie |
 | | `DELETE /api/v1/auth/sessions/{prefix}` | write, session cookie |
 | | `POST /api/v1/auth/change-password` | write, same-origin session cookie |
+| Single sign-on (OIDC) | `GET/PUT /api/v1/settings/oidc`, `POST /api/v1/settings/oidc/test` | admin; session cookie same-origin on PUT/POST, admin API key allowed |
 | Channels | `GET/POST /api/v1/channels`, `GET/PATCH/DELETE /api/v1/channels/{id}`, `PUT .../{id}/functions`, `POST .../{id}/rotate` | admin |
 | Outbound webhooks | `GET /api/v1/webhooks`, `GET .../{id}`, `GET .../{id}/deliveries` | read |
 | | `POST /api/v1/webhooks`, `PUT/DELETE .../{id}`, `POST .../{id}/test`, `POST .../deliveries/{id}/retry` | write |
@@ -333,20 +334,113 @@ Sets the session cookie.
 {"username": "admin", "password": "..."}
 ```
 
+Wrong credentials and OIDC-only accounts (which have no usable local password)
+both return `401 INVALID_CREDENTIALS` / `"invalid username or password"`.
+
 ### `GET /api/v1/auth/me`
-Returns the current user (cookie-authed).
+Returns the current user (cookie-authed), including `password_usable` so the
+dashboard can hide local-password controls for OIDC-only accounts.
 
 ### `GET /api/v1/auth/status`
 Reports whether any dashboard user exists. **Fails closed:** if the count
 cannot be read it answers `{"has_user": true}`, so a transient database error
 never advertises a claimable instance.
-Returns `{"has_user": bool}` so the UI knows whether to route to
-`/onboarding` or `/login`.
+Returns `{"has_user": bool, "oidc_enabled": bool, "oidc_display_name": string}`.
+OIDC is reported enabled only when the stored provider is enabled, configured,
+and readable; a config-read error reports `oidc_enabled: false` so local
+password login still works. The UI routes to `/onboarding` when `has_user` is
+false.
+
+### External OIDC sign-in (relying party)
+
+Orva can consume an external OpenID Connect provider such as Pocket ID. This is
+separate from Orva's OAuth 2.1 authorization-server endpoints for MCP.
+
+- `GET /api/v1/auth/oidc/login?redirect=/path` — begins Authorization Code +
+  PKCE S256 with `state`, `nonce`, and `client_secret_basic`. `redirect` must be
+  a safe relative local path. A local password administrator must already
+  exist, and `allowed_groups` must be configured, before OIDC can be enabled.
+  The endpoint stores a server-side flow request, sets an HttpOnly,
+  same-site per-flow cookie, and redirects to the provider.
+- `GET /api/v1/auth/oidc/callback?code=...&state=...` — atomically consumes the
+  stored flow (one use), verifies the ID token signature/issuer/audience/
+  expiry/nonce, enforces the configured `groups` allowlist, provisions or
+  reuses the user bound to `(issuer, subject)`, and issues the normal
+  `session_token` cookie. Existing local accounts are never linked by email or
+  username. Failures clear the flow cookie and redirect to
+  `/web/login?oidc_error=<code>`; a safe `redirect` is preserved when known.
+  Fixed error codes: `not_configured`, `denied`, `provider_error`,
+  `state_invalid`, `exchange_failed`, `token_invalid`, `not_allowed`,
+  `unavailable`, `failed`.
+- `redirect` normalization: `/oauth/...` (MCP authorization continuation) and
+  `/web` or `/web/...` are used as-is; other local paths receive the `/web`
+  prefix (`/` becomes `/web/`). Absolute URLs, `//`, backslashes, and control
+  characters are rejected.
+- OIDC sessions cannot call `POST /api/v1/auth/refresh` (`401 UNAUTHORIZED`);
+  sign in again to obtain a new session. Changing or disabling the provider's
+  auth-impacting settings revokes all OIDC-identified users' sessions.
+- Local logout only ends the Orva session; it does not sign out of the identity
+  provider, so provider SSO can immediately authorize another login.
+
+### OIDC provider settings
+
+All settings routes require `admin` authority. A browser session must supply
+same-origin proof for `PUT`/`POST`; an admin API key is accepted for CLI
+automation. Responses use `Cache-Control: no-store` and never include the
+client secret or its ciphertext.
+
+`GET /api/v1/settings/oidc` returns:
+
+```json
+{
+  "enabled": true,
+  "display_name": "Pocket ID",
+  "issuer": "https://auth.example.com",
+  "client_id": "orva",
+  "scopes": ["openid", "profile", "email", "groups"],
+  "allowed_groups": ["infrastructure-admins"],
+  "has_client_secret": true,
+  "revision": 1,
+  "callback_url": "https://orva.example.com/api/v1/auth/oidc/callback"
+}
+```
+
+`callback_url` is derived from the request origin (`Host` plus trusted
+`X-Forwarded-Proto`), so copy it from the public UI/endpoint and configure the
+same exact URL in the identity provider.
+
+`PUT /api/v1/settings/oidc` accepts:
+`enabled`, `display_name`, `issuer`, `client_id`, `client_secret`
+(required when no secret is stored; omitted/empty preserves the existing
+secret), `scopes`, `allowed_groups`, and `expected_revision`. It returns the
+same shape as `GET` with the new revision. Scopes must include `openid` and,
+when `allowed_groups` is set, `groups`. Unknown fields and malformed or
+non-HTTPS non-empty issuer syntax are rejected with `400 VALIDATION`; empty
+issuer/client ID are allowed only while disabled. Stale revisions return
+`409 CONFLICT`. Enabling also requires `issuer`, `client_id`, non-empty
+`allowed_groups`, an existing usable local password administrator, and a
+successful exact-matching issuer discovery; discovery/issuer-match failure
+returns `502 OIDC_DISCOVERY_FAILED` without changing stored settings. Discovered
+endpoints must be absolute HTTPS URLs (loopback HTTP only for development), and
+Orva enforces an explicit asymmetric ID-token algorithm allowlist and
+`client_secret_basic`. A disabled provider can be saved without network access.
+Auth-impacting changes revoke OIDC sessions in the same SQLite transaction as
+the configuration update.
+
+`POST /api/v1/settings/oidc/test` accepts optional `{"issuer":"https://..."}`
+(defaults to the stored issuer) and returns discovered
+`issuer`, `authorization_endpoint`, `token_endpoint`, `jwks_uri`,
+`end_session_endpoint`, and `scopes_supported` without persisting anything.
+Invalid input returns `400 VALIDATION`; discovery/validation failure returns
+`502 OIDC_DISCOVERY_FAILED`.
 
 ### `POST /api/v1/auth/refresh`
 Mints a **new** session token, sets it as the cookie, and revokes the old
-one — the previous cookie value stops working immediately. The lifetime uses
-the current browser session setting (default seven days).
+one — the previous cookie value stops working immediately. Creation happens
+before old-token revocation; if creation fails, the old session remains valid.
+The lifetime uses the current browser session setting (default seven days).
+OIDC-identified accounts (`password_usable: false`) cannot refresh and receive
+`401 UNAUTHORIZED`.
 
 ### `GET /api/v1/auth/session-lifetime` and `PUT /api/v1/auth/session-lifetime`
 Read or update the browser session lifetime. Both require an admin browser
@@ -364,7 +458,8 @@ Invalidates the session.
   On a managed server use a current browser session and same-origin proof;
   an API key alone cannot change a password. The caller stays signed in and
   other sessions are revoked. If revocation fails after the password write,
-  the response includes a warning.
+  the response includes a warning. OIDC-only accounts (`password_usable: false`)
+  have no local password and receive `400 VALIDATION_ERROR`.
 - `GET /api/v1/auth/sessions` — list active login sessions.
 - `DELETE /api/v1/auth/sessions/{prefix}` — revoke a session by token prefix.
 - `GET /api/v1/oauth/connected-apps` — list authorized OAuth clients.

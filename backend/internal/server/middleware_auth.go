@@ -42,9 +42,9 @@ func sessionContext(ctx context.Context, token string, entry sessionCacheEntry) 
 	if label == "" {
 		label = "session"
 	}
-	return authpkg.WithOperator(WithActor(ctx, &Actor{
+	return authpkg.WithOperator(authpkg.WithAuthSource(WithActor(ctx, &Actor{
 		Source: "web", Type: "session", ID: actorID, Label: label,
-	}), principal)
+	}), authpkg.AuthSourceSession), principal)
 }
 
 // keyCacheEntry memos a successful API-key lookup, on the same short TTL as
@@ -113,7 +113,12 @@ func authMiddleware(db *database.Database, keyCache, sessionCache *sync.Map, nex
 						entry.validUntil = identity.ExpiresAt
 					}
 				}
-				sessionCache.Store(cookie.Value, entry)
+				// OIDC-only sessions are never memoized: provider-setting changes
+				// revoke them in SQLite, and a stale cache entry would keep a
+				// revoked session alive for the cache TTL.
+				if user == nil || user.PasswordUsable {
+					sessionCache.Store(cookie.Value, entry)
+				}
 				ctx := sessionContext(r.Context(), cookie.Value, entry)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
@@ -207,7 +212,8 @@ func authMiddleware(db *database.Database, keyCache, sessionCache *sync.Map, nex
 		// downstream observers (notably the activity log) know who
 		// called us.
 		actor := &Actor{Source: "api", Type: "api_key", ID: key.ID, Label: key.Name}
-		ctx := authpkg.WithOperator(WithActor(r.Context(), actor), &authpkg.Principal{Kind: authpkg.KindAPIKey, ID: key.ID})
+		ctx := authpkg.WithOperator(authpkg.WithAuthSource(WithActor(r.Context(), actor), authpkg.AuthSourceAPIKey),
+			&authpkg.Principal{Kind: authpkg.KindAPIKey, ID: key.ID})
 		next.ServeHTTP(w, r.WithContext(ctx))
 
 		// Update last_used_at asynchronously (db.Async so db.Close waits).
@@ -245,6 +251,11 @@ func requiredPermission(method, path string) string {
 	// key scoped for deploys could repoint every sandbox's resolver. Same
 	// class as backup and key minting, so gate it the same way.
 	if strings.HasPrefix(path, "/api/v1/firewall") {
+		return "admin"
+	}
+	// OIDC provider settings control instance-wide sign-in and the client
+	// secret; admin-only, including the discovery test endpoint.
+	if strings.HasPrefix(path, "/api/v1/settings/oidc") {
 		return "admin"
 	}
 	// Backup / restore touch the entire data dir; admin-only.

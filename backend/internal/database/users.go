@@ -13,12 +13,18 @@ import (
 )
 
 type User struct {
-	ID           int64      `json:"id"`
-	Username     string     `json:"username"`
-	PasswordHash string     `json:"-"`
-	CreatedAt    time.Time  `json:"created_at"`
-	LastLogin    *time.Time `json:"last_login"`
+	ID             int64      `json:"id"`
+	Username       string     `json:"username"`
+	PasswordHash   string     `json:"-"`
+	PasswordUsable bool       `json:"password_usable"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastLogin      *time.Time `json:"last_login"`
 }
+
+// dummyPasswordHash gives unusable and unknown accounts the same bcrypt work
+// as a wrong password, so local login does not become a fast enumeration
+// oracle.
+var dummyPasswordHash = []byte("$2a$10$7aRBD.3Cg6Di12CBcMnpoup1Eo6i9V8E4RcHVK.IjD6U5VVAaRxEi")
 
 type Session struct {
 	ID        string    `json:"-"`
@@ -51,18 +57,23 @@ func (db *Database) CreateUser(username, password string) (*User, error) {
 	}
 
 	id, _ := result.LastInsertId()
-	return &User{ID: id, Username: username, CreatedAt: time.Now()}, nil
+	return &User{ID: id, Username: username, PasswordUsable: true, CreatedAt: time.Now()}, nil
 }
 
 // AuthenticateUser checks username/password and returns the user if valid.
 func (db *Database) AuthenticateUser(username, password string) (*User, error) {
 	var user User
 	err := db.read.QueryRow(
-		"SELECT id, username, password_hash, created_at FROM users WHERE username = ?",
+		"SELECT id, username, password_hash, password_usable, created_at FROM users WHERE username = ?",
 		username,
-	).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.CreatedAt)
+	).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.PasswordUsable, &user.CreatedAt)
 	if err != nil {
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
 		return nil, err
+	}
+	if !user.PasswordUsable {
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
+		return nil, bcrypt.ErrMismatchedHashAndPassword
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
@@ -73,6 +84,16 @@ func (db *Database) AuthenticateUser(username, password string) (*User, error) {
 	db.write.Exec("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?", user.ID)
 
 	return &user, nil
+}
+
+// GetUserByID returns a user row, including its password usability.
+func (db *Database) GetUserByID(id int64) (*User, error) {
+	var user User
+	err := db.read.QueryRow(
+		"SELECT id, username, password_hash, password_usable, created_at, last_login FROM users WHERE id = ?",
+		id,
+	).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.PasswordUsable, &user.CreatedAt, &user.LastLogin)
+	return &user, err
 }
 
 // CreateSession creates a session token for a user. ttl controls expiry;
@@ -134,11 +155,11 @@ func (db *Database) CreateSession(userID int64, ttl time.Duration) (*Session, er
 func (db *Database) GetSessionUser(token string) (*User, error) {
 	var user User
 	err := db.read.QueryRow(`
-		SELECT u.id, u.username, u.created_at
+		SELECT u.id, u.username, u.password_usable, u.created_at
 		FROM sessions s JOIN users u ON s.user_id = u.id
 		WHERE s.token = ? AND s.expires_at > CURRENT_TIMESTAMP`,
 		token,
-	).Scan(&user.ID, &user.Username, &user.CreatedAt)
+	).Scan(&user.ID, &user.Username, &user.PasswordUsable, &user.CreatedAt)
 	return &user, err
 }
 
@@ -281,13 +302,22 @@ func (db *Database) DeleteUserSessionsExcept(userID int64, keepToken string) ([]
 // current password does not match the stored hash.
 var ErrWrongPassword = errors.New("wrong password")
 
+// ErrPasswordNotUsable is returned when a password change targets an
+// OIDC-only account without a usable local password.
+var ErrPasswordNotUsable = errors.New("password is not usable for this account")
+
 // UpdateUserPassword verifies oldPassword against the stored bcrypt hash,
 // then replaces it with a new hash derived from newPassword.
 func (db *Database) UpdateUserPassword(userID int64, oldPassword, newPassword string) error {
 	var hash string
-	err := db.read.QueryRow("SELECT password_hash FROM users WHERE id = ?", userID).Scan(&hash)
+	var usable bool
+	err := db.read.QueryRow("SELECT password_hash, password_usable FROM users WHERE id = ?", userID).Scan(&hash, &usable)
 	if err != nil {
 		return err
+	}
+	if !usable {
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(oldPassword))
+		return ErrPasswordNotUsable
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(oldPassword)); err != nil {
 		return ErrWrongPassword

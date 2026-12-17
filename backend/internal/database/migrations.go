@@ -71,11 +71,12 @@ CREATE TABLE IF NOT EXISTS pool_config (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    username      TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    last_login    DATETIME
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    username        TEXT UNIQUE NOT NULL,
+    password_hash   TEXT NOT NULL,
+    password_usable INTEGER NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_login      DATETIME
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -530,6 +531,49 @@ CREATE TABLE IF NOT EXISTS ai_settings (
     updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- External OIDC relying-party configuration and login flow state.
+CREATE TABLE IF NOT EXISTS oidc_provider_config (
+    id                      INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled                 INTEGER NOT NULL DEFAULT 0,
+    display_name            TEXT NOT NULL DEFAULT 'Single sign-on',
+    issuer                  TEXT NOT NULL DEFAULT '',
+    client_id               TEXT NOT NULL DEFAULT '',
+    client_secret_encrypted TEXT NOT NULL DEFAULT '',
+    scopes                  TEXT NOT NULL DEFAULT '["openid","profile","email","groups"]',
+    allowed_groups          TEXT NOT NULL DEFAULT '[]',
+    revision                INTEGER NOT NULL DEFAULT 0,
+    created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT OR IGNORE INTO oidc_provider_config (id) VALUES (1);
+
+CREATE TABLE IF NOT EXISTS oidc_identities (
+    issuer        TEXT NOT NULL,
+    subject       TEXT NOT NULL,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email         TEXT NOT NULL DEFAULT '',
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_login_at DATETIME,
+    PRIMARY KEY (issuer, subject)
+);
+
+CREATE INDEX IF NOT EXISTS idx_oidc_identities_user ON oidc_identities(user_id);
+
+CREATE TABLE IF NOT EXISTS oidc_auth_requests (
+    state_hash              TEXT PRIMARY KEY,
+    browser_hash            TEXT NOT NULL,
+    nonce                   TEXT NOT NULL,
+    code_verifier_encrypted TEXT NOT NULL,
+    redirect_to             TEXT NOT NULL,
+    redirect_uri            TEXT NOT NULL,
+    config_revision         INTEGER NOT NULL,
+    expires_at              DATETIME NOT NULL,
+    created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_oidc_auth_requests_expires ON oidc_auth_requests(expires_at);
+
 PRAGMA foreign_keys = ON;
 `
 	if _, err := db.write.Exec(schema); err != nil {
@@ -539,6 +583,7 @@ PRAGMA foreign_keys = ON;
 	// Additive columns for the smart autoscaler. Idempotent — SQLite errors
 	// if the column already exists, which we ignore.
 	for _, stmt := range []string{
+		"ALTER TABLE users ADD COLUMN password_usable INTEGER NOT NULL DEFAULT 1",
 		"ALTER TABLE pool_config ADD COLUMN scale_to_zero INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE api_keys ADD COLUMN key_prefix TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE deployments ADD COLUMN code_hash TEXT NOT NULL DEFAULT ''",

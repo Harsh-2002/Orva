@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Harsh-2002/Orva/backend/internal/secrets"
 )
 
 func TestManagedLoginCookieThroughHTTPSProxyAndHTTP(t *testing.T) {
@@ -26,7 +28,7 @@ func TestManagedLoginCookieThroughHTTPSProxyAndHTTP(t *testing.T) {
 			jar, err := cookiejar.New(nil)
 			managedMust(t, err)
 			mux := http.NewServeMux()
-			mountManagedWebAuth(mux, f.db, &managedRouteDeps{})
+			managedMust(t, mountManagedWebAuth(mux, f.db, &managedRouteDeps{Secrets: secrets.New(f.db, t.TempDir())}))
 			backend := httptest.NewServer(mux)
 			defer backend.Close()
 			origin, client := backend.URL, backend.Client()
@@ -72,10 +74,10 @@ func TestManagedSessionLifetime(t *testing.T) {
 	managedMust(t, err)
 	current, err := f.db.CreateSession(user.ID, time.Hour)
 	managedMust(t, err)
-	ops := &managedRouteDeps{}
+	ops := &managedRouteDeps{Secrets: secrets.New(f.db, t.TempDir())}
 	managedMust(t, seedSessionLifetime(t.Context(), f.db))
 	mux := http.NewServeMux()
-	mountManagedWebAuth(mux, f.db, ops)
+	managedMust(t, mountManagedWebAuth(mux, f.db, ops))
 	const route = "/api/v1/auth/session-lifetime"
 	send := func(method, path, origin, body string, useSession bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -119,7 +121,7 @@ func TestManagedSessionLifetime(t *testing.T) {
 	send("PUT", route, sameOrigin, `{"days":3}`, true, 200)
 	managedMust(t, seedSessionLifetime(t.Context(), f.db))
 	mux = http.NewServeMux()
-	mountManagedWebAuth(mux, f.db, ops)
+	managedMust(t, mountManagedWebAuth(mux, f.db, ops))
 	if resp := send("GET", route, "", "", true, 200); strings.TrimSpace(resp.Body.String()) != `{"days":3}` {
 		t.Fatal("saved lifetime did not win after remount")
 	}
@@ -145,9 +147,12 @@ func TestManagedChangePassword(t *testing.T) {
 	managedMust(t, err)
 	cache := map[string]bool{current.Token: true, other.Token: true}
 	mux := http.NewServeMux()
-	mountManagedWebAuth(mux, f.db, &managedRouteDeps{InvalidateSession: func(token string) {
-		delete(cache, token)
-	}})
+	managedMust(t, mountManagedWebAuth(mux, f.db, &managedRouteDeps{
+		Secrets: secrets.New(f.db, t.TempDir()),
+		InvalidateSession: func(token string) {
+			delete(cache, token)
+		},
+	}))
 	send := func(method, path, token, origin, bearer string, body any, want int) {
 		t.Helper()
 		raw, err := json.Marshal(body)

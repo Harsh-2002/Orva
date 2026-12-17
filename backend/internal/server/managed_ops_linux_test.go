@@ -25,6 +25,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/pool"
 	"github.com/Harsh-2002/Orva/backend/internal/registry"
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
+	"github.com/Harsh-2002/Orva/backend/internal/secrets"
 	"github.com/Harsh-2002/Orva/backend/internal/workloadconfig"
 	"github.com/Harsh-2002/Orva/backend/internal/workloadiam"
 	"github.com/Harsh-2002/Orva/internal/ids"
@@ -60,7 +61,7 @@ func newManagedOpsFixture(t *testing.T, tune ...func(*managedRouteDeps)) *manage
 	authority, err := workloadiam.NewAuthority(32, []*workloadiam.Evaluator{evaluator})
 	managedMust(t, err)
 	reg := registry.New(db)
-	runtime := newManagedRuntime(db, reg, authority, nil, pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
+	runtime := newManagedRuntime(db, reg, authority, secrets.New(db, filepath.Dir(db.Path())), pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
 	t.Cleanup(func() {
 		managedMust(t, runtime.pool.Shutdown(context.Background()))
 		runtime.hub.Close()
@@ -373,6 +374,9 @@ func TestManagedRoutesRequireTheLegacyTier(t *testing.T) {
 		{http.MethodDelete, "/api/v1/channels/" + ids.New(), managedAdmin},
 		{http.MethodGet, "/api/v1/system/storage", managedAdmin},
 		{http.MethodPost, "/api/v1/system/vacuum", managedAdmin},
+		{http.MethodGet, "/api/v1/settings/oidc", managedAdmin},
+		{http.MethodPut, "/api/v1/settings/oidc", managedAdmin},
+		{http.MethodPost, "/api/v1/settings/oidc/test", managedAdmin},
 	}
 	for _, route := range routes {
 		if got := requiredPermission(route.method, route.path); got != string(route.tier) {

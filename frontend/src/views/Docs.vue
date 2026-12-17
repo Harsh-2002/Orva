@@ -303,6 +303,16 @@
         installation; permissions review is separate.
       </p>
 
+      <p class="text-sm text-foreground-muted">
+        Dashboard OIDC sign-in (for example Pocket ID) is configured at runtime
+        in Settings → Single sign-on (OIDC) or with
+        <code class="doc-chip">orva oidc get / set / test</code>. It requires a
+        local password administrator and a non-empty
+        <code class="doc-chip">groups</code> allowlist; the client secret is
+        encrypted and write-only, OIDC sessions cannot refresh, and
+        auth-impacting setting changes revoke them.
+      </p>
+
       <div class="doc-table-wrap scrollable">
         <table class="doc-table">
           <thead>
@@ -1317,6 +1327,16 @@
 
       <div class="space-y-2">
         <div class="doc-microlabel">
+          Configure dashboard OIDC sign-in
+        </div>
+        <CodeBlock
+          :code="cliOidc"
+          lang="bash"
+        />
+      </div>
+
+      <div class="space-y-2">
+        <div class="doc-microlabel">
           Deploy a function from a directory
         </div>
         <CodeBlock
@@ -2068,6 +2088,7 @@ const errorCodes = [
   { code: 'NOT_FOUND',         when: 'Function, deployment, or secret doesn\'t exist.' },
   { code: 'RATE_LIMITED',      when: 'Too many requests; check the Retry-After header.' },
   { code: 'VERSION_GCD',       when: 'Rollback target was garbage-collected.' },
+  { code: 'OIDC_DISCOVERY_FAILED', when: 'OIDC issuer discovery could not be fetched or validated during settings save/test.' },
   { code: 'INSUFFICIENT_DISK', when: 'Host is below min_free_disk_mb.' },
 ]
 
@@ -2090,6 +2111,7 @@ const cliIndex = [
   { cmd: 'webhooks',   subs: 'list / create / test / delete / inbound', purpose: 'System-event subscribers + inbound triggers' },
   { cmd: 'routes',     subs: 'list / set / delete',              purpose: 'Custom URL → function path mappings' },
   { cmd: 'keys',       subs: 'list / create / revoke',           purpose: 'Manage API keys' },
+  { cmd: 'oidc',       subs: 'get / set / test',                 purpose: 'Configure external OIDC sign-in, callback URL, and discovery test' },
   { cmd: 'activity',   subs: '[--follow] [--source web|api|...]', purpose: 'Paginated activity rows; live SSE with --follow' },
   { cmd: 'system',     subs: 'health / metrics / db-stats / vacuum', purpose: 'Server diagnostics' },
   { cmd: 'setup',      subs: '[--skip-nsjail] [--skip-rootfs]',  purpose: 'Install nsjail + rootfs on a bare host' },
@@ -2105,6 +2127,19 @@ orva login \\
 
 # Writes ~/.orva/config.yaml. Subsequent commands need no flags.
 orva system health      # smoke test`
+
+const cliOidc = `# Requires an admin API key. Show the callback URL for your IdP client.
+orva oidc get
+
+# Configure Pocket ID and enable sign-in; secret comes from stdin.
+printf %s "$POCKET_ID_CLIENT_SECRET" | orva oidc set \\
+  --enabled --display-name "Pocket ID" \\
+  --issuer https://auth.example.com --client-id orva --client-secret - \\
+  --scopes openid,profile,email,groups \\
+  --allowed-groups infrastructure-admins
+
+orva oidc test
+orva oidc set --enabled=false`
 
 const cliDeploy = `# Deploy from a directory. Auto-detects handler.ts when tsconfig.json
 # is present; else uses the runtime default (handler.js / handler.py).

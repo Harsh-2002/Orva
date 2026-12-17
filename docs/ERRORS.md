@@ -95,7 +95,7 @@ session writers.
 | `VACUUM_IN_PROGRESS` | 409 | `POST /system/vacuum` while a compaction is already running on the instance, from any surface (REST, dashboard, CLI or MCP) | yes — retry shortly |
 | `KV_INCR_FAILED` | 409 | Invalid stored counter or result outside int64; neither changes the entry. REST also uses this code for storage errors. | inspect the message; correct the value or delta for a counter error |
 | `RESTORE_PENDING` | 409 | Another legacy restore is being prepared or is pending application | inspect the server log and wait for application; don't retry blindly |
-| `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, or stale/ineligible job state in the explicit IAM jobs fixture. | no — refresh and review |
+| `CONFLICT` | 409 | `PUT /functions/{id}` name collision, retrying a running/succeeded legacy job, stale/ineligible job state in the explicit IAM jobs fixture, or a stale `expected_revision` on `PUT /api/v1/settings/oidc`. | no — refresh and review |
 | `IAM_DENIED` | 403 | Protected operation denied in the explicit IAM fixture, including jobs management without current admin/original-origin rights. Not a normal-serving IAM activation. | no — review current rights |
 | `CHECKPOINT_BUSY` | 409 | `POST /system/vacuum` (and the MCP `system_vacuum` tool) could not checkpoint the WAL because another connection holds a read lock. It returns without running `VACUUM`; previously the checkpoint's busy result was discarded and `VACUUM` ran against a stale WAL. | yes — retry shortly |
 | `VERSION_GCD` | 410 | rollback or diff source is no longer retained; legacy responses can list surviving hashes in `details.available_hashes` | no — pick a retained deployment |
@@ -124,6 +124,7 @@ session writers.
 | `INVOKE_FAILED` | 502 | a function-to-function call or inbound-webhook delivery reached a worker, but the run failed: a timeout (`function timed out`) or a crash (`worker exited unexpectedly…`). `POST /fn/{id}` reports the same failures as `TIMEOUT` / `WORKER_CRASHED` | depends on the cause — raise `timeout_ms` or fix the handler; the execution log has the detail |
 | `REPLAY_FAILED` | 502 | replay: the replayed run failed in the worker (a crash or dispatch error). A timeout is reported as `TIMEOUT` | no — inspect the handler and the new execution's log |
 | `INVALID_RESPONSE` | 502 | replay: the adapter returned a response the server could not parse | no — inspect the handler and its execution log |
+| `OIDC_DISCOVERY_FAILED` | 502 | OIDC settings save/test could not fetch or validate the issuer discovery document (issuer mismatch, non-HTTPS/invalid discovered endpoints, or unavailable provider); stored settings are unchanged | no — fix the issuer/provider and retry |
 | `BUILDING` | 503 | first deploy in flight; no prior code to serve | **yes** — `Retry-After: 5` |
 | `BUILD_QUEUE_FULL` | 503 | build queue at channel capacity | yes — `Retry-After: depth × 30s` |
 | `POOL_AT_CAPACITY` | 503 | legacy pool-capacity response; normal HTTP admission expiry now returns `INVOCATION_QUEUE_FULL` | yes — `Retry-After: 5` |

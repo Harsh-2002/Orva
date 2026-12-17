@@ -186,6 +186,14 @@ export const removeOAuthApplication = (clientId) => apiClient.delete(`/oauth/cli
 export const listSessions = () => apiClient.get('/auth/sessions')
 export const getSessionLifetime = () => apiClient.get('/auth/session-lifetime', { sessionOnly: true })
 export const setSessionLifetime = (days) => apiClient.put('/auth/session-lifetime', { days }, { sessionOnly: true })
+// OIDC sign-in provider settings (admin-only, never returns the secret).
+export const getOIDCSettings = () => apiClient.get('/settings/oidc', { sessionOnly: true })
+export const setOIDCSettings = (settings) => apiClient.put('/settings/oidc', settings, { sessionOnly: true })
+export const testOIDCDiscovery = (issuer) => {
+  const value = typeof issuer === 'string' ? issuer.trim() : ''
+  const body = value ? { issuer: value } : {}
+  return apiClient.post('/settings/oidc/test', body, { sessionOnly: true })
+}
 
 export const revokeSession = (prefix) => apiClient.delete(`/auth/sessions/${prefix}`)
 

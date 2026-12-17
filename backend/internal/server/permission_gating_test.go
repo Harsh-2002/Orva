@@ -23,6 +23,9 @@ func TestSecurityPolicySurfacesRequireAdmin(t *testing.T) {
 		{"POST", "/api/v1/firewall/rules"},
 		{"GET", "/api/v1/firewall/status"},
 		{"DELETE", "/api/v1/firewall/rules/1"},
+		{"GET", "/api/v1/settings/oidc"},
+		{"PUT", "/api/v1/settings/oidc"},
+		{"POST", "/api/v1/settings/oidc/test"},
 	}
 	for _, c := range cases {
 		if got := requiredPermission(c.method, c.path); got != "admin" {

@@ -49,6 +49,7 @@ type managedRuntime struct {
 	async     *workloadasync.Service
 	hub       *events.Hub
 	metrics   *metrics.Metrics
+	secrets   *secrets.Manager
 	startTime time.Time
 }
 
@@ -77,11 +78,11 @@ func newManagedRuntime(db *database.Database, reg *registry.Registry, authority 
 	s := scheduler.New(db, manager, tmpl.DataDir, nil, scheduler.WithAsyncIAM(async), scheduler.WithCronIAM(async))
 	s.SetMetrics(m)
 	s.SetSDKAuth(sdkAuth)
-	return &managedRuntime{pool: manager, invoke: invoke, scheduler: s, async: async, hub: hub, metrics: m, startTime: time.Now()}
+	return &managedRuntime{pool: manager, invoke: invoke, scheduler: s, async: async, hub: hub, metrics: m, secrets: sm, startTime: time.Now()}
 }
 
 func (r *managedRuntime) routeDeps(nsjail string) *managedRouteDeps {
-	return &managedRouteDeps{Hub: r.hub, Metrics: r.metrics, StartTime: r.startTime, NsjailBin: nsjail}
+	return &managedRouteDeps{Hub: r.hub, Metrics: r.metrics, StartTime: r.startTime, NsjailBin: nsjail, Secrets: r.secrets}
 }
 
 // managedServerInput is supplied only after exclusive, admission-closed

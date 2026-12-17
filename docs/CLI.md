@@ -647,6 +647,36 @@ orva keys list
 orva keys revoke <key-uuid>                    # prompts; pass --yes to skip
 ```
 
+### Single sign-on (OIDC)
+
+> **Requires an `admin` key.** OIDC provider settings are stored server-side at
+> runtime; no restart or environment variable is needed. The client secret is
+> write-only and is never printed or returned by the API.
+
+```bash
+# Show configuration and the callback URL to register with Pocket ID.
+orva oidc get
+
+# Configure Pocket ID and enable sign-in. Read the secret from stdin.
+printf %s "$POCKET_ID_CLIENT_SECRET" | orva oidc set \
+  --enabled --display-name "Pocket ID" \
+  --issuer https://auth.l3b.cc.cd --client-id orva --client-secret - \
+  --scopes openid,profile,email,groups \
+  --allowed-groups infrastructure-admins
+
+# Validate discovery without saving.
+orva oidc test
+
+# Disable sign-in while keeping the stored configuration.
+orva oidc set --enabled=false
+```
+
+`redirect`/callback URL: `<public-origin>/api/v1/auth/oidc/callback`, shown by
+`orva oidc get` and in Settings → Single sign-on (OIDC). A local password
+administrator must exist before OIDC can be enabled; local password sign-in
+remains available as break-glass. Browser logout only ends the Orva session, not
+the Pocket ID session.
+
 ### Channels (curated MCP toolboxes)
 
 > **Requires an `admin` key.** A channel token is a long-lived bearer
@@ -864,6 +894,7 @@ Every subcommand at a glance. Run `orva <cmd> --help` for full flags.
 | `orva cron create / list / update / delete` | Per-function schedules with timezone support |
 | `orva jobs enqueue / list / get / retry / delete` | Durable background queue with idempotency |
 | `orva keys create / list / revoke` | Long-lived API keys (`--expires-in-days`) |
+| `orva oidc get / set / test` | External OIDC sign-in configuration (`get` prints the callback URL; `set` is partial and accepts a write-only secret via stdin; `test` validates issuer discovery) |
 | `orva channels create / show / rotate / add-functions / remove-functions / delete` | MCP toolbox bundles |
 | `orva routes set / list / delete` | Custom URL → function mappings. On a managed server the owner is an exact UUID and each write sends the inspected version/authority tokens (`--expected-version` overrides the version); no automatic retry after 409 |
 | `orva webhooks create / list / test / delete / deliveries / retry` | Outbound system-event subscriptions |

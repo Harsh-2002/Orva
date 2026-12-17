@@ -21,6 +21,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/pool"
 	"github.com/Harsh-2002/Orva/backend/internal/registry"
 	"github.com/Harsh-2002/Orva/backend/internal/sandbox"
+	"github.com/Harsh-2002/Orva/backend/internal/secrets"
 	"github.com/Harsh-2002/Orva/backend/internal/workloadconfig"
 	"github.com/Harsh-2002/Orva/backend/internal/workloadiam"
 	"github.com/Harsh-2002/Orva/internal/ids"
@@ -42,7 +43,7 @@ func TestManagedRouterPolicyAndDefaultDeny(t *testing.T) {
 	authority, err := workloadiam.NewAuthority(32, []*workloadiam.Evaluator{evaluator})
 	managedMust(t, err)
 	reg := registry.New(db)
-	runtime := newManagedRuntime(db, reg, authority, nil, pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
+	runtime := newManagedRuntime(db, reg, authority, secrets.New(db, t.TempDir()), pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
 	manager := runtime.pool
 	t.Cleanup(func() { managedMust(t, manager.Shutdown(context.Background())) })
 	router, err := managedRoutes(db, reg, authority, manager, nil, nil, "", runtime.invoke)
@@ -101,7 +102,7 @@ func TestManagedRouterReadsSecretNamesButNeverWritesThem(t *testing.T) {
 	authority, err := workloadiam.NewAuthority(32, []*workloadiam.Evaluator{evaluator})
 	managedMust(t, err)
 	reg := registry.New(db)
-	runtime := newManagedRuntime(db, reg, authority, nil, pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
+	runtime := newManagedRuntime(db, reg, authority, secrets.New(db, t.TempDir()), pool.SandboxTemplate{DataDir: t.TempDir()}, sandbox.NewLimiter(1))
 	t.Cleanup(func() { managedMust(t, runtime.pool.Shutdown(context.Background())) })
 	ops := runtime.routeDeps("/usr/local/bin/nsjail")
 	ops.Security.CORSOrigins = []string{"https://console.example"}

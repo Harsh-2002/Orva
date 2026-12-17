@@ -12,6 +12,15 @@ the commit messages. Only the current release's tag exists — older tags are
 pruned with their releases — so use `git log <current-tag>..HEAD` for the
 unreleased range, and the sections below as the record for everything before it.
 
+## Unreleased
+
+- External OpenID Connect sign-in for the dashboard (for example Pocket ID),
+  configured at runtime from Settings → Single sign-on (OIDC) or
+  `orva oidc get / set / test`. Local password sign-in remains available as
+  break-glass; OIDC requires a local password administrator and a `groups`
+  allowlist, encrypts the client secret, enforces discovery/ID-token checks and
+  revokes OIDC sessions when provider settings change.
+
 ## v2026.12.16
 
 - Buffered HTTP function invocations, execution replay, and inbound webhooks

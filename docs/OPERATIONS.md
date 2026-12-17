@@ -694,6 +694,36 @@ Change it in **Settings → Active sessions**. New sign-ins and session refreshe
 use the saved value immediately. Existing expirations stay unchanged; use the
 session list to revoke a login if it needs to end sooner.
 
+## OIDC sign-in and recovery
+
+Configure external sign-in in **Settings → Single sign-on (OIDC)** or with
+`orva oidc get / set / test`. Enable it only after a local password
+administrator exists; local password sign-in remains break-glass if the
+identity provider is unavailable or misconfigured.
+
+- `GET /api/v1/auth/oidc/login` or `POST /api/v1/settings/oidc/test` fails with
+  an issuer/discovery error: verify the issuer URL matches the provider's
+  discovery `issuer` exactly (no trailing slash), the URL is reachable from
+  Orva, and the reverse proxy preserves the public `Host` and forwards
+  `X-Forwarded-Proto: https`.
+- Callback redirect URI mismatch at the identity provider: copy the callback
+  URL from the public UI or `orva oidc get`; do not construct it from an
+  internal hostname. Register the exact HTTPS `/api/v1/auth/oidc/callback` URL.
+- User denied after provider login: add the user to a configured
+  `allowed_groups` entry (the `groups` claim is enforced on every login) and
+  ensure the provider client is restricted to the intended group. Removing a
+  provider group blocks future logins; existing Orva sessions run until their
+  normal expiration or explicit revocation, because back-channel logout is not
+  implemented.
+- OIDC sessions cannot use refresh; sign in again after expiry. Disabling OIDC
+  or changing auth-impacting provider settings revokes OIDC sessions
+  immediately. Signing out of Orva does not end the Pocket ID session.
+- Lost provider access: sign in with the local password administrator, disable
+  OIDC with `orva oidc set --enabled=false` (admin API key) or in Settings, and
+  fix the provider configuration. The OIDC client secret is encrypted with the
+  instance `.master.key`; restore that key with the database if restoring a
+  backup.
+
 ## Symptom: containers won't start (auth flicker, redirected to /onboarding)
 
 **Diagnosis.** Browser localStorage shows `orva.hasUser=false` from a

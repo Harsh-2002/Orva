@@ -24,6 +24,7 @@ import (
 	"github.com/Harsh-2002/Orva/backend/internal/metrics"
 	"github.com/Harsh-2002/Orva/backend/internal/pool"
 	"github.com/Harsh-2002/Orva/backend/internal/registry"
+	"github.com/Harsh-2002/Orva/backend/internal/secrets"
 	"github.com/Harsh-2002/Orva/backend/internal/server/events"
 	"github.com/Harsh-2002/Orva/backend/internal/server/handlers"
 	"github.com/Harsh-2002/Orva/backend/internal/server/handlers/respond"
@@ -44,7 +45,11 @@ const managedMaxBodyBytes = 6 << 20
 
 func managedRoutes(db *database.Database, reg *registry.Registry, authority *workloadiam.Authority, manager *pool.Manager,
 	configuration *workloadconfig.Service, publication *builder.PublicationQueue, dataDir string, invoke *handlers.InvokeHandler) (http.Handler, error) {
-	return managedRoutesWithAsync(db, reg, authority, manager, configuration, publication, dataDir, invoke, nil, nil, nil, nil)
+	ops := &managedRouteDeps{}
+	if db != nil {
+		ops.Secrets = secrets.New(db, dataDir)
+	}
+	return managedRoutesWithAsync(db, reg, authority, manager, configuration, publication, dataDir, invoke, nil, nil, nil, ops)
 }
 
 // managedRouteDeps carries the process-level services the operator surfaces
@@ -68,6 +73,9 @@ type managedRouteDeps struct {
 	// managed builder and Chat guard use. nil leaves the firewall routes and tools
 	// unmounted rather than reporting an empty, unenforced policy.
 	Firewall *firewall.Manager
+	// Secrets encrypts the OIDC client secret and per-flow PKCE verifier. OIDC
+	// routes fail closed when nil.
+	Secrets *secrets.Manager
 
 	// recordRoute, when set (tests), is told every tier-gated route as it is
 	// registered, so a table test can compare the whole surface to the legacy tiers.
@@ -87,6 +95,9 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 ) (http.Handler, error) {
 	if ops == nil {
 		ops = &managedRouteDeps{}
+	}
+	if ops.Secrets == nil {
+		return nil, errManagedServerUnavailable
 	}
 	if db == nil || reg == nil || authority == nil || !manager.ManagedBy(authority) {
 		return nil, errManagedServerUnavailable
@@ -147,7 +158,9 @@ func managedRoutesWithAsync(db *database.Database, reg *registry.Registry, autho
 				Metrics: invoke.Metrics, SDKAuth: invoke.Proxy.SDKAuth, Managed: true,
 				BufferedWriteTimeout: invoke.Proxy.Config.BufferedWriteTimeout})
 		}
-		mountManagedWebAuth(mux, db, ops)
+		if err := mountManagedWebAuth(mux, db, ops); err != nil {
+			return nil, err
+		}
 		mux.Handle("GET /web/", uiHandler())
 		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/web/", http.StatusFound)
@@ -320,6 +333,14 @@ func mountManagedAccess(mux *http.ServeMux, db *database.Database, ops *managedR
 	}
 	gateSessionRoute(mux, db, ops, "GET /api/v1/auth/sessions", managedRead, sessions.Sessions)
 	gateSessionRoute(mux, db, ops, "DELETE /api/v1/auth/sessions/{prefix}", managedWrite, sessions.RevokeSession)
+
+	oidcSettings := &handlers.OIDCHandler{
+		AuthHandler: &handlers.AuthHandler{DB: db, InvalidateSession: ops.InvalidateSession},
+		Secrets:     ops.Secrets,
+	}
+	gateRoute(mux, db, ops, "GET /api/v1/settings/oidc", managedAdmin, oidcSettings.GetSettings)
+	gateRoute(mux, db, ops, "PUT /api/v1/settings/oidc", managedAdmin, oidcSettings.PutSettings)
+	gateRoute(mux, db, ops, "POST /api/v1/settings/oidc/test", managedAdmin, oidcSettings.TestDiscovery)
 
 	channels := &handlers.ChannelHandler{DB: db}
 	gateRoute(mux, db, ops, "GET /api/v1/channels", managedAdmin, channels.List)
@@ -618,7 +639,11 @@ func requireManagedPrincipal(db *database.Database, authenticate func(*http.Requ
 			respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "Operator authentication required", "")
 			return
 		}
-		ctx := auth.WithOperator(WithActor(r.Context(), managedActor(principal)), principal)
+		source := auth.AuthSourceAPIKey
+		if principal.Kind == auth.KindSession {
+			source = auth.AuthSourceSession
+		}
+		ctx := auth.WithOperator(auth.WithAuthSource(WithActor(r.Context(), managedActor(principal)), source), principal)
 		ref, ok := auth.OperatorFromContext(ctx)
 		if !ok || db.CheckOperatorPermission(ctx, ref, string(effective)) != nil {
 			respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Current operator authority required", "")

@@ -436,7 +436,12 @@ moving their values to the new settings.
   that sets only `X-Real-IP` and passes the client's `X-Forwarded-For` through
   untouched leaves the bucket client-chosen even with the flag on.
 - **`X-Forwarded-Proto`**: forward the original scheme so Orva marks HTTPS
-  session cookies `Secure`.
+  session cookies `Secure` and derives an `https://` OIDC callback URL.
+- **OIDC callback URL**: dashboard OIDC sign-in derives its callback from the
+  request `Host` and `X-Forwarded-Proto` (`/api/v1/auth/oidc/callback`). Preserve
+  the public `Host` header at the proxy and register the exact URL copied from
+  Settings → Single sign-on (OIDC) or `orva oidc get` in the identity provider.
+  A rewritten host or missing forwarded scheme produces a mismatched redirect URI.
 - **HTTP/2**: helps with the dashboard's parallel API calls. SSE works
   over both HTTP/1.1 and HTTP/2.
 - **WebSockets**: not used by Orva. SSE-only.

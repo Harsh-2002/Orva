@@ -232,6 +232,7 @@ Feature tables added since v0.2:
 | Egress policy + sandbox DNS | `egress_blocklist` (DNS keys live in `system_config`) |
 | Agent channels       | `channels`, `channel_functions` |
 | OAuth 2.1            | `oauth_clients`, `oauth_authorization_codes`, `oauth_access_tokens` |
+| External OIDC sign-in | `oidc_provider_config`, `oidc_identities`, `oidc_auth_requests` (`users.password_usable` distinguishes break-glass local accounts) |
 | AI assistant         | `ai_conversations`, `ai_messages`, `ai_tool_calls`, `ai_provider_configs`, `ai_settings` |
 
 Schema lives in [`backend/internal/database/migrations.go`](../backend/internal/database/migrations.go) (~34 tables).

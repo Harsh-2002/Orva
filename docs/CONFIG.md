@@ -171,6 +171,31 @@ The default is seven days when no lifetime has been saved. `ORVA_SESSION_DAYS`
 is no longer read. If you previously configured the lifetime only through that
 variable, set the desired value in Settings.
 
+## Runtime-tunable: OIDC sign-in
+
+External OpenID Connect sign-in (for providers such as Pocket ID) is configured
+at runtime in **Settings → Single sign-on (OIDC)** or with
+`orva oidc get / set / test`. There are no `ORVA_*` environment variables or
+`serve` flags for it; settings live in SQLite and apply without a restart. The
+client secret is encrypted with the instance `.master.key` and is write-only.
+
+The provider must be an HTTPS issuer whose discovery document matches the
+configured issuer exactly. Saving provider settings requires a client secret
+(or a previously stored secret). Enabling additionally requires `issuer`,
+`client_id`, an existing usable local password administrator, and a non-empty
+`allowed_groups` allowlist checked against the ID token `groups` claim. Scopes
+must include `openid` and, when groups are configured, `groups`; the default is
+`openid profile email groups`. The local administrator password remains
+break-glass.
+
+The callback URL is
+`<public-origin>/api/v1/auth/oidc/callback` and is shown in the UI and by
+`orva oidc get`. Register that exact URL in the identity provider. Orva derives
+the origin from the request `Host` and trusted `X-Forwarded-Proto`, so a reverse
+proxy must preserve the public host and forward the scheme (see
+[DEPLOYMENT.md](DEPLOYMENT.md#reverse-proxy-considerations)). Signing out of the
+Orva dashboard does not end the identity-provider session.
+
 ## Runtime-tunable: pool config (per-function)
 
 Edited via `PUT /api/v1/pool/config` — no restart needed.

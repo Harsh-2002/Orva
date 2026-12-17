@@ -21,7 +21,10 @@ func seedSessionLifetime(ctx context.Context, db *database.Database) error {
 	return db.SeedSystemConfig(ctx, sessionLifetimeKey, strconv.Itoa(handlers.DefaultSessionLifetimeDays))
 }
 
-func mountManagedWebAuth(mux *http.ServeMux, db *database.Database, ops *managedRouteDeps) {
+func mountManagedWebAuth(mux *http.ServeMux, db *database.Database, ops *managedRouteDeps) error {
+	if ops == nil || ops.Secrets == nil {
+		return errManagedServerUnavailable
+	}
 	sessionDays := func() int {
 		days := db.GetSystemConfigInt(sessionLifetimeKey, handlers.DefaultSessionLifetimeDays)
 		if days < 1 || days > maxSessionDays {
@@ -40,6 +43,9 @@ func mountManagedWebAuth(mux *http.ServeMux, db *database.Database, ops *managed
 	mux.HandleFunc("POST /api/v1/auth/logout", webAuth.Logout)
 	mux.HandleFunc("GET /api/v1/auth/me", webAuth.Me)
 	mux.HandleFunc("POST /api/v1/auth/refresh", webAuth.Refresh)
+	oidc := &handlers.OIDCHandler{AuthHandler: webAuth, Secrets: ops.Secrets}
+	mux.HandleFunc("GET /api/v1/auth/oidc/login", oidc.Login)
+	mux.HandleFunc("GET /api/v1/auth/oidc/callback", oidc.Callback)
 	gateSessionRoute(mux, db, ops, "POST /api/v1/auth/change-password", managedWrite, webAuth.ChangePassword)
 	const settings = "/api/v1/auth/session-lifetime"
 	type sessionSetting struct {
@@ -62,4 +68,5 @@ func mountManagedWebAuth(mux *http.ServeMux, db *database.Database, ops *managed
 		}
 		respond.JSON(w, http.StatusOK, value)
 	})
+	return nil
 }

@@ -88,6 +88,22 @@ func (h *AuthHandler) setSessionCookie(w http.ResponseWriter, r *http.Request, v
 	})
 }
 
+// createFirstSession creates the new session before touching the old one.
+// If creation fails the caller keeps its existing session and receives no new
+// cookie; only after success is a different old cookie session revoked.
+func (h *AuthHandler) createFirstSession(w http.ResponseWriter, r *http.Request, user *database.User, oldToken string) (*database.Session, int, error) {
+	maxAge := h.sessionMaxAge()
+	session, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
+	if err != nil {
+		return nil, maxAge, err
+	}
+	if oldToken != "" && oldToken != session.Token {
+		h.revokeSession(oldToken)
+	}
+	h.setSessionCookie(w, r, session.Token, maxAge)
+	return session, maxAge, nil
+}
+
 // instanceInUse reports whether anyone has actually set this instance up,
 // and what the evidence was (for the refusal log).
 //
@@ -144,10 +160,26 @@ func (h *AuthHandler) Status(w http.ResponseWriter, r *http.Request) {
 		// bypass, so this value is the only thing standing between a stranger
 		// and an admin session.
 		slog.Error("auth status: user count failed", "error", err)
-		respond.JSON(w, http.StatusOK, map[string]any{"has_user": true})
+		respond.JSON(w, http.StatusOK, map[string]any{
+			"has_user":          true,
+			"oidc_enabled":      false,
+			"oidc_display_name": database.DefaultOIDCDisplayName,
+		})
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"has_user": count > 0})
+	oidcEnabled := false
+	displayName := database.DefaultOIDCDisplayName
+	if cfg, cfgErr := h.DB.GetOIDCProviderConfig(); cfgErr == nil && cfg != nil {
+		if strings.TrimSpace(cfg.DisplayName) != "" {
+			displayName = cfg.DisplayName
+		}
+		oidcEnabled = oidcConfigured(cfg)
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"has_user":          count > 0,
+		"oidc_enabled":      oidcEnabled,
+		"oidc_display_name": displayName,
+	})
 }
 
 // Onboard handles POST /auth/onboard — creates the first admin user.
@@ -220,14 +252,10 @@ func (h *AuthHandler) Onboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create session and set cookie.
-	maxAge := h.sessionMaxAge()
-	session, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
-	if err != nil {
+	if _, _, err := h.createFirstSession(w, r, user, ""); err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to create session", "")
 		return
 	}
-
-	h.setSessionCookie(w, r, session.Token, maxAge)
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
@@ -265,14 +293,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	maxAge := h.sessionMaxAge()
-	session, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
-	if err != nil {
+	if _, _, err := h.createFirstSession(w, r, user, ""); err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to create session", "")
 		return
 	}
-
-	h.setSessionCookie(w, r, session.Token, maxAge)
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
@@ -298,9 +322,10 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	// Also fetch the session expiry. If this fails we still return the user
 	// (Me must remain backward-compatible) but omit expires_at.
 	out := map[string]any{
-		"id":         user.ID,
-		"username":   user.Username,
-		"created_at": user.CreatedAt,
+		"id":              user.ID,
+		"username":        user.Username,
+		"password_usable": user.PasswordUsable,
+		"created_at":      user.CreatedAt,
 	}
 	if sess, err := h.DB.GetSession(cookie.Value); err == nil {
 		out["expires_at"] = sess.ExpiresAt
@@ -325,22 +350,22 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid session", "")
 		return
 	}
-	maxAge := h.sessionMaxAge()
-	newSession, err := h.DB.CreateSession(user.ID, time.Duration(maxAge)*time.Second)
+	if !user.PasswordUsable {
+		respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "session cannot be refreshed", "")
+		return
+	}
+	newSession, _, err := h.createFirstSession(w, r, user, cookie.Value)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to create session", "")
 		return
 	}
-	// Best-effort revoke of the old token.
-	h.revokeSession(cookie.Value)
-
-	h.setSessionCookie(w, r, newSession.Token, maxAge)
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"expires_at": newSession.ExpiresAt,
 		"user": map[string]any{
-			"id":         user.ID,
-			"username":   user.Username,
-			"created_at": user.CreatedAt,
+			"id":              user.ID,
+			"username":        user.Username,
+			"password_usable": user.PasswordUsable,
+			"created_at":      user.CreatedAt,
 		},
 	})
 }
@@ -356,6 +381,10 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	user, err := h.DB.GetSessionUser(cookie.Value)
 	if err != nil {
 		respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid session", "")
+		return
+	}
+	if !user.PasswordUsable {
+		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "password change is not available for this account", "")
 		return
 	}
 
@@ -379,6 +408,10 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.UpdateUserPassword(user.ID, req.OldPassword, req.NewPassword); err != nil {
 		if err == database.ErrWrongPassword {
 			respond.Error(w, http.StatusBadRequest, "WRONG_PASSWORD", "current password is incorrect", "")
+			return
+		}
+		if err == database.ErrPasswordNotUsable {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "password change is not available for this account", "")
 			return
 		}
 		respond.Error(w, http.StatusInternalServerError, "INTERNAL", "failed to update password", "")

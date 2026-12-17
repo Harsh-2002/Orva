@@ -335,6 +335,13 @@ func (r *Router) setupRoutes() {
 	r.mux.HandleFunc("GET /api/v1/auth/sessions", authHandler.Sessions)
 	r.mux.HandleFunc("DELETE /api/v1/auth/sessions/{prefix}", authHandler.RevokeSession)
 
+	oidcHandler := &handlers.OIDCHandler{AuthHandler: authHandler, Secrets: r.secrets}
+	r.mux.HandleFunc("GET /api/v1/auth/oidc/login", oidcHandler.Login)
+	r.mux.HandleFunc("GET /api/v1/auth/oidc/callback", oidcHandler.Callback)
+	r.mux.HandleFunc("GET /api/v1/settings/oidc", oidcHandler.GetSettings)
+	r.mux.HandleFunc("PUT /api/v1/settings/oidc", oidcHandler.PutSettings)
+	r.mux.HandleFunc("POST /api/v1/settings/oidc/test", oidcHandler.TestDiscovery)
+
 	// Settings → Connected applications: list + revoke OAuth grants
 	// (claude.ai web, ChatGPT web, etc.) issued through /oauth/authorize.
 	oauthAppsHandler := &handlers.OAuthAppsHandler{DB: r.db}
