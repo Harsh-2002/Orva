@@ -12,7 +12,9 @@ the commit messages. Only the current release's tag exists — older tags are
 pruned with their releases — so use `git log <current-tag>..HEAD` for the
 unreleased range, and the sections below as the record for everything before it.
 
-## Unreleased
+## v2026.12.18
+
+### Added
 
 - External OpenID Connect sign-in for the dashboard (for example Pocket ID),
   configured at runtime from Settings → Single sign-on (OIDC) or
@@ -20,6 +22,14 @@ unreleased range, and the sections below as the record for everything before it.
   break-glass; OIDC requires a local password administrator and a `groups`
   allowlist, encrypts the client secret, enforces discovery/ID-token checks and
   revokes OIDC sessions when provider settings change.
+
+### Changed
+
+- Dependencies refreshed. Go modules update `jsonschema-go` to 0.4.4, Bifrost
+  core to 1.20.0, and `golang.org/x/crypto`/`x/term` to 0.61.0/0.49.0 with their
+  `x/text`, `x/mod` and `x/tools` transitives. The dashboard updates
+  `@lucide/vue` 1.91.0, Vue Router 5.7.1, Vite 8.4.3, ESLint 10.17.0,
+  jsdom 31.3.0, PostCSS 8.5.35 and `@codemirror/view` 6.44.3.
 
 ## v2026.12.16
 
