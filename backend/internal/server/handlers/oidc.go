@@ -110,13 +110,13 @@ func oidcFlowCookieName(stateHash string) string {
 	return "orva_oidc_" + stateHash[:16]
 }
 
-func setOIDCFlowCookie(w http.ResponseWriter, r *http.Request, name, value string, maxAge int) {
+func setOIDCFlowCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    value,
 		Path:     oidcrp.CallbackPath,
 		HttpOnly: true,
-		Secure:   urlhint.IsHTTPS(r),
+		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   maxAge,
 	})
@@ -126,15 +126,21 @@ func sanitizeOIDCRedirect(raw string) string {
 	if raw == "" || len(raw) > oidcMaxRedirect || !utf8.ValidString(raw) || containsControl(raw) {
 		return "/"
 	}
-	if raw[0] != '/' || strings.HasPrefix(raw, "//") || strings.ContainsRune(raw, '\\') {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
+		strings.HasPrefix(raw, `/\`) || strings.ContainsRune(raw, '\\') {
 		return "/"
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil ||
-		!strings.HasPrefix(parsed.Path, "/") || strings.HasPrefix(parsed.Path, "//") ||
-		strings.Contains(parsed.Path, "//") || strings.ContainsRune(parsed.Path, '\\') ||
+		!strings.HasPrefix(parsed.Path, "/") || strings.Contains(parsed.Path, "//") ||
+		strings.ContainsRune(parsed.Path, '\\') ||
 		containsControl(parsed.Path) {
 		return "/"
+	}
+	for _, segment := range strings.Split(parsed.Path, "/") {
+		if segment == "." || segment == ".." {
+			return "/"
+		}
 	}
 	return raw
 }
@@ -145,10 +151,12 @@ func normalizeOIDCPostLoginRedirect(target string) string {
 	if err != nil {
 		return "/web/"
 	}
-	path := parsed.Path
-	if path == "/oauth" || strings.HasPrefix(path, "/oauth/") ||
-		path == "/web" || strings.HasPrefix(path, "/web/") {
-		return target
+	path := parsed.EscapedPath()
+	if path == "/oauth" || strings.HasPrefix(path, "/oauth/") {
+		return "/oauth" + strings.TrimPrefix(target, "/oauth")
+	}
+	if path == "/web" || strings.HasPrefix(path, "/web/") {
+		return "/web" + strings.TrimPrefix(target, "/web")
 	}
 	return "/web" + target
 }
@@ -162,16 +170,23 @@ func redirectToLoginError(w http.ResponseWriter, r *http.Request, code, target s
 	http.Redirect(w, r, "/web/login?"+q.Encode(), http.StatusFound)
 }
 
-func (h *OIDCHandler) clearFlowCookie(w http.ResponseWriter, r *http.Request, stateHash string) {
+func (h *OIDCHandler) clearFlowCookie(w http.ResponseWriter, stateHash string) {
 	if stateHash == "" {
 		return
 	}
-	setOIDCFlowCookie(w, r, oidcFlowCookieName(stateHash), "", -1)
+	setOIDCFlowCookie(w, oidcFlowCookieName(stateHash), "", -1)
 }
 
 func (h *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	rawRedirect := r.URL.Query().Get("redirect")
+	target := sanitizeOIDCRedirect(rawRedirect)
+	preserveRedirect := r.URL.Query().Has("redirect")
+	if !urlhint.IsHTTPS(r) {
+		redirectToLoginError(w, r, "https_required", target, preserveRedirect)
+		return
+	}
 	h.oidcLimiterOnce.Do(func() { h.oidcLimiter = newRateLimiter() })
 	if !h.oidcLimiter.Allow("oidc_login", urlhint.ClientIP(r), loginAttemptsPerMin) {
 		respond.ErrorWithDetail(w, http.StatusTooManyRequests, respond.ErrorOpts{
@@ -185,9 +200,6 @@ func (h *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.DB.DeleteExpiredOIDCAuthRequests(r.Context()); err != nil {
 		slog.Warn("oidc login failed", "stage", "cleanup", "reason", "failed")
 	}
-	rawRedirect := r.URL.Query().Get("redirect")
-	target := sanitizeOIDCRedirect(rawRedirect)
-	preserveRedirect := r.URL.Query().Has("redirect")
 	fail := func(code string) {
 		slog.Warn("oidc login failed", "stage", "start", "reason", code)
 		redirectToLoginError(w, r, code, target, preserveRedirect)
@@ -253,19 +265,19 @@ func (h *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 		fail("failed")
 		return
 	}
-	setOIDCFlowCookie(w, r, oidcFlowCookieName(stateHash), binding, oidcStateTTLSeconds)
+	setOIDCFlowCookie(w, oidcFlowCookieName(stateHash), binding, oidcStateTTLSeconds)
 
 	provider, err := oidcrp.Discover(r.Context(), cfg.Issuer)
 	if err != nil {
 		_, _ = h.DB.ConsumeOIDCAuthRequest(r.Context(), stateHash, browserHash)
-		h.clearFlowCookie(w, r, stateHash)
+		h.clearFlowCookie(w, stateHash)
 		fail("unavailable")
 		return
 	}
 	authURL, err := provider.AuthCodeURL(cfg.ClientID, redirectURI, cfg.Scopes, state, nonce, pkceS256Challenge(verifier))
 	if err != nil {
 		_, _ = h.DB.ConsumeOIDCAuthRequest(r.Context(), stateHash, browserHash)
-		h.clearFlowCookie(w, r, stateHash)
+		h.clearFlowCookie(w, stateHash)
 		fail("unavailable")
 		return
 	}
@@ -275,13 +287,17 @@ func (h *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !urlhint.IsHTTPS(r) {
+		redirectToLoginError(w, r, "https_required", "", false)
+		return
+	}
 	q := r.URL.Query()
 	state := q.Get("state")
 	stateHash := ""
 	cookieValue := ""
 	if state != "" {
 		stateHash = sha256HexString(state)
-		h.clearFlowCookie(w, r, stateHash)
+		h.clearFlowCookie(w, stateHash)
 		if c, err := r.Cookie(oidcFlowCookieName(stateHash)); err == nil {
 			cookieValue = c.Value
 		}

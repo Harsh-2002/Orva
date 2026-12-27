@@ -12,6 +12,24 @@ the commit messages. Only the current release's tag exists — older tags are
 pruned with their releases — so use `git log <current-tag>..HEAD` for the
 unreleased range, and the sections below as the record for everything before it.
 
+## v2026.12.27
+
+### Security
+
+- Require HTTPS for dashboard OIDC sign-in, always set the Secure flag on its
+  browser flow cookie, and keep post-login redirects within the dashboard or
+  its MCP authorization routes.
+
+### Upgrade notes
+
+- If you start OIDC sign-in over plain HTTP, use the dashboard's HTTPS address
+  and register that exact callback URL with the provider. Local password
+  sign-in is unchanged.
+
+### Dependencies
+
+- Update Go and frontend dependencies and the GitHub release publishing action.
+
 ## v2026.12.18
 
 ### Added

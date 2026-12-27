@@ -482,7 +482,7 @@ func TestOIDCCallbackReusesStoredRedirectURI(t *testing.T) {
 	params := url.Values{"state": {flow.state}, "code": {"code-from-callback-host"}}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/callback?"+params.Encode(), nil)
 	req.Host = "internal.example:8443"
-	req.Header.Set("X-Forwarded-Proto", "http")
+	req.Header.Set("X-Forwarded-Proto", "https")
 	req.RemoteAddr = oidcTestIP()
 	req.AddCookie(&http.Cookie{Name: flow.cookieName, Value: flow.cookieValue})
 	w := httptest.NewRecorder()
@@ -523,8 +523,7 @@ func TestOIDCParallelIndependentFlows(t *testing.T) {
 func TestOIDCLoginStartErrorsSanitizeAndRateLimit(t *testing.T) {
 	db, sm, h, mock := newOIDCTestEnv(t, false)
 	// Unconfigured config redirects safely and preserves safe redirect.
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login?redirect="+url.QueryEscape("/oauth/authorize?client_id=x&state=y"), nil)
-	req.Host = "orva.example"
+	req := httptest.NewRequest(http.MethodGet, "https://orva.example/api/v1/auth/oidc/login?redirect="+url.QueryEscape("/oauth/authorize?client_id=x&state=y"), nil)
 	req.RemoteAddr = oidcTestIP()
 	w := httptest.NewRecorder()
 	h.Login(w, req)
@@ -544,8 +543,7 @@ func TestOIDCLoginStartErrorsSanitizeAndRateLimit(t *testing.T) {
 	}
 
 	// Malicious redirect is replaced with '/', never echoed.
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login?redirect="+url.QueryEscape("//evil.example/x"), nil)
-	req.Host = "orva.example"
+	req = httptest.NewRequest(http.MethodGet, "https://orva.example/api/v1/auth/oidc/login?redirect="+url.QueryEscape("//evil.example/x"), nil)
 	req.RemoteAddr = oidcTestIP()
 	w = httptest.NewRecorder()
 	h.Login(w, req)
@@ -556,8 +554,7 @@ func TestOIDCLoginStartErrorsSanitizeAndRateLimit(t *testing.T) {
 
 	// Enabled config still requires a usable local password administrator.
 	saveOIDCProviderConfig(t, db, sm, true, mock.issuer, "client-secret", []string{"admins"})
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login?redirect=/settings", nil)
-	req.Host = "orva.example"
+	req = httptest.NewRequest(http.MethodGet, "https://orva.example/api/v1/auth/oidc/login?redirect=/settings", nil)
 	req.RemoteAddr = oidcTestIP()
 	w = httptest.NewRecorder()
 	h.Login(w, req)
@@ -571,8 +568,7 @@ func TestOIDCLoginStartErrorsSanitizeAndRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.setDiscoveryDown(true)
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login?redirect=/settings", nil)
-	req.Host = "orva.example"
+	req = httptest.NewRequest(http.MethodGet, "https://orva.example/api/v1/auth/oidc/login?redirect=/settings", nil)
 	req.RemoteAddr = oidcTestIP()
 	w = httptest.NewRecorder()
 	h.Login(w, req)
@@ -586,8 +582,7 @@ func TestOIDCLoginStartErrorsSanitizeAndRateLimit(t *testing.T) {
 	}
 
 	// Separate limiter throttles start attempts per client IP.
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login", nil)
-	req.Host = "orva.example"
+	req = httptest.NewRequest(http.MethodGet, "https://orva.example/api/v1/auth/oidc/login", nil)
 	req.RemoteAddr = "203.0.113.77:4321"
 	got429 := false
 	for i := 0; i < 20; i++ {
@@ -600,6 +595,28 @@ func TestOIDCLoginStartErrorsSanitizeAndRateLimit(t *testing.T) {
 	}
 	if !got429 {
 		t.Fatal("OIDC login start was never rate limited")
+	}
+}
+
+func TestOIDCBrowserFlowRequiresHTTPS(t *testing.T) {
+	h := &OIDCHandler{}
+	for _, tc := range []struct {
+		name   string
+		path   string
+		handle http.HandlerFunc
+		want   string
+	}{
+		{"start", "/api/v1/auth/oidc/login?redirect=/settings", h.Login, "/web/login?oidc_error=https_required&redirect=%2Fsettings"},
+		{"callback", "/api/v1/auth/oidc/callback?state=example", h.Callback, "/web/login?oidc_error=https_required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			tc.handle(w, httptest.NewRequest(http.MethodGet, "http://orva.example"+tc.path, nil))
+			if w.Code != http.StatusFound || w.Header().Get("Location") != tc.want || len(w.Result().Cookies()) != 0 {
+				t.Fatalf("unexpected plaintext response: status=%d, location=%q, cookies=%d",
+					w.Code, w.Header().Get("Location"), len(w.Result().Cookies()))
+			}
+		})
 	}
 }
 
@@ -635,8 +652,7 @@ func TestOIDCCallbackStateCookieExpiryProviderErrors(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Location"), "oidc_error=state_invalid") {
 		t.Fatalf("expired callback redirect: %s", w.Header().Get("Location"))
 	}
-	cleanupReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login?redirect=/settings", nil)
-	cleanupReq.Host = "orva.example"
+	cleanupReq := httptest.NewRequest(http.MethodGet, "https://orva.example/api/v1/auth/oidc/login?redirect=/settings", nil)
 	cleanupReq.RemoteAddr = oidcTestIP()
 	cleanupW := httptest.NewRecorder()
 	h.Login(cleanupW, cleanupReq)
@@ -1408,6 +1424,7 @@ func TestOIDCRedirectHelpers(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"", "https://evil.example", "//evil.example/x", "/\\evil", "/foo//bar",
+		"/%2Fexample.test", "/%5Cexample.test", "/web/../settings", "/oauth/%2e%2e/settings",
 		"/foo\x00bar", "/foo\nbar", "/" + strings.Repeat("a", 1025),
 	} {
 		if got := sanitizeOIDCRedirect(bad); got != "/" {
@@ -1421,6 +1438,8 @@ func TestOIDCRedirectHelpers(t *testing.T) {
 		"/web/settings":        "/web/settings",
 		"/oauth/authorize?x=1": "/oauth/authorize?x=1",
 		"//evil.example":       "/web/",
+		"/web/../settings":     "/web/",
+		"/%6fauth/authorize":   "/web/%6fauth/authorize",
 	} {
 		if got := normalizeOIDCPostLoginRedirect(target); got != want {
 			t.Errorf("normalizeOIDCPostLoginRedirect(%q) = %q, want %q", target, got, want)

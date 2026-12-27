@@ -436,7 +436,8 @@ moving their values to the new settings.
   that sets only `X-Real-IP` and passes the client's `X-Forwarded-For` through
   untouched leaves the bucket client-chosen even with the flag on.
 - **`X-Forwarded-Proto`**: forward the original scheme so Orva marks HTTPS
-  session cookies `Secure` and derives an `https://` OIDC callback URL.
+  session cookies `Secure` and derives an `https://` OIDC callback URL. The
+  OIDC login and callback reject requests reported as plain HTTP.
 - **OIDC callback URL**: dashboard OIDC sign-in derives its callback from the
   request `Host` and `X-Forwarded-Proto` (`/api/v1/auth/oidc/callback`). Preserve
   the public `Host` header at the proxy and register the exact URL copied from

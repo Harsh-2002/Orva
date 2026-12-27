@@ -2053,6 +2053,9 @@ orva system health      # smoke test
 
 ### Configure dashboard OIDC sign-in
 
+Open the dashboard over HTTPS for external sign-in. Both starting sign-in and
+handling the callback require HTTPS; local password sign-in remains available.
+
 ```bash
 # Requires an admin API key in ~/.orva/config.yaml. Show the callback URL.
 orva oidc get

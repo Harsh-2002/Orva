@@ -701,6 +701,9 @@ Configure external sign-in in **Settings → Single sign-on (OIDC)** or with
 administrator exists; local password sign-in remains break-glass if the
 identity provider is unavailable or misconfigured.
 
+- `https_required`: open Orva over HTTPS. If a reverse proxy terminates TLS,
+  configure it to set `X-Forwarded-Proto: https` on requests it forwards to Orva
+  from the HTTPS listener.
 - `GET /api/v1/auth/oidc/login` or `POST /api/v1/settings/oidc/test` fails with
   an issuer/discovery error: verify the issuer URL matches the provider's
   discovery `issuer` exactly (no trailing slash), the URL is reachable from

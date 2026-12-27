@@ -41,6 +41,7 @@ export function oidcLoginUrl(rawRedirect) {
 }
 
 const OIDC_ERROR_MESSAGES = {
+  https_required: 'Open this instance over HTTPS to use single sign-on.',
   not_configured: 'Single sign-on is not configured on this instance.',
   denied: 'Sign-in was cancelled or denied by your identity provider.',
   provider_error: 'Your identity provider returned an error while signing you in.',

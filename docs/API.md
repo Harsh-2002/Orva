@@ -355,27 +355,29 @@ false.
 
 Orva can consume an external OpenID Connect provider such as Pocket ID. This is
 separate from Orva's OAuth 2.1 authorization-server endpoints for MCP.
+Both browser endpoints require HTTPS. On HTTP they redirect to
+`/web/login?oidc_error=https_required` without starting or consuming a flow.
 
 - `GET /api/v1/auth/oidc/login?redirect=/path` — begins Authorization Code +
   PKCE S256 with `state`, `nonce`, and `client_secret_basic`. `redirect` must be
   a safe relative local path. A local password administrator must already
   exist, and `allowed_groups` must be configured, before OIDC can be enabled.
-  The endpoint stores a server-side flow request, sets an HttpOnly,
-  same-site per-flow cookie, and redirects to the provider.
+  The endpoint stores a server-side flow request, sets a Secure, HttpOnly,
+  SameSite=Lax per-flow cookie, and redirects to the provider.
 - `GET /api/v1/auth/oidc/callback?code=...&state=...` — atomically consumes the
   stored flow (one use), verifies the ID token signature/issuer/audience/
   expiry/nonce, enforces the configured `groups` allowlist, provisions or
   reuses the user bound to `(issuer, subject)`, and issues the normal
   `session_token` cookie. Existing local accounts are never linked by email or
-  username. Failures clear the flow cookie and redirect to
-  `/web/login?oidc_error=<code>`; a safe `redirect` is preserved when known.
-  Fixed error codes: `not_configured`, `denied`, `provider_error`,
+  username. On HTTPS, failures clear the flow cookie when a state is present
+  and redirect to `/web/login?oidc_error=<code>`; a safe `redirect` is preserved
+  when known. Fixed error codes: `https_required`, `not_configured`, `denied`, `provider_error`,
   `state_invalid`, `exchange_failed`, `token_invalid`, `not_allowed`,
   `unavailable`, `failed`.
 - `redirect` normalization: `/oauth/...` (MCP authorization continuation) and
   `/web` or `/web/...` are used as-is; other local paths receive the `/web`
   prefix (`/` becomes `/web/`). Absolute URLs, `//`, backslashes, and control
-  characters are rejected.
+  characters and dot path segments are rejected, including when URL-encoded in the path.
 - OIDC sessions cannot call `POST /api/v1/auth/refresh` (`401 UNAUTHORIZED`);
   sign in again to obtain a new session. Changing or disabling the provider's
   auth-impacting settings revokes all OIDC-identified users' sessions.

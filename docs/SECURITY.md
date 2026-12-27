@@ -422,8 +422,9 @@ instance `.master.key`, is never returned by API/CLI, and backups must keep that
 key. Browser-session configuration writes require same-origin proof; admin API
 keys can configure or test discovery.
 
-Login uses Authorization Code with PKCE S256, random state and nonce, a
-server-side one-use flow row with a per-flow HttpOnly cookie, an exact stored
+Login start and callback require HTTPS. Login uses Authorization Code with PKCE
+S256, random state and nonce, a server-side one-use flow row with a per-flow
+Secure, HttpOnly, SameSite=Lax cookie, an exact stored
 redirect URI, and `client_secret_basic` over a bounded redirect-rejecting HTTP
 client. Discovery must match the configured issuer exactly and advertise
 absolute HTTPS endpoints; ID tokens must use an explicitly allowed asymmetric

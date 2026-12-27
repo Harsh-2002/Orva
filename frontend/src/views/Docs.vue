@@ -2128,7 +2128,8 @@ orva login \\
 # Writes ~/.orva/config.yaml. Subsequent commands need no flags.
 orva system health      # smoke test`
 
-const cliOidc = `# Requires an admin API key. Show the callback URL for your IdP client.
+const cliOidc = `# Open the dashboard over HTTPS for external sign-in.
+# Requires an admin API key. Show the callback URL for your IdP client.
 orva oidc get
 
 # Configure Pocket ID and enable sign-in; secret comes from stdin.

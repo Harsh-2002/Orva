@@ -90,6 +90,7 @@ test('oidcLoginUrl encodes the sanitized local target', () => {
 
 test('every fixed OIDC error code maps to a friendly message', () => {
   const codes = [
+    'https_required',
     'not_configured',
     'denied',
     'provider_error',
